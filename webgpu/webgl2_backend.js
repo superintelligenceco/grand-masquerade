@@ -1,0 +1,963 @@
+// THE GRAND MASQUERADE — Zero-Dependency Raw Native WebGL2 Hardware GPU Backend
+// Used automatically on mobile/desktop browsers without a WebGPU adapter (e.g. Android Mali/Exynos, iOS).
+// ZERO Three.js / ZERO libraries — consumes Pure Blood WASM + BM3D high-poly meshes & Poly Haven PBR textures directly!
+
+const GL_COMMON = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2DArray;
+precision highp sampler2DShadow;
+
+layout(std140) uniform UBlock {
+  mat4 u_view_proj;
+  vec4 u_cam_right;
+  vec4 u_cam_up;
+  vec4 u_cam_fwd;
+  vec4 u_cam_pos;
+  mat4 u_light_vp;
+  vec4 u_sun_dir;
+  vec4 u_siren_pos;
+  vec4 u_muzzle_pos;
+  vec4 u_headlight_pos;
+  vec4 u_lamp_pos;
+  vec4 u_vp_params;
+  vec4 u_pad0;
+  vec4 u_pad1;
+  mat4 u_light_vp_near;
+};
+
+const float PI = 3.14159265;
+`;
+
+const GL_PBR_FUNCS = `
+uniform sampler2DShadow u_shadow_tex;
+uniform sampler2DArray u_pbr_diff;
+uniform sampler2DArray u_pbr_nor;
+uniform sampler2DArray u_pbr_arm;
+uniform sampler2DArray u_sky_tex;
+
+vec3 aces_tonemap(vec3 x) {
+  x *= 0.92;
+  vec3 c = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+  return pow(c, vec3(1.0 / 2.2));
+}
+
+vec3 sample_hdri_sky_lod(vec3 dir_in, float lod) {
+  vec3 d = normalize(dir_in);
+  float u_eq = fract(atan(d.z, d.x) / (2.0 * PI) + 0.5);
+  float v_eq = clamp(0.5 - asin(clamp(d.y, -1.0, 1.0)) / PI, 0.002, 0.998);
+  int preset = int(u_sun_dir.w + 0.5);
+  float layer = 0.0;
+  float gain = 1.68;
+  vec3 tint = vec3(1.08, 0.95, 0.88);
+  if (preset == 1) { layer = 2.0; gain = 0.74; tint = vec3(0.65, 0.78, 1.15); }
+  else if (preset == 2) { layer = 0.0; gain = 1.52; tint = vec3(1.12, 0.86, 0.96); }
+  else if (preset == 3) { layer = 1.0; gain = 1.88; tint = vec3(1.00, 1.02, 1.05); }
+  vec3 srgb = textureLod(u_sky_tex, vec3(u_eq, v_eq, layer), lod).rgb;
+  vec3 lin = pow(max(srgb, vec3(0.0005)), vec3(2.2));
+  float hb = mix(2.35, 0.75, clamp(lod / 6.0, 0.0, 1.0));
+  return lin * gain * tint * (1.0 + pow(max(lin.r, max(lin.g, lin.b)), 2.3) * hb);
+}
+vec3 sample_hdri_sky(vec3 dir_in) { return sample_hdri_sky_lod(dir_in, 0.0); }
+
+vec3 sun_color_hdr() {
+  int p = int(u_sun_dir.w + 0.5);
+  if (p == 1) return vec3(0.45, 0.62, 1.05) * 1.1;
+  if (p == 2) return vec3(1.00, 0.68, 0.52) * 3.8;
+  if (p == 3) return vec3(1.00, 0.97, 0.90) * 4.4;
+  return vec3(1.00, 0.62, 0.30) * 4.2;
+}
+
+vec3 fog_color_hdr() {
+  int p = int(u_sun_dir.w + 0.5);
+  if (p == 1) return vec3(0.03, 0.05, 0.11);
+  if (p == 2) return vec3(0.58, 0.36, 0.42);
+  if (p == 3) return vec3(0.52, 0.68, 0.86);
+  return vec3(0.68, 0.36, 0.24);
+}
+
+float coast_curve(float z) {
+  return -155.0 + z * -0.055 + sin(z * 0.0042) * 34.0 + cos(z * 0.011) * 14.0;
+}
+
+vec2 sample_cascade_gl(vec3 wp, vec3 N, mat4 lvp, float u_off, float bn, float bd, float rad, float ca, float sa) {
+  vec3 L = normalize(u_sun_dir.xyz);
+  float ndl = max(dot(N, L), 0.0);
+  vec3 biased = wp + N * (bn + bn * 1.6 * (1.0 - ndl));
+  vec4 lc = lvp * vec4(biased, 1.0);
+  vec2 uv = lc.xy * 0.5 + 0.5;
+  float depth = lc.z - bd;
+  if (uv.x <= 0.015 || uv.x >= 0.985 || uv.y <= 0.015 || uv.y >= 0.985 || depth <= 0.001 || depth >= 0.999) return vec2(1.0, 0.0);
+  vec2 buv = vec2(u_off + uv.x * 0.5, uv.y);
+  float invs = 1.0 / max(u_vp_params.z, 1024.0);
+  vec2 tx = vec2(rad * invs * 0.5, rad * invs);
+  vec2 offs[9] = vec2[9](
+    vec2(0.0, 0.0), vec2(-0.85, -0.42), vec2(0.86, -0.45), vec2(-0.42, 0.85), vec2(0.45, 0.86),
+    vec2(-0.92, 0.35), vec2(0.92, 0.32), vec2(-0.32, -0.92), vec2(0.35, -0.90)
+  );
+  float sum = 0.0;
+  for (int i = 0; i < 9; i++) {
+    vec2 p = offs[i];
+    vec2 rp = vec2(p.x * ca - p.y * sa, p.x * sa + p.y * ca);
+    sum += texture(u_shadow_tex, vec3(buv + rp * tx, depth));
+  }
+  float edge = max(abs(uv.x - 0.5), abs(uv.y - 0.5));
+  return vec2(sum / 9.0, smoothstep(0.485, 0.41, edge));
+}
+
+float sample_shadow_pcf(vec3 wp, vec3 N) {
+  float ang = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
+  float ca = cos(ang), sa = sin(ang);
+  vec2 ns = sample_cascade_gl(wp, N, u_light_vp_near, 0.0, 0.055, 0.0008, 1.5, ca, sa);
+  vec2 fs = sample_cascade_gl(wp, N, u_light_vp,      0.5, 0.18,  0.0014, 1.8, ca, sa);
+  float fv = mix(1.0, fs.x, fs.y);
+  return mix(fv, ns.x, ns.y);
+}
+
+float d_ggx(float ndh, float rough) {
+  float a = max(rough * rough, 0.0025);
+  float a2 = a * a;
+  float d = ndh * ndh * (a2 - 1.0) + 1.0;
+  return a2 / (PI * d * d + 0.0001);
+}
+
+float g_schlick(float ndv, float ndl, float rough) {
+  float r = rough + 1.0;
+  float k = (r * r) * 0.125;
+  return (ndv / (ndv * (1.0 - k) + k)) * (ndl / (ndl * (1.0 - k) + k));
+}
+
+vec3 apply_pbr_lighting(vec3 wp, vec3 N_in, vec3 albedo, float rough_in, float metal, float ao, vec3 emissive) {
+  vec3 N = normalize(N_in);
+  vec3 V = normalize(u_cam_pos.xyz - wp);
+  vec3 L = normalize(u_sun_dir.xyz);
+  vec3 H = normalize(L + V);
+  float ndv = max(dot(N, V), 0.001);
+  float ndl = max(dot(N, L), 0.0);
+  float ndh = max(dot(N, H), 0.0);
+  float vdh = max(dot(V, H), 0.0);
+  float rough = clamp(rough_in, 0.04, 0.98);
+  float shadow = sample_shadow_pcf(wp, N);
+
+  vec3 f0 = mix(vec3(0.04), albedo, metal);
+  vec3 F = f0 + (1.0 - f0) * pow(1.0 - vdh, 5.0);
+  float D = d_ggx(ndh, rough);
+  float G = g_schlick(ndv, max(ndl, 0.001), rough);
+  vec3 spec_direct = (D * G * F) / (4.0 * ndv * max(ndl, 0.001) + 0.001);
+  vec3 kd = (vec3(1.0) - F) * (1.0 - metal);
+
+  vec3 sun_c = sun_color_hdr();
+  vec3 col = (kd * albedo / PI + spec_direct) * sun_c * ndl * shadow;
+
+  vec3 R = reflect(-V, N);
+  vec3 env_diff = sample_hdri_sky_lod(normalize(N + vec3(0.0, 0.35, 0.0)), 5.6) * 0.42;
+  vec3 env_ground = mix(vec3(0.07, 0.065, 0.06), fog_color_hdr() * 0.28, 0.45);
+  vec3 ibl_diff = mix(env_ground, env_diff, smoothstep(-0.35, 0.65, N.y)) * kd * albedo;
+  float spec_lod = clamp(rough * rough * 5.8, 0.0, 6.0);
+  vec3 env_spec_sky = sample_hdri_sky_lod(vec3(R.x, max(R.y, -0.08), R.z), spec_lod);
+  vec3 ground_refl = mix(vec3(0.05, 0.052, 0.062), fog_color_hdr() * 0.48, smoothstep(-0.45, 0.02, R.y));
+  vec3 env_spec = mix(ground_refl, env_spec_sky, smoothstep(-0.14, 0.08, R.y));
+  vec3 fresnel_ibl = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - ndv, 5.0);
+  col += ibl_diff * ao + env_spec * fresnel_ibl * 1.05 * clamp(ao * 0.65 + 0.35, 0.25, 1.0);
+  if (metal > 0.72 && rough < 0.22) {
+    vec3 cc_sky = sample_hdri_sky_lod(vec3(R.x, max(R.y, -0.05), R.z), 0.25);
+    vec3 cc_env = mix(ground_refl * 0.9, cc_sky, smoothstep(-0.12, 0.05, R.y));
+    float cc_fres = 0.045 + 0.955 * pow(1.0 - ndv, 5.0);
+    col += cc_env * cc_fres * 0.95;
+  }
+
+  // 1. Darak Red/Blue Strobe
+  vec3 sd = u_siren_pos.xyz - wp;
+  float sdist2 = dot(sd, sd);
+  if (sdist2 < 2400.0) {
+    vec3 sdir = normalize(sd);
+    float satt = 1.0 / (1.0 + sdist2 * 0.012);
+    vec3 sc = u_siren_pos.w > 0.0 ? vec3(1.0, 0.12, 0.22) : vec3(0.12, 0.55, 1.0);
+    col += sc * (albedo * max(dot(N, sdir), 0.15) + vec3(0.35) * pow(max(dot(N, normalize(sdir + V)), 0.0), 24.0)) * satt * 5.2;
+  }
+  // 2. Xenon Headlights
+  vec3 hd = wp - u_headlight_pos.xyz;
+  float hdist2 = dot(hd, hd);
+  if (hdist2 < 3600.0 && hdist2 > 0.2) {
+    vec3 hdir = normalize(hd);
+    float hyaw = u_headlight_pos.w;
+    vec3 cfwd = normalize(vec3(sin(hyaw), -0.08, cos(hyaw)));
+    float cone = smoothstep(0.68, 0.96, dot(hdir, cfwd));
+    float hatt = cone / (1.0 + hdist2 * 0.0045);
+    float hl_boost = int(u_sun_dir.w + 0.5) == 1 ? 4.2 : 1.4;
+    col += vec3(1.0, 0.96, 0.86) * (albedo * max(dot(N, -hdir), 0.2) + vec3(0.5) * (1.0 - rough)) * hatt * hl_boost;
+  }
+  // 3. Corniche Sodium Lamppost
+  vec3 ld = u_lamp_pos.xyz - wp;
+  float ldist2 = dot(ld, ld);
+  if (ldist2 < 1400.0) {
+    vec3 ldir = normalize(ld);
+    float latt = 1.0 / (1.0 + ldist2 * 0.014);
+    float nb = int(u_sun_dir.w + 0.5) == 1 ? 3.2 : 0.9;
+    col += vec3(1.0, 0.68, 0.28) * (albedo * max(dot(N, ldir), 0.15) + vec3(0.25) * (1.0 - rough)) * latt * nb;
+  }
+  // 4. Muzzle / RPG Fireball
+  if (u_muzzle_pos.w > 0.01) {
+    vec3 md = u_muzzle_pos.xyz - wp;
+    float mdist2 = dot(md, md);
+    if (mdist2 < 4500.0) {
+      col += vec3(1.0, 0.55, 0.16) * albedo * (u_muzzle_pos.w / (1.0 + mdist2 * 0.008)) * 5.0;
+    }
+  }
+
+  col += emissive;
+  float dist = length(u_cam_pos.xyz - wp);
+  float fog_d = int(u_sun_dir.w + 0.5) == 1 ? 0.00090 : 0.00048;
+  float hmist = exp(-max(wp.y, 0.0) * 0.022) * 0.42 + 0.58;
+  float fog = 1.0 - exp(-pow(dist * fog_d * hmist, 1.28));
+  float mie = pow(max(dot(-V, L), 0.0), 6.0);
+  vec3 hsky = sample_hdri_sky_lod(normalize(vec3(-V.x, max(-V.y, 0.04), -V.z)), 4.2);
+  vec3 fog_c = mix(mix(fog_color_hdr(), hsky * 0.72, 0.45), sun_c * 0.34, mie * 0.52);
+  return mix(col, fog_c, clamp(fog, 0.0, 0.90));
+}
+`;
+
+const GL_INST_XFORM = `
+void xform_inst(vec3 lpos, vec3 lnor, vec2 lmeta, vec4 pos_rot, vec4 scl_mm, vec4 col_em, out vec3 wp, out vec3 wn) {
+  int mid = int(floor(scl_mm.w / 16.0 + 0.001));
+  int limb = int(floor(lmeta.x / 16.0 + 0.001));
+  vec3 lp = lpos;
+  vec3 ln = lnor;
+  if (mid == 4) {
+    float cs = cos(col_em.w), sn = sin(col_em.w);
+    lp = vec3(lp.x, lp.y * cs - lp.z * sn, lp.y * sn + lp.z * cs);
+    ln = vec3(ln.x, ln.y * cs - ln.z * sn, ln.y * sn + ln.z * cs);
+  } else if (mid == 5 || limb == 5) {
+    float t = u_cam_pos.w;
+    float ph = pos_rot.x * 0.17 + pos_rot.z * 0.13 + lp.y * 2.4;
+    float k = max(0.0, lp.y + 0.42);
+    float amp = (limb == 5) ? 0.022 : 0.045;
+    lp.x += (sin(t * 1.9 + ph) + 0.35 * sin(t * 3.7 + ph * 1.8)) * amp * k;
+    lp.z += (cos(t * 1.5 + ph) + 0.25 * cos(t * 3.1 + ph * 1.5)) * (amp * 0.72) * k;
+  } else if (mid == 8 && limb > 0) {
+    float sw = col_em.w;
+    float ang = 0.0, piv_y = 0.02;
+    if (limb == 1) { ang = sw; piv_y = 0.02; }
+    else if (limb == 2) { ang = -sw; piv_y = 0.02; }
+    else if (limb == 3) { ang = -sw * 0.65; piv_y = 0.25; }
+    else if (limb == 4) { ang = sw * 0.65; piv_y = 0.25; }
+    float a = ang * clamp((piv_y - lp.y) * 5.0, 0.0, 1.0);
+    float cs = cos(a), sn = sin(a);
+    float dy = lp.y - piv_y, dz = lp.z;
+    lp = vec3(lp.x, piv_y + dy * cs - dz * sn, dy * sn + dz * cs);
+    ln = vec3(ln.x, ln.y * cs - ln.z * sn, ln.y * sn + ln.z * cs);
+  }
+  vec3 sc = lp * scl_mm.xyz;
+  float ca = cos(pos_rot.w), sa = sin(pos_rot.w);
+  wp = vec3(sc.x * ca + sc.z * sa + pos_rot.x, sc.y + pos_rot.y, -sc.x * sa + sc.z * ca + pos_rot.z);
+  wn = normalize(vec3(ln.x * ca + ln.z * sa, ln.y, -ln.x * sa + ln.z * ca));
+}
+`;
+
+const SHADERS = {
+  shTerrVS: `${GL_COMMON}
+layout(location=0) in vec3 a_pos;
+void main() {
+  vec4 c = u_light_vp * vec4(a_pos, 1.0);
+  c.z = c.z * 2.0 - c.w;
+  gl_Position = c;
+}`,
+  shInstVS: `${GL_COMMON}
+layout(location=0) in vec3 a_lpos;
+layout(location=1) in vec3 a_lnor;
+layout(location=6) in vec2 a_lmeta;
+layout(location=3) in vec4 a_pos_rot;
+layout(location=4) in vec4 a_scl_mm;
+layout(location=5) in vec4 a_col_em;
+${GL_INST_XFORM}
+void main() {
+  vec3 wp, wn;
+  xform_inst(a_lpos, a_lnor, a_lmeta, a_pos_rot, a_scl_mm, a_col_em, wp, wn);
+  vec4 c = u_light_vp * vec4(wp, 1.0);
+  c.z = c.z * 2.0 - c.w;
+  gl_Position = c;
+}`,
+  shTerrNearVS: `${GL_COMMON}
+layout(location=0) in vec3 a_pos;
+void main() {
+  vec4 c = u_light_vp_near * vec4(a_pos, 1.0);
+  c.z = c.z * 2.0 - c.w;
+  gl_Position = c;
+}`,
+  shInstNearVS: `${GL_COMMON}
+layout(location=0) in vec3 a_lpos;
+layout(location=1) in vec3 a_lnor;
+layout(location=6) in vec2 a_lmeta;
+layout(location=3) in vec4 a_pos_rot;
+layout(location=4) in vec4 a_scl_mm;
+layout(location=5) in vec4 a_col_em;
+${GL_INST_XFORM}
+void main() {
+  vec3 wp, wn;
+  xform_inst(a_lpos, a_lnor, a_lmeta, a_pos_rot, a_scl_mm, a_col_em, wp, wn);
+  vec4 c = u_light_vp_near * vec4(wp, 1.0);
+  c.z = c.z * 2.0 - c.w;
+  gl_Position = c;
+}`,
+  shFS: `#version 300 es
+precision mediump float;
+void main() {}`,
+
+  skyVS: `${GL_COMMON}
+out vec2 v_ndc;
+void main() {
+  vec2 p[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+  v_ndc = p[gl_VertexID];
+  gl_Position = vec4(v_ndc, 0.9999, 1.0);
+}`,
+  skyFS: `${GL_COMMON}
+${GL_PBR_FUNCS}
+in vec2 v_ndc;
+out vec4 o_col;
+
+float sea_hash(vec2 p) {
+  vec2 q = fract(p * vec2(123.34, 456.21));
+  return fract(dot(q, q + 45.32));
+}
+float sea_noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(sea_hash(i), sea_hash(i + vec2(1.0, 0.0)), u.x),
+             mix(sea_hash(i + vec2(0.0, 1.0)), sea_hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float sea_fbm(vec2 p) {
+  float v = 0.0, a = 0.52;
+  for (int i = 0; i < 3; i++) {
+    v += a * sea_noise(p);
+    p = vec2(p.x * 1.92 - p.y * 0.68, p.x * 0.68 + p.y * 1.92) + vec2(17.1, 31.7);
+    a *= 0.5;
+  }
+  return v;
+}
+vec4 gerstner_field(vec2 xz, float tm, float atten) {
+  float h = 0.0, gx = 0.0, gz = 0.0, crest = 0.0;
+  vec2 dirs[6] = vec2[6](vec2(0.92,0.39), vec2(0.74,-0.67), vec2(0.48,0.88), vec2(-0.35,0.94), vec2(0.86,-0.51), vec2(-0.78,-0.62));
+  float ks[6]   = float[6](0.15, 0.26, 0.52, 0.96, 1.85, 3.60);
+  float amps[6] = float[6](0.34, 0.22, 0.11, 0.055, 0.024, 0.011);
+  float spds[6] = float[6](1.35, 1.72, 2.38, 3.15, 4.10, 5.20);
+  for (int i = 0; i < 6; i++) {
+    vec2 d = dirs[i];
+    float k = ks[i];
+    float a = amps[i] * (i >= 2 ? atten : 1.0);
+    float ph = dot(xz, d) * k - tm * spds[i];
+    float s01 = 0.5 + 0.5 * sin(ph);
+    float sharp = pow(s01, 1.45);
+    h += a * (sharp * 2.0 - 1.0);
+    float deriv = a * k * 1.45 * pow(max(s01, 0.001), 0.45) * cos(ph);
+    gx += d.x * deriv;
+    gz += d.y * deriv;
+    if (i < 4) crest += max(sharp - 0.58, 0.0) * (1.15 - float(i) * 0.18);
+  }
+  return vec4(gx, h, gz, clamp(crest, 0.0, 1.0));
+}
+
+void main() {
+  vec3 rd = normalize(u_cam_fwd.xyz + u_cam_right.xyz * (v_ndc.x * u_cam_right.w) + u_cam_up.xyz * (v_ndc.y * u_cam_up.w));
+  vec3 L = normalize(u_sun_dir.xyz);
+  vec3 col = sample_hdri_sky(rd);
+  float sun_dot = max(dot(rd, L), 0.0);
+  vec3 sun_c = sun_color_hdr();
+  col += sun_c * (pow(sun_dot, 18.0) * 0.25 + smoothstep(0.9985, 0.9996, sun_dot) * 4.5);
+
+  if (rd.y < -0.0004 && u_cam_pos.y > 0.05) {
+    float t = -u_cam_pos.y / rd.y;
+    if (t > 0.0 && t < 3800.0) {
+      float tm = u_cam_pos.w;
+      vec3 wp = u_cam_pos.xyz + rd * t;
+      float da = 1.0 / (1.0 + t * 0.0020);
+      if (t < 680.0) {
+        float denom = min(rd.y, -0.035);
+        for (int it = 0; it < 3; it++) {
+          float wh = gerstner_field(wp.xz, tm, da).y;
+          t = max(t - (wp.y - wh) / denom, 0.5);
+          wp = u_cam_pos.xyz + rd * t;
+        }
+      }
+      vec4 gf = gerstner_field(wp.xz, tm, da);
+      float wave_h = gf.y, crest = gf.w;
+      float cap1 = sea_noise(wp.xz * 1.15 + vec2(tm * 0.95, -tm * 0.65)) - 0.5;
+      float cap2 = sea_noise(wp.xz * 2.45 - vec2(tm * 1.35,  tm * 1.10)) - 0.5;
+      float cap_k = 0.055 * da;
+      vec3 wn = normalize(vec3(-gf.x * (0.45 + 0.55 * da) + cap1 * cap_k, 1.0, -gf.z * (0.45 + 0.55 * da) + cap2 * cap_k));
+      vec3 V = -rd;
+      float NdotV = max(dot(wn, V), 0.001);
+      vec3 R = reflect(rd, wn);
+      vec3 refl = sample_hdri_sky_lod(vec3(R.x, max(R.y, 0.015), R.z), clamp(t * 0.0008 + (1.0 - da) * 1.4, 0.0, 2.8));
+      float fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 5.0);
+      float shore_d = max(coast_curve(wp.z) - wp.x, 0.0);
+      float r1_d = length(wp.xz - vec2(-225.0, 48.0)) - 17.0;
+      float r2_d = length(wp.xz - vec2(-249.0, 90.0)) - 12.0;
+      float s_d  = length(wp.xz - vec2(-201.0, 375.0)) - 24.0;
+      float rock_d = min(r1_d, min(r2_d, s_d));
+      float eff_shore = max(min(shore_d, rock_d), 0.0);
+      float wdepth = clamp(eff_shore * 0.16 + 0.35 + wave_h * 0.35, 0.15, 16.0);
+      bool is_night = int(u_sun_dir.w + 0.5) == 1;
+      vec3 trans = exp(-wdepth * vec3(0.42, 0.135, 0.060));
+      float sh = sample_shadow_pcf(wp, wn);
+      float sun_i = (0.35 + 0.65 * sh) * (is_night ? 0.18 : 1.0);
+      vec2 cuv1 = wp.xz * 0.42 + wn.xz * 1.8 + vec2(tm * 0.28, -tm * 0.21);
+      vec2 cuv2 = wp.xz * 0.68 - wn.xz * 1.4 + vec2(-tm * 0.34, tm * 0.25);
+      float cpat = pow(clamp(1.0 - abs(sea_noise(cuv1) - sea_noise(cuv2)) * 3.8, 0.0, 1.0), 3.0);
+      vec3 sand_bed = vec3(0.42, 0.35, 0.24) * (0.65 + 1.35 * cpat * exp(-wdepth * 0.35)) * sun_i;
+      vec3 deep_s = (is_night ? vec3(0.003, 0.011, 0.028) : vec3(0.010, 0.052, 0.105)) * (0.45 + 0.55 * sh);
+      vec3 shal_s = (is_night ? vec3(0.006, 0.036, 0.052) : vec3(0.025, 0.22, 0.26)) * (0.45 + 0.55 * sh);
+      vec3 wbody = mix(mix(deep_s, shal_s, exp(-wdepth * 0.22)), sand_bed, trans * 0.85);
+      float sss_k = pow(max(dot(V, normalize(-L + wn * 0.45)), 0.0), 4.0) * smoothstep(-0.08, 0.48, wave_h) * (0.30 + 0.70 * sh) * (is_night ? 0.12 : 1.0);
+      wbody += vec3(0.05, 0.46, 0.42) * sun_c * (sss_k * 0.82);
+      float cprox = exp(-shore_d * 0.012) * smoothstep(-260.0, -80.0, wp.z) * smoothstep(260.0, 80.0, wp.z);
+      float lshim = pow(clamp(0.5 + 0.5 * sin(wp.z * 0.25 + wn.z * 9.0), 0.0, 1.0), 6.0);
+      refl += mix(vec3(1.0, 0.62, 0.22), vec3(0.95, 0.22, 0.32), smoothstep(-30.0, -75.0, wp.z)) * (0.14 + 0.55 * lshim) * (is_night ? 2.20 : 0.45) * cprox;
+      vec3 H = normalize(L + V);
+      float NdotH = max(dot(wn, H), 0.0), NdotL = max(dot(wn, L), 0.0);
+      float d1 = 0.000676 / max(3.14159 * pow(NdotH * NdotH * (0.000676 - 1.0) + 1.0, 2.0), 0.0001);
+      float d2 = 0.021025 / max(3.14159 * pow(NdotH * NdotH * (0.021025 - 1.0) + 1.0, 2.0), 0.0001);
+      float spec = (d1 * 0.095 + d2 * 0.16) * (0.25 + 0.75 * NdotL) * sh;
+      float flace = sea_fbm(wp.xz * 0.38 + vec2(tm * 0.35, -tm * 0.22));
+      float ffine = sea_noise(wp.xz * 1.65 - vec2(tm * 0.55, tm * 0.42));
+      float ftex = smoothstep(0.32, 0.76, flace * 0.72 + ffine * 0.38);
+      float sp1 = 0.5 + 0.5 * sin(eff_shore * 0.58 - tm * 2.5 + flace * 3.2);
+      float sp2 = 0.5 + 0.5 * sin(eff_shore * 1.15 - tm * 3.4 - ffine * 2.4);
+      float swash = smoothstep(13.5, 0.4, eff_shore) * mix(0.35, 1.0, sp1 * 0.65 + sp2 * 0.35);
+      float rwash = smoothstep(15.0, 0.0, rock_d) * (0.45 + 0.55 * sp1);
+      float wcap = smoothstep(0.50, 0.92, crest + flace * 0.22) * 0.68 * da;
+      float foam = clamp((swash * 0.92 + rwash * 0.85) * (0.42 + 0.68 * ftex) + wcap * ftex, 0.0, 0.94);
+      vec3 sea = mix(wbody, refl * 1.08, clamp(fresnel, 0.03, 0.95)) + sun_c * spec;
+      vec3 fcol = mix(vec3(0.84, 0.89, 0.94), vec3(1.0, 0.92, 0.82), clamp(1.0 - L.y * 2.2, 0.0, 0.65)) * (0.42 + 0.58 * sh) * (is_night ? 0.26 : 1.0);
+      sea = mix(sea, fcol, foam);
+      float sea_fog = 1.0 - exp(-pow(t * 0.00048, 1.28));
+      vec3 hfog = mix(mix(fog_color_hdr(), sample_hdri_sky_lod(vec3(rd.x, 0.03, rd.z), 3.0), 0.55), sun_c * 0.35, pow(sun_dot, 6.0) * 0.45);
+      col = mix(sea, hfog, clamp(sea_fog, 0.0, 0.92));
+    }
+  }
+  o_col = vec4(aces_tonemap(col), 1.0);
+}`,
+
+  terrVS: `${GL_COMMON}
+layout(location=0) in vec3 a_pos;
+layout(location=1) in vec3 a_nor;
+layout(location=2) in vec3 a_col;
+out vec3 v_wp;
+out vec3 v_nor;
+out vec3 v_col;
+void main() {
+  v_wp = a_pos; v_nor = a_nor; v_col = a_col;
+  vec4 c = u_view_proj * vec4(a_pos, 1.0);
+  c.z = c.z * 2.0 - c.w;
+  gl_Position = c;
+}`,
+  terrFS: `${GL_COMMON}
+${GL_PBR_FUNCS}
+in vec3 v_wp;
+in vec3 v_nor;
+in vec3 v_col;
+out vec4 o_col;
+void main() {
+  vec3 N0 = normalize(v_nor);
+  vec2 uv = v_wp.xz * 0.085;
+  float layer = (1.0 - clamp(N0.y, 0.0, 1.0)) > 0.22 ? 4.0 : 5.0;
+  vec3 diff_lin = pow(max(texture(u_pbr_diff, vec3(uv, layer)).rgb, vec3(0.001)), vec3(2.2));
+  vec3 nor_ts = texture(u_pbr_nor, vec3(uv, layer)).xyz * 2.0 - 1.0;
+  vec3 arm = texture(u_pbr_arm, vec3(uv, layer)).rgb;
+  float tm = u_cam_pos.w;
+  float da = 1.0 / (1.0 + length(v_wp - u_cam_pos.xyz) * 0.0020);
+  float w1 = sin(dot(v_wp.xz, vec2(0.92, 0.39)) * 0.15 + tm * 1.35) * 0.34;
+  float w2 = sin(dot(v_wp.xz, vec2(0.74, -0.67)) * 0.26 + tm * 1.72) * 0.22;
+  float wave_y = (w1 + w2) * (0.30 + 0.70 * da);
+  if (v_wp.y < wave_y - 0.03) discard;
+  vec3 biome_lin = pow(max(v_col, vec3(0.001)), vec3(2.2));
+  vec3 albedo = mix(biome_lin * 1.15, diff_lin * biome_lin * 2.6, 0.72);
+  vec3 N = normalize(N0 + vec3(nor_ts.x * 0.42, 0.0, nor_ts.y * 0.42));
+  float rough = clamp(arm.g * 0.95, 0.35, 0.95);
+  float cgap = abs(v_wp.x - coast_curve(v_wp.z));
+  float above_w = max(v_wp.y - wave_y, 0.0);
+  float wzone = smoothstep(2.4, 0.0, above_w) * smoothstep(32.0, 2.0, cgap);
+  if (wzone > 0.01) {
+    float wk = clamp(wzone * (0.75 + 0.25 * sin(v_wp.z * 0.18 - tm * 2.2)), 0.0, 1.0);
+    albedo *= mix(1.0, 0.45, wk);
+    rough = mix(rough, 0.10, wk);
+    float lap = smoothstep(0.34, 0.0, above_w) * (0.55 + 0.45 * sin(v_wp.z * 0.72 - tm * 2.4 + v_wp.x * 0.35));
+    albedo = mix(albedo, vec3(0.86, 0.90, 0.94), clamp(lap * 0.75, 0.0, 0.80));
+    rough = mix(rough, 0.28, lap * 0.55);
+  }
+  vec3 lit = apply_pbr_lighting(v_wp, N, albedo, rough, 0.0, mix(0.65, 1.0, arm.r), vec3(0.0));
+  o_col = vec4(aces_tonemap(lit), 1.0);
+}`,
+
+  instVS: `${GL_COMMON}
+layout(location=0) in vec3 a_lpos;
+layout(location=1) in vec3 a_lnor;
+layout(location=2) in vec2 a_luv;
+layout(location=6) in vec2 a_lmeta;
+layout(location=3) in vec4 a_pos_rot;
+layout(location=4) in vec4 a_scl_mm;
+layout(location=5) in vec4 a_col_em;
+out vec3 v_wp;
+out vec3 v_nor;
+out vec2 v_uv;
+out vec3 v_col;
+out float v_mat;
+out float v_emis;
+out float v_mid;
+out vec2 v_meta;
+${GL_INST_XFORM}
+void main() {
+  vec3 wp, wn;
+  xform_inst(a_lpos, a_lnor, a_lmeta, a_pos_rot, a_scl_mm, a_col_em, wp, wn);
+  float mid = floor(a_scl_mm.w / 16.0 + 0.001);
+  v_wp = wp; v_nor = wn; v_uv = a_luv; v_col = a_col_em.rgb;
+  v_mat = a_scl_mm.w - mid * 16.0; v_emis = a_col_em.w; v_mid = mid; v_meta = a_lmeta;
+  vec4 c = u_view_proj * vec4(wp, 1.0);
+  c.z = c.z * 2.0 - c.w;
+  gl_Position = c;
+}`,
+  instFS: `${GL_COMMON}
+${GL_PBR_FUNCS}
+in vec3 v_wp;
+in vec3 v_nor;
+in vec2 v_uv;
+in vec3 v_col;
+in float v_mat;
+in float v_emis;
+in float v_mid;
+in vec2 v_meta;
+out vec4 o_col;
+
+void perturb_n(inout vec3 N, vec2 uv, float layer, float str, out vec3 arm) {
+  vec3 nts = texture(u_pbr_nor, vec3(uv, layer)).xyz * 2.0 - 1.0;
+  arm = texture(u_pbr_arm, vec3(uv, layer)).rgb;
+  vec3 up = abs(N.y) > 0.92 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+  vec3 T = normalize(cross(up, N));
+  vec3 B = cross(N, T);
+  N = normalize(N + (T * nts.x + B * nts.y) * str);
+}
+
+vec3 decode_rgb565(float raw) {
+  uint c = uint(max(raw, 0.0) + 0.5);
+  float r = float((c >> 11u) & 31u) / 31.0;
+  float g = float((c >> 5u) & 63u) / 63.0;
+  float b = float(c & 31u) / 31.0;
+  return pow(max(vec3(r, g, b), vec3(0.001)), vec3(2.2));
+}
+
+void main() {
+  int mat = int(v_mat + 0.5);
+  int mid = int(v_mid + 0.5);
+  float limbf = floor(v_meta.x / 16.0 + 0.001);
+  int submat = int(v_meta.x - limbf * 16.0 + 0.5);
+  vec3 vcol = decode_rgb565(v_meta.y);
+
+  vec3 N = normalize(v_nor);
+  vec3 albedo = pow(max(v_col, vec3(0.001)), vec3(2.2));
+  float rough = 0.65, metal = 0.0, ao = 1.0;
+  vec3 emissive = vec3(0.0);
+  vec2 w_uv = abs(N.y) > 0.72 ? v_wp.xz * 0.16 : vec2(v_wp.x + v_wp.z, v_wp.y) * 0.14;
+  vec3 arm;
+
+  if (submat == 4) {
+    o_col = vec4(aces_tonemap(vec3(1.0, 0.96, 0.84) * 5.2), 1.0);
+    return;
+  } else if (submat == 5) {
+    o_col = vec4(aces_tonemap(vec3(1.0, 0.07, 0.06) * 4.6), 1.0);
+    return;
+  } else if (submat == 1) {
+    albedo = vec3(0.014, 0.024, 0.045); rough = 0.04; metal = 0.88;
+  } else if (submat == 2) {
+    albedo = mix(vec3(0.76, 0.78, 0.82), vcol, 0.45); rough = 0.12; metal = 0.96;
+  } else if (submat == 3) {
+    albedo = vcol * 0.55; rough = 0.78; metal = 0.08;
+  } else if (submat == 6) {
+    albedo = vcol; rough = 0.26; metal = 0.35;
+  } else if (submat == 7) {
+    vec3 stex = pow(max(texture(u_pbr_diff, vec3(v_uv, 6.0)).rgb, vec3(0.001)), vec3(2.2));
+    vec3 team = pow(max(v_col, vec3(0.06)), vec3(1.3));
+    albedo = mix(stex, stex * (vec3(0.35) + team * 1.65), 0.42);
+    rough = 0.50; metal = 0.22;
+  } else if (submat == 8) {
+    albedo = vec3(0.02, 0.035, 0.065); rough = 0.055; metal = 0.55;
+    float h = fract(sin(floor((v_wp.x + v_wp.z) * 0.20) * 12.98 + floor(v_wp.y * 0.22) * 78.23) * 43758.5);
+    float nk = int(u_sun_dir.w + 0.5) == 1 ? 1.85 : 0.50;
+    if (h > 0.38) emissive = mix(vec3(1.0, 0.68, 0.30), vec3(0.42, 0.80, 1.0), step(0.84, h)) * (0.75 + v_emis * 0.6) * nk;
+  } else if (submat == 9) {
+    vec2 sw_uv = v_wp.xz * 0.24;
+    vec3 stex = pow(max(texture(u_pbr_diff, vec3(sw_uv, 1.0)).rgb, vec3(0.001)), vec3(2.2));
+    perturb_n(N, sw_uv, 1.0, 0.62, arm);
+    float gx = abs(fract(v_wp.x * 0.85) - 0.5), gz = abs(fract(v_wp.z * 0.85) - 0.5);
+    float joint = smoothstep(0.455, 0.49, max(gx, gz));
+    float tvar = 0.90 + 0.16 * fract(sin(dot(floor(v_wp.xz * 0.85), vec2(12.9898, 78.233))) * 43758.5453);
+    albedo = vcol * stex * 2.1 * tvar * mix(1.0, 0.42, joint);
+    rough = clamp(mix(arm.g * 0.88, 0.96, joint), 0.42, 0.96);
+    ao = mix(0.68, 1.0, arm.r) * mix(1.0, 0.48, joint);
+  } else if (submat == 10) {
+    float lvar = 0.86 + 0.28 * fract(sin(dot(floor(v_wp.xz * 3.0), vec2(12.9898, 78.233))) * 43758.5453);
+    albedo = vcol * mix(vec3(1.0), pow(max(v_col, vec3(0.1)), vec3(1.4)), 0.35) * lvar;
+    rough = 0.52; metal = 0.0;
+    ao = clamp(0.55 + 0.45 * (N.y * 0.5 + 0.5), 0.48, 1.0);
+    vec3 Vf = normalize(u_cam_pos.xyz - v_wp), Lf = normalize(u_sun_dir.xyz);
+    float sss = pow(max(dot(-Vf, Lf), 0.0), 3.0) * max(Lf.y + 0.15, 0.0);
+    emissive = albedo * sun_color_hdr() * (0.28 * sss);
+  } else if (submat == 11) {
+    perturb_n(N, w_uv * 1.4, 1.0, 0.34, arm);
+    albedo = vcol * mix(0.86, 1.12, arm.r);
+    rough = clamp(0.68 + 0.24 * arm.g, 0.55, 0.94);
+    metal = 0.03; ao = mix(0.72, 1.0, arm.r);
+  } else if (mat == 0) {
+    vec3 tex = pow(max(texture(u_pbr_diff, vec3(w_uv, 3.0)).rgb, vec3(0.001)), vec3(2.2));
+    perturb_n(N, w_uv, 3.0, 0.55, arm);
+    rough = clamp(arm.g * 0.92, 0.35, 0.92); ao = mix(0.60, 1.0, arm.r);
+    albedo = mix(albedo, albedo * tex * 2.3, 0.75);
+    if (abs(N.y) < 0.45 && mid != 10) {
+      float wx = fract((v_wp.x + v_wp.z) * 0.22), wy = fract(v_wp.y * 0.25);
+      ao *= mix(0.45, 1.0, smoothstep(0.0, 0.09, wy) * smoothstep(1.0, 0.91, wy));
+      if (step(0.18, wx) * step(wx, 0.82) * step(0.20, wy) * step(wy, 0.78) > 0.5) {
+        float h = fract(sin(floor((v_wp.x + v_wp.z) * 0.22) * 12.98 + floor(v_wp.y * 0.25) * 78.23) * 43758.5);
+        float nk = int(u_sun_dir.w + 0.5) == 1 ? 1.65 : 0.45;
+        if (h > 0.42) emissive = mix(vec3(1.0, 0.68, 0.30), vec3(0.45, 0.82, 1.0), step(0.84, h)) * (0.75 + v_emis * 0.6) * nk;
+        albedo = vec3(0.03, 0.05, 0.09); rough = 0.06; metal = 0.20;
+      }
+    }
+  } else if (mat == 1) {
+    perturb_n(N, w_uv * 0.5, 7.0, 0.14, arm);
+    albedo = vec3(0.025, 0.04, 0.075); rough = 0.045; metal = 0.90;
+    if (abs(N.y) < 0.45 && mid == 0) {
+      float fy = fract(v_wp.y * 0.22), fx = fract((v_wp.x + v_wp.z) * 0.24);
+      if (step(fx, 0.06) + step(fy, 0.08) > 0.5) { albedo = vec3(0.75, 0.55, 0.18); rough = 0.22; metal = 0.95; }
+      else emissive = vec3(1.0, 0.66, 0.22) * smoothstep(0.32, 0.42, fy) * smoothstep(0.68, 0.58, fy) * (0.45 + v_emis * 0.65);
+    }
+  } else if (mat == 2) {
+    vec3 tex = pow(max(texture(u_pbr_diff, vec3(w_uv * 0.8, 1.0)).rgb, vec3(0.001)), vec3(2.2));
+    perturb_n(N, w_uv * 0.8, 1.0, 0.82, arm);
+    rough = clamp(arm.g, 0.45, 0.95); ao = mix(0.55, 1.0, arm.r); albedo = albedo * tex * 2.4;
+  } else if (mat == 3) {
+    float layer = (mid == 2 || mid == 7) ? 4.0 : 2.0;
+    vec3 tex = pow(max(texture(u_pbr_diff, vec3(w_uv * 0.9, layer)).rgb, vec3(0.001)), vec3(2.2));
+    perturb_n(N, w_uv * 0.9, layer, 0.88, arm);
+    rough = clamp(arm.g, 0.50, 0.96); ao = mix(0.52, 1.0, arm.r); albedo = albedo * tex * 2.3;
+  } else if (mat == 4) {
+    rough = 0.075; metal = 0.84;
+  } else if (mat == 5) {
+    o_col = vec4(aces_tonemap(albedo * max(v_emis, 1.5) * 1.45), 1.0);
+    return;
+  } else if (mat == 6) {
+    vec2 r_uv = v_wp.xz * 0.18;
+    vec3 tex = pow(max(texture(u_pbr_diff, vec3(r_uv, 0.0)).rgb, vec3(0.001)), vec3(2.2));
+    perturb_n(N, r_uv, 0.0, 0.52, arm);
+    float pn = sin(v_wp.x * 0.11 + cos(v_wp.z * 0.09)) * cos(v_wp.z * 0.07 - v_wp.x * 0.05);
+    float puddle = smoothstep(0.28, 0.68, pn) * u_lamp_pos.w;
+    albedo = tex * mix(0.72, 0.36, puddle);
+    rough = mix(clamp(arm.g * 0.88, 0.35, 0.88), 0.055, puddle);
+    N = normalize(mix(N, vec3(0.0, 1.0, 0.0), puddle * 0.88));
+    ao = mix(0.70, 1.0, arm.r);
+    float lane_d = min(abs(v_uv.x - 0.27), abs(v_uv.x - 0.73));
+    float tw = smoothstep(0.11, 0.02, lane_d) * 0.24;
+    albedo *= (1.0 - tw);
+    rough = mix(rough, max(rough * 0.78, 0.14), tw);
+    float dbl_y = smoothstep(0.013, 0.005, abs(abs(v_uv.x - 0.5) - 0.018));
+    float edge = smoothstep(0.026, 0.010, min(v_uv.x, 1.0 - v_uv.x));
+    float dash = step(0.48, fract(v_uv.y * 4.0));
+    float idash = smoothstep(0.012, 0.005, min(abs(v_uv.x - 0.25), abs(v_uv.x - 0.75))) * dash * 0.55;
+    float in_xw = smoothstep(0.02, 0.03, v_uv.y) * smoothstep(0.11, 0.10, v_uv.y) * step(0.07, v_uv.x) * step(v_uv.x, 0.93);
+    float zebra = in_xw * step(0.42, fract(v_uv.x * 11.0));
+    float pw = 0.78 + 0.22 * arm.r;
+    albedo = mix(albedo, vec3(0.90, 0.66, 0.12), dbl_y * 0.86 * pw);
+    albedo = mix(albedo, vec3(0.82, 0.83, 0.85), clamp(edge * 0.72 + idash + zebra * 0.82, 0.0, 0.92) * pw);
+  } else {
+    if (mid == 5) {
+      albedo *= (0.85 + 0.15 * sin(v_uv.y * 42.0));
+      rough = 0.58;
+      vec3 L = normalize(u_sun_dir.xyz), V = normalize(u_cam_pos.xyz - v_wp);
+      emissive = albedo * sun_color_hdr() * pow(max(dot(V, -L), 0.0), 4.0) * 0.35;
+    } else if (mid == 11) {
+      albedo = vcol; rough = 0.48; metal = 0.25;
+    } else rough = 0.62;
+  }
+
+  o_col = vec4(aces_tonemap(apply_pbr_lighting(v_wp, N, albedo, rough, metal, ao, emissive)), 1.0);
+}`,
+};
+
+export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, rawMeshes, onPbrReady) {
+  const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
+  if (!gl) return null;
+
+  const compile = (type, src) => {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      throw new Error(`WebGL2 shader error: ${gl.getShaderInfoLog(s)}`);
+    }
+    return s;
+  };
+  const link = (vs, fs) => {
+    const p = gl.createProgram();
+    gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
+    gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      throw new Error(`WebGL2 link error: ${gl.getProgramInfoLog(p)}`);
+    }
+    const ubIdx = gl.getUniformBlockIndex(p, 'UBlock');
+    if (ubIdx !== gl.INVALID_INDEX) gl.uniformBlockBinding(p, ubIdx, 0);
+    gl.useProgram(p);
+    const setU = (name, unit) => { const loc = gl.getUniformLocation(p, name); if (loc) gl.uniform1i(loc, unit); };
+    setU('u_shadow_tex', 0);
+    setU('u_pbr_diff', 1);
+    setU('u_pbr_nor', 2);
+    setU('u_pbr_arm', 3);
+    setU('u_sky_tex', 4);
+    return p;
+  };
+
+  const shTerrNearProg = link(SHADERS.shTerrNearVS, SHADERS.shFS);
+  const shInstNearProg = link(SHADERS.shInstNearVS, SHADERS.shFS);
+  const shTerrProg = link(SHADERS.shTerrVS, SHADERS.shFS);
+  const shInstProg = link(SHADERS.shInstVS, SHADERS.shFS);
+  const skyProg = link(SHADERS.skyVS, SHADERS.skyFS);
+  const terrProg = link(SHADERS.terrVS, SHADERS.terrFS);
+  const instProg = link(SHADERS.instVS, SHADERS.instFS);
+
+  const ubo = gl.createBuffer();
+  gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, ubo);
+  gl.bufferData(gl.UNIFORM_BUFFER, 96 * 4, gl.DYNAMIC_DRAW);
+
+  const SH_RES = 1024;
+  const shadowTex = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, shadowTex);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SH_RES * 2, SH_RES);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+  const shadowFbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, shadowTex, 0);
+  gl.drawBuffers([gl.NONE]);
+  gl.readBuffer(gl.NONE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+  const makeArr = (unit, w, h, layers, wrapS, wrapT, seeds) => {
+    const tex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 7, gl.RGBA8, w, h, layers);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+    if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, wrapS);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, wrapT);
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    for (let i = 0; i < layers; i++) {
+      const c = seeds[i] || seeds[0];
+      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, tex, 0, i);
+      gl.clearColor(c[0], c[1], c[2], c[3]);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(fbo);
+    gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+    return tex;
+  };
+
+  const diffTex = makeArr(1, 512, 512, 8, gl.REPEAT, gl.REPEAT, [
+    [0.18, 0.19, 0.21, 1], [0.72, 0.63, 0.49, 1], [0.54, 0.45, 0.37, 1], [0.76, 0.65, 0.55, 1],
+    [0.49, 0.46, 0.42, 1], [0.26, 0.35, 0.19, 1], [0.42, 0.45, 0.48, 1], [0.48, 0.49, 0.50, 1],
+  ]);
+  const norTex = makeArr(2, 512, 512, 8, gl.REPEAT, gl.REPEAT, [[0.5, 0.5, 1.0, 1.0]]);
+  const armTex = makeArr(3, 512, 512, 8, gl.REPEAT, gl.REPEAT, [[1.0, 0.72, 0.0, 1.0]]);
+  const skyTex = makeArr(4, 2048, 1024, 3, gl.REPEAT, gl.CLAMP_TO_EDGE, [
+    [0.72, 0.44, 0.28, 1], [0.34, 0.58, 0.86, 1], [0.03, 0.05, 0.11, 1],
+  ]);
+
+  const uploadLayer = (url, unit, tex, layer, w, h) =>
+    fetch(url)
+      .then((r) => r.blob())
+      .then((b) => createImageBitmap(b))
+      .then((bmp) => {
+        gl.activeTexture(gl.TEXTURE0 + unit);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
+        gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, w, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
+        gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+        bmp.close();
+      })
+      .catch(() => {});
+
+  const wave1 = [
+    uploadLayer('./assets/pbr/sky_sunset.jpg', 4, skyTex, 0, 2048, 1024),
+    uploadLayer('./assets/pbr/mat6_diff.jpg?v=12', 1, diffTex, 6, 512, 512),
+    ...[0, 1, 3, 4].flatMap((k) => [
+      uploadLayer(`./assets/pbr/mat${k}_diff.jpg`, 1, diffTex, k, 512, 512),
+      uploadLayer(`./assets/pbr/mat${k}_nor.jpg`, 2, norTex, k, 512, 512),
+      uploadLayer(`./assets/pbr/mat${k}_arm.jpg`, 3, armTex, k, 512, 512),
+    ]),
+  ];
+  Promise.all(wave1).then(() => {
+    const wave2 = [
+      uploadLayer('./assets/pbr/sky_day.jpg', 4, skyTex, 1, 2048, 1024),
+      uploadLayer('./assets/pbr/sky_night.jpg', 4, skyTex, 2, 2048, 1024),
+      ...[2, 5, 7].flatMap((k) => [
+        uploadLayer(`./assets/pbr/mat${k}_diff.jpg`, 1, diffTex, k, 512, 512),
+        uploadLayer(`./assets/pbr/mat${k}_nor.jpg`, 2, norTex, k, 512, 512),
+        uploadLayer(`./assets/pbr/mat${k}_arm.jpg`, 3, armTex, k, 512, 512),
+      ]),
+    ];
+    Promise.all(wave2).then(() => onPbrReady && onPbrReady());
+  });
+
+  const skyVao = gl.createVertexArray();
+
+  const terrVao = gl.createVertexArray();
+  gl.bindVertexArray(terrVao);
+  const terrBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, terrBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, terrainFloats, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 36, 12);
+  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 36, 24);
+
+  const instBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, 2048 * 48, gl.DYNAMIC_DRAW);
+
+  const buildMeshVao = (m) => {
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const vb = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+    gl.bufferData(gl.ARRAY_BUFFER, m.verts, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 40, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 40, 12);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 40, 24);
+    gl.enableVertexAttribArray(6); gl.vertexAttribPointer(6, 2, gl.FLOAT, false, 40, 32);
+
+    const ib = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.idx, gl.STATIC_DRAW);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+    for (let a = 0; a < 3; a++) {
+      gl.enableVertexAttribArray(3 + a);
+      gl.vertexAttribPointer(3 + a, 4, gl.FLOAT, false, 48, a * 16);
+      gl.vertexAttribDivisor(3 + a, 1);
+    }
+    gl.bindVertexArray(null);
+    return { vao, vb, ib, iCnt: m.iCnt };
+  };
+
+  const meshVaos = rawMeshes.map(buildMeshVao);
+
+  const swapMesh = (meshId, verts, idx, iCnt) => {
+    const old = meshVaos[meshId];
+    meshVaos[meshId] = buildMeshVao({ verts, idx, iCnt });
+    if (old) {
+      gl.deleteBuffer(old.vb);
+      gl.deleteBuffer(old.ib);
+      gl.deleteVertexArray(old.vao);
+    }
+  };
+
+  const resize = () => {
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const w = Math.max(2, Math.floor(window.innerWidth * dpr));
+    const h = Math.max(2, Math.floor(window.innerHeight * dpr));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+  };
+  resize();
+
+  const drawBuckets = (instView, meshOff, meshCnt) => {
+    gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+    for (let m = 0; m < meshVaos.length; m++) {
+      const cnt = meshCnt[m];
+      if (!cnt) continue;
+      const offFloats = meshOff[m] * 12;
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, instView.subarray(offFloats, offFloats + cnt * 12));
+      gl.bindVertexArray(meshVaos[m].vao);
+      gl.drawElementsInstanced(gl.TRIANGLES, meshVaos[m].iCnt, gl.UNSIGNED_INT, 0, cnt);
+    }
+  };
+
+  const uCopy = new Float32Array(96);
+  const render = (uniformView, instView, instCount, meshOff, meshCnt) => {
+    uCopy.set(uniformView);
+    uCopy[70] = SH_RES;
+    gl.bindBuffer(gl.UNIFORM_BUFFER, ubo);
+    gl.bufferSubData(gl.UNIFORM_BUFFER, 0, uCopy);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
+    gl.viewport(0, 0, SH_RES * 2, SH_RES);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.depthFunc(gl.LESS);
+    gl.enable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(2.0, 2.0);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.SCISSOR_TEST);
+
+    // Near Cascade (+-30m) -> left half [0..SH_RES]
+    gl.viewport(0, 0, SH_RES, SH_RES);
+    gl.scissor(0, 0, SH_RES, SH_RES);
+    gl.useProgram(shTerrNearProg);
+    gl.bindVertexArray(terrVao);
+    gl.drawArrays(gl.TRIANGLES, 0, terrainVertCount);
+    if (instCount > 0) {
+      gl.useProgram(shInstNearProg);
+      drawBuckets(instView, meshOff, meshCnt);
+    }
+    // Far Cascade (+-165m) -> right half [SH_RES..SH_RES*2]
+    gl.viewport(SH_RES, 0, SH_RES, SH_RES);
+    gl.scissor(SH_RES, 0, SH_RES, SH_RES);
+    gl.useProgram(shTerrProg);
+    gl.bindVertexArray(terrVao);
+    gl.drawArrays(gl.TRIANGLES, 0, terrainVertCount);
+    if (instCount > 0) {
+      gl.useProgram(shInstProg);
+      drawBuckets(instView, meshOff, meshCnt);
+    }
+    gl.disable(gl.SCISSOR_TEST);
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.clearColor(0.02, 0.03, 0.06, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    gl.depthMask(false);
+    gl.depthFunc(gl.ALWAYS);
+    gl.useProgram(skyProg);
+    gl.bindVertexArray(skyVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    gl.depthMask(true);
+    gl.depthFunc(gl.LESS);
+    gl.useProgram(terrProg);
+    gl.bindVertexArray(terrVao);
+    gl.drawArrays(gl.TRIANGLES, 0, terrainVertCount);
+
+    if (instCount > 0) {
+      gl.useProgram(instProg);
+      drawBuckets(instView, meshOff, meshCnt);
+    }
+    gl.bindVertexArray(null);
+  };
+
+  return {
+    name: 'WEBGL2',
+    badge: 'PURE BLOOD BM3D 13-MESH PBR • NATIVE WEBGL2 GPU',
+    tag: 'BM3D+PBR (WEBGL2)',
+    resize,
+    render,
+    swapMesh,
+  };
+}
