@@ -1,7 +1,6 @@
-// THE GRAND MASQUERADE — Raw Native WebGPU Photoreal PBR + 2048x2048 PCF Shadow Map +
-// Pure Blood BM3D High-Poly Meshes (Ferrari 458, 11K-Tri Tactical Soldier, Photogrammetry Cliffs) +
-// Real Poly Haven Photogrammetry Normal/ARM/Diffuse + Real Photographed HDRI Sky + 3D Gerstner Ocean.
-// ZERO Three.js / ZERO WebGL / ZERO vendor JS bloat. Driven 100% by Pure Blood WASM!
+// THE GRAND MASQUERADE — Raw Native WebGPU Photoreal PBR + 2-Cascade 4096x2048 CSM Atlas +
+// Mip-Convolved HDRI IBL + Dual-Lobe Automotive Clearcoat + Anisotropic PBR + Pure Blood BM3D Meshes.
+// ZERO Three.js / ZERO vendor JS bloat. Driven 100% by Pure Blood WASM!
 
 struct Uniforms {
   view_proj     : mat4x4f, // [0..16]
@@ -9,15 +8,16 @@ struct Uniforms {
   cam_up        : vec4f,   // [20..24] xyz = up,    w = 1/proj_y
   cam_fwd       : vec4f,   // [24..28] xyz = fwd,   w = aspect
   cam_pos       : vec4f,   // [28..32] xyz = pos,   w = time_s
-  light_vp      : mat4x4f, // [32..48] Texel-snapped 2048x2048 shadow map VP (computed in Pure Blood!)
+  light_vp      : mat4x4f, // [32..48] Far Cascade (+-165m) texel-snapped VP (computed in Pure Blood!)
   sun_dir       : vec4f,   // [48..52] xyz = dir,   w = time_preset (0=sunset,1=night,2=dawn,3=noon)
   siren_pos     : vec4f,   // [52..56] xyz = pos,   w = strobe phase
   muzzle_pos    : vec4f,   // [56..60] xyz = pos,   w = intensity
   headlight_pos : vec4f,   // [60..64] xyz = pos,   w = heading
   lamp_pos      : vec4f,   // [64..68] xyz = pos,   w = road wetness
   vp_params     : vec4f,   // [68..72] near, far, shadow_size, exposure
-  pad0          : vec4f,
-  pad1          : vec4f,
+  pad0          : vec4f,   // [72..76]
+  pad1          : vec4f,   // [76..80]
+  light_vp_near : mat4x4f, // [80..96] Near Ultra-Crisp Cascade (+-30m, 2.9cm/texel, computed in Pure Blood!)
 };
 
 @group(0) @binding(0) var<uniform> u : Uniforms;
@@ -32,40 +32,44 @@ struct Uniforms {
 
 const PI : f32 = 3.14159265;
 
-// ── Real Photographed Poly Haven HDRI Sky Sampling (Equirectangular) ────────
-fn sample_hdri_sky(dir_in: vec3f) -> vec3f {
+// ── Real Photographed Poly Haven HDRI Sky Sampling with Real Mip-Level IBL Convolution ──
+fn sample_hdri_sky_lod(dir_in: vec3f, lod: f32) -> vec3f {
   let d = normalize(dir_in);
   let u_eq = fract(atan2(d.z, d.x) / (2.0 * PI) + 0.5);
   let v_eq = clamp(0.5 - asin(clamp(d.y, -1.0, 1.0)) / PI, 0.002, 0.998);
   let preset = i32(u.sun_dir.w + 0.5);
   var layer = 0; // Sunset pure sky (qwantani_sunset_puresky)
-  var gain = 1.65;
+  var gain = 1.68;
   var tint = vec3f(1.08, 0.95, 0.88);
   if (preset == 1) {
     layer = 2;   // Night pure sky (kloppenheim_02_puresky)
-    gain = 0.72;
+    gain = 0.74;
     tint = vec3f(0.65, 0.78, 1.15);
   } else if (preset == 2) {
     layer = 0;   // Dawn warm pink-gold sky
-    gain = 1.50;
+    gain = 1.52;
     tint = vec3f(1.12, 0.86, 0.96);
   } else if (preset == 3) {
     layer = 1;   // Mediterranean midday pure sky (aristea_wreck_puresky)
-    gain = 1.85;
+    gain = 1.88;
     tint = vec3f(1.00, 1.02, 1.05);
   }
-  let srgb = textureSampleLevel(sky_tex, sky_samp, vec2f(u_eq, v_eq), layer, 0.0).rgb;
+  let srgb = textureSampleLevel(sky_tex, sky_samp, vec2f(u_eq, v_eq), layer, lod).rgb;
   let lin = pow(max(srgb, vec3f(0.0005)), vec3f(2.2));
-  let hdr = lin * gain * tint * (1.0 + pow(max(lin.r, max(lin.g, lin.b)), 2.4) * 2.2);
-  return hdr;
+  let hdr_boost = mix(2.35, 0.75, clamp(lod / 6.0, 0.0, 1.0));
+  return lin * gain * tint * (1.0 + pow(max(lin.r, max(lin.g, lin.b)), 2.3) * hdr_boost);
+}
+
+fn sample_hdri_sky(dir_in: vec3f) -> vec3f {
+  return sample_hdri_sky_lod(dir_in, 0.0);
 }
 
 fn sun_color_hdr() -> vec3f {
   let p = i32(u.sun_dir.w + 0.5);
   if (p == 1) { return vec3f(0.45, 0.62, 1.05) * 1.1; }
-  if (p == 2) { return vec3f(1.00, 0.68, 0.52) * 3.8; }
-  if (p == 3) { return vec3f(1.00, 0.97, 0.90) * 4.4; }
-  return vec3f(1.00, 0.62, 0.30) * 4.2;
+  if (p == 2) { return vec3f(1.00, 0.68, 0.52) * 3.9; }
+  if (p == 3) { return vec3f(1.00, 0.97, 0.90) * 4.5; }
+  return vec3f(1.00, 0.62, 0.30) * 4.3;
 }
 
 fn fog_color_hdr() -> vec3f {
@@ -73,14 +77,19 @@ fn fog_color_hdr() -> vec3f {
   if (p == 1) { return vec3f(0.03, 0.05, 0.11); }
   if (p == 2) { return vec3f(0.58, 0.36, 0.42); }
   if (p == 3) { return vec3f(0.52, 0.68, 0.86); }
-  return vec3f(0.68, 0.36, 0.24);
+  return vec3f(0.72, 0.40, 0.27);
 }
 
 fn coast_curve(z: f32) -> f32 {
   return -155.0 + z * -0.055 + sin(z * 0.0042) * 34.0 + cos(z * 0.011) * 14.0;
 }
 
-// ── 16-Tap Poisson Disk PCF Soft Shadow Sampling (2048x2048 Depth Map!) ────
+// ── Interleaved Gradient Noise (IGN) for Smooth Rotated PCF Shadows ──
+fn ign_hash(p: vec2f) -> f32 {
+  return fract(52.9829189 * fract(dot(p, vec2f(0.06711056, 0.00583715))));
+}
+
+// ── 16-Tap IGN-Rotated Poisson Disk PCF + Dual-Cascade 4096x2048 CSM Atlas! ──
 const POISSON16 = array<vec2f, 16>(
   vec2f(-0.94201624, -0.39906216), vec2f( 0.94558609, -0.76890725),
   vec2f(-0.09418410, -0.92938870), vec2f( 0.34495938,  0.29387760),
@@ -92,30 +101,47 @@ const POISSON16 = array<vec2f, 16>(
   vec2f( 0.19984126,  0.78641367), vec2f( 0.14383161, -0.14100790)
 );
 
-fn sample_shadow_pcf(wp: vec3f, N: vec3f) -> f32 {
+fn sample_cascade_atlas(
+  wp: vec3f, N: vec3f, lvp: mat4x4f, u_off: f32,
+  bias_n: f32, bias_d: f32, rad_px: f32, ca: f32, sa: f32
+) -> vec2f {
   let L = normalize(u.sun_dir.xyz);
   let ndl = max(dot(N, L), 0.0);
-  let biased = wp + N * (0.14 + 0.28 * (1.0 - ndl));
-  let lc = u.light_vp * vec4f(biased, 1.0);
+  let biased = wp + N * (bias_n + bias_n * 1.6 * (1.0 - ndl));
+  let lc = lvp * vec4f(biased, 1.0);
   let uv = vec2f(lc.x * 0.5 + 0.5, 0.5 - lc.y * 0.5);
   let depth = lc.z;
-  let in_bounds = uv.x > 0.01 && uv.x < 0.99 && uv.y > 0.01 && uv.y < 0.99 && depth > 0.001 && depth < 0.999;
-  let clamped_uv = clamp(uv, vec2f(0.002), vec2f(0.998));
-  let texel = 1.65 / max(u.vp_params.z, 1024.0);
+  let in_b = uv.x > 0.015 && uv.x < 0.985 && uv.y > 0.015 && uv.y < 0.985 && depth > 0.001 && depth < 0.999;
+  let base_uv = vec2f(u_off + clamp(uv.x, 0.004, 0.996) * 0.5, clamp(uv.y, 0.004, 0.996));
+  let inv_s = 1.0 / max(u.vp_params.z, 1024.0);
+  let tx = vec2f(rad_px * inv_s * 0.5, rad_px * inv_s);
   var sum = 0.0;
   for (var i = 0; i < 16; i = i + 1) {
-    sum += textureSampleCompareLevel(shadow_tex, shadow_cmp, clamped_uv + POISSON16[i] * texel, depth - 0.0009);
+    let p = POISSON16[i];
+    let rp = vec2f(p.x * ca - p.y * sa, p.x * sa + p.y * ca);
+    sum += textureSampleCompareLevel(shadow_tex, shadow_cmp, base_uv + rp * tx, depth - bias_d);
   }
   let pcf = sum * (1.0 / 16.0);
-  if (!in_bounds) { return 1.0; }
   let edge = max(abs(uv.x - 0.5), abs(uv.y - 0.5));
-  let fade = smoothstep(0.49, 0.43, edge);
-  return mix(1.0, pcf, fade);
+  let w = select(0.0, smoothstep(0.485, 0.41, edge), in_b);
+  return vec2f(pcf, w);
 }
 
-// ── Cook-Torrance GGX PBR + Real HDRI IBL + PCF Soft Shadows + 4 Dynamic Lights ──
+fn sample_shadow_csm(wp: vec3f, N: vec3f, frag_xy: vec2f) -> f32 {
+  let ang = ign_hash(frag_xy) * (2.0 * PI);
+  let ca = cos(ang);
+  let sa = sin(ang);
+  // Left half of 4096x2048 atlas = Near Cascade (+-30m, 2.9 cm/texel razor sharp!)
+  let near_s = sample_cascade_atlas(wp, N, u.light_vp_near, 0.0, 0.045, 0.00055, 1.55, ca, sa);
+  // Right half of 4096x2048 atlas = Far Cascade (+-165m wide Beirut skyline!)
+  let far_s  = sample_cascade_atlas(wp, N, u.light_vp,      0.5, 0.16,  0.0010,  1.85, ca, sa);
+  let far_v = mix(1.0, far_s.x, far_s.y);
+  return mix(far_v, near_s.x, near_s.y);
+}
+
+// ── Cook-Torrance GGX PBR + Dual-Lobe Automotive Clearcoat + Mip HDRI IBL + CSM Shadows ──
 fn d_ggx(ndh: f32, rough: f32) -> f32 {
-  let a = max(rough * rough, 0.0025);
+  let a = max(rough * rough, 0.0020);
   let a2 = a * a;
   let d = ndh * ndh * (a2 - 1.0) + 1.0;
   return a2 / (PI * d * d + 0.0001);
@@ -130,7 +156,8 @@ fn g_schlick(ndv: f32, ndl: f32, rough: f32) -> f32 {
 }
 
 fn apply_pbr_lighting(
-  wp: vec3f, N_in: vec3f, albedo: vec3f, rough_in: f32, metal: f32, ao: f32, emissive: vec3f
+  wp: vec3f, N_in: vec3f, albedo: vec3f, rough_in: f32, metal: f32, ao_in: f32,
+  emissive: vec3f, clearcoat: f32, frag_xy: vec2f
 ) -> vec3f {
   let N = normalize(N_in);
   let V = normalize(u.cam_pos.xyz - wp);
@@ -140,9 +167,10 @@ fn apply_pbr_lighting(
   let ndl = max(dot(N, L), 0.0);
   let ndh = max(dot(N, H), 0.0);
   let vdh = max(dot(V, H), 0.0);
-  let rough = clamp(rough_in, 0.04, 0.98);
+  let rough = clamp(rough_in, 0.035, 0.98);
+  let ao = clamp(ao_in, 0.15, 1.0);
 
-  let shadow = sample_shadow_pcf(wp, N);
+  let shadow = sample_shadow_csm(wp, N, frag_xy);
 
   let f0 = mix(vec3f(0.04), albedo, metal);
   let F = f0 + (1.0 - f0) * pow(1.0 - vdh, 5.0);
@@ -154,15 +182,37 @@ fn apply_pbr_lighting(
   let sun_c = sun_color_hdr();
   var col = (kd * albedo / PI + spec_direct) * sun_c * ndl * shadow;
 
-  // Real Photographed HDRI Image-Based Lighting (Diffuse + Glossy Specular Reflection!)
+  // Dual-Lobe Automotive Clearcoat Specular (Ferrari 458 / G-Class lacquer!)
+  if (clearcoat > 0.01) {
+    let cc_rough = 0.032;
+    let cc_F = 0.04 + 0.96 * pow(1.0 - vdh, 5.0);
+    let cc_D = d_ggx(ndh, cc_rough);
+    let cc_G = g_schlick(ndv, max(ndl, 0.001), cc_rough);
+    let cc_spec = (cc_D * cc_G * cc_F) / (4.0 * ndv * max(ndl, 0.001) + 0.001);
+    col += vec3f(cc_spec * clearcoat) * sun_c * ndl * shadow;
+  }
+
+  // Real Mip-Convolved HDRI Image-Based Lighting (Diffuse Irradiance + Glossy Specular!)
   let R = reflect(-V, N);
-  let env_diff = sample_hdri_sky(normalize(N + vec3f(0.0, 0.45, 0.0))) * 0.34;
-  let env_ground = mix(vec3f(0.08, 0.07, 0.06), fog_color_hdr() * 0.35, 0.5);
-  let ibl_diff = mix(env_ground, env_diff, N.y * 0.5 + 0.5) * kd * albedo;
-  let env_spec_raw = sample_hdri_sky(R);
-  let env_spec = mix(env_spec_raw, env_diff * 1.4, rough * rough);
+  let env_diff = sample_hdri_sky_lod(normalize(N + vec3f(0.0, 0.35, 0.0)), 5.6) * 0.42;
+  let env_ground = mix(vec3f(0.07, 0.065, 0.06), fog_color_hdr() * 0.28, 0.45);
+  let ibl_diff = mix(env_ground, env_diff, smoothstep(-0.35, 0.65, N.y)) * kd * albedo;
+
+  let spec_lod = clamp(rough * rough * 5.8, 0.0, 6.0);
+  let env_spec_sky = sample_hdri_sky_lod(vec3f(R.x, max(R.y, -0.08), R.z), spec_lod);
+  // Realistic horizon & warm asphalt bounce when reflection ray points downward!
+  let ground_refl = mix(vec3f(0.05, 0.052, 0.062), fog_color_hdr() * 0.48, smoothstep(-0.45, 0.02, R.y));
+  let env_spec = mix(ground_refl, env_spec_sky, smoothstep(-0.14, 0.08, R.y));
   let fresnel_ibl = f0 + (max(vec3f(1.0 - rough), f0) - f0) * pow(1.0 - ndv, 5.0);
-  col += (ibl_diff + env_spec * fresnel_ibl * 0.92) * ao;
+  let spec_ao = clamp(ao * 0.65 + 0.35, 0.25, 1.0);
+  col += ibl_diff * ao + env_spec * fresnel_ibl * 1.05 * spec_ao;
+
+  if (clearcoat > 0.01) {
+    let cc_sky = sample_hdri_sky_lod(vec3f(R.x, max(R.y, -0.05), R.z), 0.25);
+    let cc_env = mix(ground_refl * 0.9, cc_sky, smoothstep(-0.12, 0.05, R.y));
+    let cc_fres = (0.045 + 0.955 * pow(1.0 - ndv, 5.0)) * clearcoat;
+    col += cc_env * cc_fres * 1.25 * spec_ao;
+  }
 
   // 1. Darak Cruiser Alternating Red/Blue Strobe Point Light
   let sd = u.siren_pos.xyz - wp;
@@ -209,12 +259,15 @@ fn apply_pbr_lighting(
 
   col += emissive;
 
-  // Atmospheric Distance Scattering (Mediterranean Coastal Aerial Perspective)
+  // Dual-Layer Mediterranean Coastal Aerial Perspective (Rayleigh Distance + Low-Altitude Sea Mist + Mie Sun In-Scatter!)
   let dist = length(u.cam_pos.xyz - wp);
-  let fog_d = select(0.00055, 0.00095, i32(u.sun_dir.w + 0.5) == 1);
-  let fog = 1.0 - exp(-pow(dist * fog_d, 1.35));
-  let fog_c = mix(fog_color_hdr(), sun_c * 0.28, pow(max(dot(-V, L), 0.0), 4.0) * 0.45);
-  col = mix(col, fog_c, clamp(fog, 0.0, 0.88));
+  let fog_d = select(0.00048, 0.00090, i32(u.sun_dir.w + 0.5) == 1);
+  let height_mist = exp(-max(wp.y, 0.0) * 0.022) * 0.42 + 0.58;
+  let fog = 1.0 - exp(-pow(dist * fog_d * height_mist, 1.28));
+  let mie = pow(max(dot(-V, L), 0.0), 6.0);
+  let horizon_sky = sample_hdri_sky_lod(normalize(vec3f(-V.x, max(-V.y, 0.04), -V.z)), 4.2);
+  let fog_c = mix(mix(fog_color_hdr(), horizon_sky * 0.72, 0.45), sun_c * 0.34, mie * 0.52);
+  col = mix(col, fog_c, clamp(fog, 0.0, 0.90));
   return col;
 }
 
@@ -280,7 +333,7 @@ fn xform_instance(
 }
 
 // ============================================================================
-// PASS 1: 2048x2048 DIRECTIONAL SHADOW MAP VERTEX SHADERS (Depth Only)
+// PASS 1: 4096x2048 DUAL-CASCADE CSM SHADOW ATLAS VERTEX SHADERS (Depth Only)
 // ============================================================================
 struct TerrIn {
   @location(0) pos : vec3f,
@@ -307,6 +360,17 @@ fn shadow_terrain_vs(v: TerrIn) -> @builtin(position) vec4f {
 fn shadow_inst_vs(v: InstIn) -> @builtin(position) vec4f {
   let xf = xform_instance(v.lpos, v.lnor, v.lmeta, v.pos_rot, v.scl_mm, v.col_em);
   return u.light_vp * vec4f(xf[0], 1.0);
+}
+
+@vertex
+fn shadow_terrain_near_vs(v: TerrIn) -> @builtin(position) vec4f {
+  return u.light_vp_near * vec4f(v.pos, 1.0);
+}
+
+@vertex
+fn shadow_inst_near_vs(v: InstIn) -> @builtin(position) vec4f {
+  let xf = xform_instance(v.lpos, v.lnor, v.lmeta, v.pos_rot, v.scl_mm, v.col_em);
+  return u.light_vp_near * vec4f(xf[0], 1.0);
 }
 
 // ============================================================================
@@ -338,7 +402,7 @@ fn sky_fs(in: SkyOut) -> @location(0) vec4f {
 
   let sun_dot = max(dot(rd, L), 0.0);
   let sun_c = sun_color_hdr();
-  col += sun_c * (pow(sun_dot, 18.0) * 0.25 + smoothstep(0.9985, 0.9996, sun_dot) * 4.5);
+  col += sun_c * (pow(sun_dot, 16.0) * 0.28 + smoothstep(0.9985, 0.9996, sun_dot) * 4.8);
 
   if (rd.y < -0.0004 && u.cam_pos.y > 0.05) {
     let t = -u.cam_pos.y / rd.y;
@@ -356,7 +420,7 @@ fn sky_fs(in: SkyOut) -> @location(0) vec4f {
 
       let V = -rd;
       let R = reflect(rd, wn);
-      let refl = sample_hdri_sky(vec3f(R.x, max(R.y, 0.02), R.z));
+      let refl = sample_hdri_sky_lod(vec3f(R.x, max(R.y, 0.02), R.z), clamp(t * 0.0009, 0.0, 2.5));
       let fresnel = 0.025 + 0.975 * pow(1.0 - max(dot(wn, V), 0.0), 5.0);
 
       let cx = coast_curve(wp.z);
@@ -366,7 +430,7 @@ fn sky_fs(in: SkyOut) -> @location(0) vec4f {
       let shallow_c = vec3f(0.03, 0.22, 0.28);
       let water_base = mix(deep_c, shallow_c, shallow_k);
 
-      let sh = sample_shadow_pcf(wp, wn);
+      let sh = sample_shadow_csm(wp, wn, in.pos.xy);
 
       let H = normalize(L + V);
       let spec = (pow(max(dot(wn, H), 0.0), 420.0) * 8.0 + pow(max(dot(wn, H), 0.0), 36.0) * 0.55) * sh;
@@ -380,15 +444,15 @@ fn sky_fs(in: SkyOut) -> @location(0) vec4f {
       sea += sun_c * spec;
       sea = mix(sea, vec3f(0.88, 0.91, 0.94) * (0.45 + 0.55 * sh), foam);
 
-      let sea_fog = 1.0 - exp(-pow(t * 0.00052, 1.3));
-      col = mix(sea, mix(fog_color_hdr(), sample_hdri_sky(vec3f(rd.x, 0.03, rd.z)), 0.55), clamp(sea_fog, 0.0, 0.92));
+      let sea_fog = 1.0 - exp(-pow(t * 0.00050, 1.28));
+      col = mix(sea, mix(fog_color_hdr(), sample_hdri_sky_lod(vec3f(rd.x, 0.03, rd.z), 3.0), 0.55), clamp(sea_fog, 0.0, 0.92));
     }
   }
   return vec4f(col, 1.0);
 }
 
 // ============================================================================
-// PASS 2B: REAL PHOTOGRAMMETRY TRIPLANAR PBR LEBANON TERRAIN
+// PASS 2B: REAL PHOTOGRAMMETRY ANISOTROPIC PBR LEBANON TERRAIN
 // ============================================================================
 struct TerrOut {
   @builtin(position) clip : vec4f,
@@ -411,27 +475,29 @@ fn terrain_vs(v: TerrIn) -> TerrOut {
 fn terrain_fs(in: TerrOut) -> @location(0) vec4f {
   let N0 = normalize(in.nor);
   let uv = in.wp.xz * 0.085;
+  let ddx = dpdx(uv);
+  let ddy = dpdy(uv);
 
   let steep = 1.0 - clamp(N0.y, 0.0, 1.0);
   let layer = select(5, 4, steep > 0.22);
 
-  let diff_srgb = textureSampleLevel(pbr_diff, pbr_samp, uv, layer, 0.0).rgb;
+  let diff_srgb = textureSampleGrad(pbr_diff, pbr_samp, uv, layer, ddx, ddy).rgb;
   let diff_lin = pow(max(diff_srgb, vec3f(0.001)), vec3f(2.2));
-  let nor_ts = textureSampleLevel(pbr_nor, pbr_samp, uv, layer, 0.0).xyz * 2.0 - 1.0;
-  let arm = textureSampleLevel(pbr_arm, pbr_samp, uv, layer, 0.0).rgb;
+  let nor_ts = textureSampleGrad(pbr_nor, pbr_samp, uv, layer, ddx, ddy).xyz * 2.0 - 1.0;
+  let arm = textureSampleGrad(pbr_arm, pbr_samp, uv, layer, ddx, ddy).rgb;
 
   let biome_lin = pow(max(in.col, vec3f(0.001)), vec3f(2.2));
   let albedo = mix(biome_lin * 1.15, diff_lin * biome_lin * 2.6, 0.72);
-  let N = normalize(N0 + vec3f(nor_ts.x * 0.42, 0.0, nor_ts.y * 0.42));
+  let N = normalize(N0 + vec3f(nor_ts.x * 0.45, 0.0, nor_ts.y * 0.45));
   let rough = clamp(arm.g * 0.95, 0.35, 0.95);
   let ao = mix(0.65, 1.0, arm.r);
 
-  let lit = apply_pbr_lighting(in.wp, N, albedo, rough, 0.0, ao, vec3f(0.0));
+  let lit = apply_pbr_lighting(in.wp, N, albedo, rough, 0.0, ao, vec3f(0.0), 0.0, in.clip.xy);
   return vec4f(lit, 1.0);
 }
 
 // ============================================================================
-// PASS 2C: ALL 12 PURE BLOOD & BM3D HIGH-POLY MESHES — MULTI-MATERIAL PBR!
+// PASS 2C: ALL 12 PURE BLOOD & BM3D HIGH-POLY MESHES — ANISOTROPIC MULTI-MAT PBR!
 // ============================================================================
 struct InstOut {
   @builtin(position) clip : vec4f,
@@ -463,9 +529,9 @@ fn inst_vs(v: InstIn) -> InstOut {
   return o;
 }
 
-fn perturb_normal_world(N: vec3f, uv: vec2f, layer: i32, strength: f32) -> array<vec3f, 2> {
-  let nor_ts = textureSampleLevel(pbr_nor, pbr_samp, uv, layer, 0.0).xyz * 2.0 - 1.0;
-  let arm = textureSampleLevel(pbr_arm, pbr_samp, uv, layer, 0.0).rgb;
+fn perturb_normal_grad(N: vec3f, uv: vec2f, ddx: vec2f, ddy: vec2f, layer: i32, strength: f32) -> array<vec3f, 2> {
+  let nor_ts = textureSampleGrad(pbr_nor, pbr_samp, uv, layer, ddx, ddy).xyz * 2.0 - 1.0;
+  let arm = textureSampleGrad(pbr_arm, pbr_samp, uv, layer, ddx, ddy).rgb;
   let up = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(N.y) > 0.92);
   let T = normalize(cross(up, N));
   let B = cross(N, T);
@@ -494,31 +560,40 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
   var rough = 0.65;
   var metal = 0.0;
   var ao = 1.0;
+  var clearcoat = 0.0;
   var emissive = vec3f(0.0);
 
+  // Compute screen-space derivatives in uniform control flow for full 8x anisotropic mipmapped sampling!
+  let uv_dx = dpdx(in.uv);
+  let uv_dy = dpdy(in.uv);
   let w_uv = select(
     vec2f(in.wp.x + in.wp.z, in.wp.y) * 0.14,
     in.wp.xz * 0.16,
     abs(N.y) > 0.72
   );
+  let w_dx = dpdx(w_uv);
+  let w_dy = dpdy(w_uv);
+  let r_uv = in.wp.xz * 0.18;
+  let r_dx = dpdx(r_uv);
+  let r_dy = dpdy(r_uv);
 
-  // ── Per-Part BM3D Multi-Material Overrides (Ferrari glass/chrome/lights, Soldier VanguardBodyMat, 3D Beirut Balconies) ──
+  // ── Per-Part BM3D Multi-Material Overrides ──
   if (submat == 4) {
-    // HDR Xenon Headlights -> Bloom!
     return vec4f(vec3f(1.0, 0.96, 0.84) * 5.2, 1.0);
   } else if (submat == 5) {
-    // HDR Crimson Taillights -> Bloom!
     return vec4f(vec3f(1.0, 0.07, 0.06) * 4.6, 1.0);
   } else if (submat == 1) {
     // Tinted Mirror Glass (Ferrari/SUV windshields, Soldier tactical visor!)
     albedo = vec3f(0.014, 0.024, 0.045);
-    rough = 0.04;
-    metal = 0.88;
+    rough = 0.035;
+    metal = 0.90;
+    clearcoat = 0.95;
   } else if (submat == 2) {
     // Mirror Chrome / Brushed Alloy (Ferrari 5-spoke rims, grilles, exhausts!)
-    albedo = mix(vec3f(0.76, 0.78, 0.82), vcol, 0.45);
-    rough = 0.12;
-    metal = 0.96;
+    albedo = mix(vec3f(0.78, 0.80, 0.84), vcol, 0.42);
+    rough = 0.10;
+    metal = 0.97;
+    clearcoat = 0.40;
   } else if (submat == 3) {
     // Matte Vulcanized Rubber Tire / Carbon Fiber / Wrought-Iron Balcony Railings!
     albedo = vcol * 0.55;
@@ -527,20 +602,22 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
   } else if (submat == 6) {
     // Painted Trim / Ferrari Red Brake Calipers / Architectural Limestone Cornice
     albedo = vcol;
-    rough = 0.26;
+    rough = 0.24;
     metal = 0.35;
+    clearcoat = 0.35;
   } else if (submat == 7) {
     // Real Textured Rigged Tactical Soldier (`VanguardBodyMat` in PBR Layer 6!)
-    let stex = pow(max(textureSampleLevel(pbr_diff, pbr_samp, in.uv, 6, 0.0).rgb, vec3f(0.001)), vec3f(2.2));
+    let stex = pow(max(textureSampleGrad(pbr_diff, pbr_samp, in.uv, 6, uv_dx, uv_dy).rgb, vec3f(0.001)), vec3f(2.2));
     let team = pow(max(in.col, vec3f(0.06)), vec3f(1.3));
     albedo = mix(stex, stex * (vec3f(0.35) + team * 1.65), 0.42);
-    rough = 0.50;
+    rough = 0.48;
     metal = 0.22;
   } else if (submat == 8) {
     // True 3D Recessed Beirut Apartment Glass Bay + Warm Interior Glow!
     albedo = vec3f(0.02, 0.035, 0.065);
-    rough = 0.055;
-    metal = 0.55;
+    rough = 0.045;
+    metal = 0.60;
+    clearcoat = 0.80;
     let h = fract(sin(floor((in.wp.x + in.wp.z) * 0.20) * 12.98 + floor(in.wp.y * 0.22) * 78.23) * 43758.5);
     let night_k = select(0.50, 1.85, i32(u.sun_dir.w + 0.5) == 1);
     if (h > 0.38) {
@@ -548,14 +625,13 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
     }
   } else if (mat == 0) {
     // MAT_BEIRUT: Real Poly Haven clay_plaster (Layer 3)
-    let tex = pow(max(textureSampleLevel(pbr_diff, pbr_samp, w_uv, 3, 0.0).rgb, vec3f(0.001)), vec3f(2.2));
-    let na = perturb_normal_world(N, w_uv, 3, 0.55);
+    let tex = pow(max(textureSampleGrad(pbr_diff, pbr_samp, w_uv, 3, w_dx, w_dy).rgb, vec3f(0.001)), vec3f(2.2));
+    let na = perturb_normal_grad(N, w_uv, w_dx, w_dy, 3, 0.58);
     N = na[0];
     rough = clamp(na[1].g * 0.92, 0.35, 0.92);
     ao = mix(0.60, 1.0, na[1].r);
     albedo = mix(albedo, albedo * tex * 2.3, 0.75);
 
-    // Only paint procedural flat windows on non-3D boxes (mid != 10); MESH_BEIRUT_BLDG has real 3D window bays!
     if (abs(N.y) < 0.45 && mid != 10) {
       let wx = fract((in.wp.x + in.wp.z) * 0.22);
       let wy = fract(in.wp.y * 0.25);
@@ -569,25 +645,28 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
           emissive = mix(vec3f(1.0, 0.68, 0.30), vec3f(0.45, 0.82, 1.0), step(0.84, h)) * (0.75 + in.emis * 0.6) * night_k;
         }
         albedo = vec3f(0.03, 0.05, 0.09);
-        rough = 0.06;
-        metal = 0.20;
+        rough = 0.05;
+        metal = 0.25;
+        clearcoat = 0.75;
       }
     }
   } else if (mat == 1) {
     // MAT_CITADEL: Obsidian-Gold Luxury Glass Skyscraper
-    let na = perturb_normal_world(N, w_uv * 0.5, 7, 0.14);
+    let na = perturb_normal_grad(N, w_uv * 0.5, w_dx * 0.5, w_dy * 0.5, 7, 0.14);
     N = na[0];
     albedo = vec3f(0.025, 0.04, 0.075);
-    rough = 0.045;
+    rough = 0.04;
     metal = 0.90;
+    clearcoat = 0.85;
     if (abs(N.y) < 0.45 && mid == 0) {
       let fy = fract(in.wp.y * 0.22);
       let fx = fract((in.wp.x + in.wp.z) * 0.24);
       let mullion = step(fx, 0.06) + step(fy, 0.08);
       if (mullion > 0.5) {
         albedo = vec3f(0.75, 0.55, 0.18);
-        rough = 0.22;
-        metal = 0.95;
+        rough = 0.20;
+        metal = 0.96;
+        clearcoat = 0.2;
       } else {
         let lit_band = smoothstep(0.32, 0.42, fy) * smoothstep(0.68, 0.58, fy);
         emissive = vec3f(1.0, 0.66, 0.22) * lit_band * (0.45 + in.emis * 0.65);
@@ -595,39 +674,39 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
     }
   } else if (mat == 2) {
     // MAT_ROMAN: Real Poly Haven large_sandstone_blocks (Layer 1)
-    let tex = pow(max(textureSampleLevel(pbr_diff, pbr_samp, w_uv * 0.8, 1, 0.0).rgb, vec3f(0.001)), vec3f(2.2));
-    let na = perturb_normal_world(N, w_uv * 0.8, 1, 0.82);
+    let tex = pow(max(textureSampleGrad(pbr_diff, pbr_samp, w_uv * 0.8, 1, w_dx * 0.8, w_dy * 0.8).rgb, vec3f(0.001)), vec3f(2.2));
+    let na = perturb_normal_grad(N, w_uv * 0.8, w_dx * 0.8, w_dy * 0.8, 1, 0.85);
     N = na[0];
     rough = clamp(na[1].g, 0.45, 0.95);
     ao = mix(0.55, 1.0, na[1].r);
     albedo = albedo * tex * 2.4;
   } else if (mat == 3) {
-    // MAT_CASTLE: Real Poly Haven cliff_side (Layer 4 for Raouche photogrammetry rocks) or castle_brick_07 (Layer 2)
+    // MAT_CASTLE: Real Poly Haven cliff_side (Layer 4) or castle_brick_07 (Layer 2)
     let layer = select(2, 4, mid == 2 || mid == 7);
-    let tex = pow(max(textureSampleLevel(pbr_diff, pbr_samp, w_uv * 0.9, layer, 0.0).rgb, vec3f(0.001)), vec3f(2.2));
-    let na = perturb_normal_world(N, w_uv * 0.9, layer, 0.88);
+    let tex = pow(max(textureSampleGrad(pbr_diff, pbr_samp, w_uv * 0.9, layer, w_dx * 0.9, w_dy * 0.9).rgb, vec3f(0.001)), vec3f(2.2));
+    let na = perturb_normal_grad(N, w_uv * 0.9, w_dx * 0.9, w_dy * 0.9, layer, 0.90);
     N = na[0];
     rough = clamp(na[1].g, 0.50, 0.96);
     ao = mix(0.52, 1.0, na[1].r);
     albedo = albedo * tex * 2.3;
   } else if (mat == 4) {
-    // MAT_CAR: Glossy Metallic Automotive Clearcoat (Ferrari 458 / G-Class / Darak!)
-    rough = 0.075;
-    metal = 0.84;
+    // MAT_CAR: Dual-Lobe Metallic Automotive Clearcoat (Ferrari 458 / G-Class / Darak!)
+    rough = 0.16;
+    metal = 0.78;
+    clearcoat = 1.0;
   } else if (mat == 5) {
-    // MAT_EMISSIVE: HDR Neon / Sirens / Sodium Streetlamps / Fireballs -> BLOOM!
     let e_pow = max(in.emis, 1.5);
     return vec4f(albedo * e_pow * 1.45, 1.0);
   } else if (mat == 6) {
-    // MAT_ROAD: Real Poly Haven asphalt_02 (Layer 0) + Wet Puddle Reflections + Highway Markings!
-    let r_uv = in.wp.xz * 0.18;
-    let tex = pow(max(textureSampleLevel(pbr_diff, pbr_samp, r_uv, 0, 0.0).rgb, vec3f(0.001)), vec3f(2.2));
-    let na = perturb_normal_world(N, r_uv, 0, 0.52);
+    // MAT_ROAD: Real Poly Haven asphalt_02 (Layer 0) + Wet Puddle Mirror Reflections + Highway Markings!
+    let tex = pow(max(textureSampleGrad(pbr_diff, pbr_samp, r_uv, 0, r_dx, r_dy).rgb, vec3f(0.001)), vec3f(2.2));
+    let na = perturb_normal_grad(N, r_uv, r_dx, r_dy, 0, 0.55);
     N = na[0];
     let puddle_n = sin(in.wp.x * 0.11 + cos(in.wp.z * 0.09)) * cos(in.wp.z * 0.07 - in.wp.x * 0.05);
     let puddle = smoothstep(0.28, 0.68, puddle_n) * u.lamp_pos.w;
-    albedo = tex * mix(0.72, 0.36, puddle);
-    rough = mix(clamp(na[1].g * 0.88, 0.35, 0.88), 0.055, puddle);
+    albedo = tex * mix(0.72, 0.34, puddle);
+    rough = mix(clamp(na[1].g * 0.88, 0.34, 0.88), 0.045, puddle);
+    clearcoat = puddle * 0.75;
     N = normalize(mix(N, vec3f(0.0, 1.0, 0.0), puddle * 0.88));
     ao = mix(0.70, 1.0, na[1].r);
     let dash = step(0.45, fract(in.uv.y * 3.0));
@@ -636,7 +715,6 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
     albedo = mix(albedo, vec3f(0.88, 0.66, 0.14), center * 0.85);
     albedo = mix(albedo, vec3f(0.75, 0.76, 0.78), edge * 0.65);
   } else {
-    // MAT_MATTE: Palm/Cedar Fronds, Photogrammetry Cafe Set (`mid == 11`), & Fallback Characters
     if (mid == 5) {
       let vein = 0.85 + 0.15 * sin(in.uv.y * 42.0);
       albedo *= vein;
@@ -654,6 +732,6 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
     }
   }
 
-  let lit = apply_pbr_lighting(in.wp, N, albedo, rough, metal, ao, emissive);
+  let lit = apply_pbr_lighting(in.wp, N, albedo, rough, metal, ao, emissive, clearcoat, in.clip.xy);
   return vec4f(lit, 1.0);
 }

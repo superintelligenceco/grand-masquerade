@@ -4,7 +4,7 @@
 // (Ferrari 458, 11K-tri Soldier, G-Class SUV, Poly Haven Cliffs & Cafe), and packs GPU buffers directly!
 
 import { CinemaAudio } from './audio.js';
-import { createWebGL2Backend } from './webgl2_backend.js?v=9';
+import { createWebGL2Backend } from './webgl2_backend.js?v=10';
 
 const NUM_MESHES = 12;
 
@@ -56,12 +56,12 @@ const CUTSCENES = [
 ];
 
 const BMESH_STREAMS = [
-  { meshId: 3, url: './assets/meshes/ferrari_body.bmesh?v=9' },
-  { meshId: 4, url: './assets/meshes/ferrari_wheel.bmesh?v=9' },
-  { meshId: 8, url: './assets/meshes/soldier.bmesh?v=9' },
-  { meshId: 9, url: './assets/meshes/suv_body.bmesh?v=9' },
-  { meshId: 2, url: './assets/meshes/cliff.bmesh?v=9' },
-  { meshId: 11, url: './assets/meshes/cafe.bmesh?v=9' },
+  { meshId: 3, url: './assets/meshes/ferrari_body.bmesh?v=10' },
+  { meshId: 4, url: './assets/meshes/ferrari_wheel.bmesh?v=10' },
+  { meshId: 8, url: './assets/meshes/soldier.bmesh?v=10' },
+  { meshId: 9, url: './assets/meshes/suv_body.bmesh?v=10' },
+  { meshId: 2, url: './assets/meshes/cliff.bmesh?v=10' },
+  { meshId: 11, url: './assets/meshes/cafe.bmesh?v=10' },
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -73,17 +73,50 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
   const HDR_FMT = 'rgba16float';
 
   const texUsage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT;
-  const skyArrTex = device.createTexture({ size: [2048, 1024, 3], format: 'rgba8unorm', usage: texUsage });
-  const diffArrTex = device.createTexture({ size: [512, 512, 8], format: 'rgba8unorm', usage: texUsage });
-  const norArrTex = device.createTexture({ size: [512, 512, 8], format: 'rgba8unorm', usage: texUsage });
-  const armArrTex = device.createTexture({ size: [512, 512, 8], format: 'rgba8unorm', usage: texUsage });
+  const MIP_LEVELS = 7;
+  const skyArrTex = device.createTexture({ size: [2048, 1024, 3], mipLevelCount: MIP_LEVELS, format: 'rgba8unorm', usage: texUsage });
+  const diffArrTex = device.createTexture({ size: [512, 512, 8], mipLevelCount: MIP_LEVELS, format: 'rgba8unorm', usage: texUsage });
+  const norArrTex = device.createTexture({ size: [512, 512, 8], mipLevelCount: MIP_LEVELS, format: 'rgba8unorm', usage: texUsage });
+  const armArrTex = device.createTexture({ size: [512, 512, 8], mipLevelCount: MIP_LEVELS, format: 'rgba8unorm', usage: texUsage });
+
+  // Dedicated GPU mipmap generator (bilinear 2x2 downsample for crisp anisotropic PBR & IBL sky!)
+  const mipMod = device.createShaderModule({ code: `
+    struct O { @builtin(position) p: vec4f, @location(0) uv: vec2f };
+    @vertex fn vs(@builtin(vertex_index) i: u32) -> O {
+      var a = array<vec2f, 3>(vec2f(-1.,-1.), vec2f(3.,-1.), vec2f(-1.,3.));
+      return O(vec4f(a[i], 0., 1.), vec2f(a[i].x*.5+.5, .5-a[i].y*.5));
+    }
+    @group(0) @binding(0) var t: texture_2d<f32>;
+    @group(0) @binding(1) var s: sampler;
+    @fragment fn fs(o: O) -> @location(0) vec4f { return textureSampleLevel(t, s, o.uv, 0.0); }
+  `});
+  const mipSamp = device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
+  const mipPipe = device.createRenderPipeline({
+    layout: 'auto',
+    vertex: { module: mipMod, entryPoint: 'vs' },
+    fragment: { module: mipMod, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] },
+    primitive: { topology: 'triangle-list' },
+  });
+  const genMips = (tex, layer) => {
+    const enc = device.createCommandEncoder();
+    for (let m = 1; m < MIP_LEVELS; m++) {
+      const srcV = tex.createView({ dimension: '2d', baseArrayLayer: layer, arrayLayerCount: 1, baseMipLevel: m - 1, mipLevelCount: 1 });
+      const dstV = tex.createView({ dimension: '2d', baseArrayLayer: layer, arrayLayerCount: 1, baseMipLevel: m, mipLevelCount: 1 });
+      const bg = device.createBindGroup({ layout: mipPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: srcV }, { binding: 1, resource: mipSamp }] });
+      const rp = enc.beginRenderPass({ colorAttachments: [{ view: dstV, loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
+      rp.setPipeline(mipPipe); rp.setBindGroup(0, bg); rp.draw(3); rp.end();
+    }
+    device.queue.submit([enc.finish()]);
+  };
 
   {
     const seedEnc = device.createCommandEncoder();
     const clearLayer = (tex, layer, c) => {
-      seedEnc.beginRenderPass({
-        colorAttachments: [{ view: tex.createView({ baseArrayLayer: layer, arrayLayerCount: 1 }), loadOp: 'clear', storeOp: 'store', clearValue: c }],
-      }).end();
+      for (let m = 0; m < MIP_LEVELS; m++) {
+        seedEnc.beginRenderPass({
+          colorAttachments: [{ view: tex.createView({ baseArrayLayer: layer, arrayLayerCount: 1, baseMipLevel: m, mipLevelCount: 1 }), loadOp: 'clear', storeOp: 'store', clearValue: c }],
+        }).end();
+      }
     };
     const skySeeds = [
       { r: 0.72, g: 0.44, b: 0.28, a: 1 },
@@ -113,12 +146,13 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
         .then((bmp) => {
           device.queue.copyExternalImageToTexture({ source: bmp }, { texture: tex, origin: [0, 0, layer] }, [w, h]);
           bmp.close();
+          genMips(tex, layer);
         })
         .catch(() => {});
 
     const wave1 = [
       uploadOne('./assets/pbr/sky_sunset.jpg', skyArrTex, 0, 2048, 1024),
-      uploadOne('./assets/pbr/mat6_diff.jpg?v=9', diffArrTex, 6, 512, 512),
+      uploadOne('./assets/pbr/mat6_diff.jpg?v=10', diffArrTex, 6, 512, 512),
       ...[0, 1, 3, 4].flatMap((k) => [
         uploadOne(`./assets/pbr/mat${k}_diff.jpg`, diffArrTex, k, 512, 512),
         uploadOne(`./assets/pbr/mat${k}_nor.jpg`, norArrTex, k, 512, 512),
@@ -140,17 +174,18 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
   };
 
   const SHADOW_RES = 2048;
+  // Dual-Cascade 4096x2048 CSM Shadow Atlas: left [0..2048] = Near (+-30m, 2.9cm/texel), right [2048..4096] = Far (+-165m)!
   const shadowTex = device.createTexture({
-    size: [SHADOW_RES, SHADOW_RES],
+    size: [SHADOW_RES * 2, SHADOW_RES],
     format: 'depth32float',
     usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
   });
   const shadowCmpSamp = device.createSampler({ compare: 'less', magFilter: 'linear', minFilter: 'linear' });
   const pbrSamp = device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: 8 });
-  const skySamp = device.createSampler({ addressModeU: 'repeat', addressModeV: 'clamp-to-edge', magFilter: 'linear', minFilter: 'linear' });
+  const skySamp = device.createSampler({ addressModeU: 'repeat', addressModeV: 'clamp-to-edge', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' });
   const linSamp = device.createSampler({ addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', magFilter: 'linear', minFilter: 'linear' });
 
-  const uniformBuf = device.createBuffer({ size: 80 * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const uniformBuf = device.createBuffer({ size: 96 * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const instanceBuf = device.createBuffer({ size: 2048 * 48, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
   const terrainBuf = device.createBuffer({ size: terrainFloats.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
   device.queue.writeBuffer(terrainBuf, 0, terrainFloats);
@@ -257,7 +292,19 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
   });
   const postLayout = device.createPipelineLayout({ bindGroupLayouts: [postBgl] });
 
-  const [shadowTerrainPipe, shadowInstPipe, skyPipe, terrainPipe, instPipe, bloomExtractPipe, bloomBlurPipe, compositePipe] = await Promise.all([
+  const [shadowTerrainNearPipe, shadowInstNearPipe, shadowTerrainPipe, shadowInstPipe, skyPipe, terrainPipe, instPipe, bloomExtractPipe, bloomBlurPipe, compositePipe] = await Promise.all([
+    device.createRenderPipelineAsync({
+      layout: shadowLayout,
+      vertex: { module: shaderMod, entryPoint: 'shadow_terrain_near_vs', buffers: [terrainVLayout] },
+      primitive: { topology: 'triangle-list', cullMode: 'none' },
+      depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'less', depthBias: 1, depthBiasSlopeScale: 1.6 },
+    }),
+    device.createRenderPipelineAsync({
+      layout: shadowLayout,
+      vertex: { module: shaderMod, entryPoint: 'shadow_inst_near_vs', buffers: instVLayouts },
+      primitive: { topology: 'triangle-list', cullMode: 'none' },
+      depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'less', depthBias: 1, depthBiasSlopeScale: 1.6 },
+    }),
     device.createRenderPipelineAsync({
       layout: shadowLayout,
       vertex: { module: shaderMod, entryPoint: 'shadow_terrain_vs', buffers: [terrainVLayout] },
@@ -358,6 +405,23 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
     const enc = device.createCommandEncoder();
     const shPass = enc.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: shadowTex.createView(), depthLoadOp: 'clear', depthStoreOp: 'store', depthClearValue: 1.0 } });
     shPass.setBindGroup(0, shadowBg);
+    // Cascade 0 (Near +-30m): left half of 4096x2048 shadow atlas
+    shPass.setViewport(0, 0, SHADOW_RES, SHADOW_RES, 0, 1);
+    shPass.setScissorRect(0, 0, SHADOW_RES, SHADOW_RES);
+    shPass.setPipeline(shadowTerrainNearPipe);
+    shPass.setVertexBuffer(0, terrainBuf);
+    shPass.draw(terrainVertCount);
+    shPass.setPipeline(shadowInstNearPipe);
+    shPass.setVertexBuffer(1, instanceBuf);
+    for (let m = 0; m < NUM_MESHES; m++) {
+      if (!meshCnt[m]) continue;
+      shPass.setVertexBuffer(0, gpuMeshes[m].vBuf);
+      shPass.setIndexBuffer(gpuMeshes[m].iBuf, 'uint32');
+      shPass.drawIndexed(gpuMeshes[m].iCnt, meshCnt[m], 0, 0, meshOff[m]);
+    }
+    // Cascade 1 (Far +-165m): right half of 4096x2048 shadow atlas
+    shPass.setViewport(SHADOW_RES, 0, SHADOW_RES, SHADOW_RES, 0, 1);
+    shPass.setScissorRect(SHADOW_RES, 0, SHADOW_RES, SHADOW_RES);
     shPass.setPipeline(shadowTerrainPipe);
     shPass.setVertexBuffer(0, terrainBuf);
     shPass.draw(terrainVertCount);
@@ -400,7 +464,7 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
 
   return {
     name: 'WEBGPU',
-    badge: 'PURE BLOOD BM3D 12-MESH PBR • 2K SHADOWS • HDR BLOOM',
+    badge: 'PURE BLOOD BM3D • 2-CASCADE 4K CSM • MIP IBL • CLEARCOAT',
     tag: 'BM3D+PBR+BLOOM',
     resize,
     render,
@@ -433,9 +497,9 @@ async function boot() {
   const forceGL = new URLSearchParams(location.search).get('backend') === 'webgl2';
 
   // 1. ZERO-WATERFALL PARALLEL BOOT
-  const wasmResP = fetch('./surface.wasm?v=9');
+  const wasmResP = fetch('./surface.wasm?v=10');
   const wasmModP = WebAssembly.compileStreaming
-    ? WebAssembly.compileStreaming(wasmResP).catch(() => fetch('./surface.wasm?v=9').then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b)))
+    ? WebAssembly.compileStreaming(wasmResP).catch(() => fetch('./surface.wasm?v=10').then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b)))
     : wasmResP.then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b));
 
   const tryWebGPUDevice = async () => {
@@ -455,8 +519,8 @@ async function boot() {
   const [mod, device, wgslCode, postCode] = await Promise.all([
     wasmModP,
     tryWebGPUDevice(),
-    !forceGL && navigator.gpu ? fetch('./webgpu/shaders.wgsl?v=9').then((r) => r.text()) : Promise.resolve(''),
-    !forceGL && navigator.gpu ? fetch('./webgpu/post.wgsl?v=9').then((r) => r.text()) : Promise.resolve(''),
+    !forceGL && navigator.gpu ? fetch('./webgpu/shaders.wgsl?v=10').then((r) => r.text()) : Promise.resolve(''),
+    !forceGL && navigator.gpu ? fetch('./webgpu/post.wgsl?v=10').then((r) => r.text()) : Promise.resolve(''),
   ]);
 
   const imports = {};
@@ -469,7 +533,7 @@ async function boot() {
   const handle = e.gm3d_init();
 
   const allocF32 = (count) => ({ ptr: e.blood_alloc(count * 4, 16) >>> 0, count });
-  const uScratch = allocF32(80);
+  const uScratch = allocF32(96);
   const iScratch = allocF32(2048 * 12);
   const mScratch = allocF32(260);
   const tScratch = allocF32(72 * 96 * 54);
@@ -873,7 +937,7 @@ async function boot() {
 
     e.gm3d_copy_uniforms(handle, uScratch.ptr, uScratch.count);
     e.gm3d_copy_instances(handle, iScratch.ptr, iScratch.count);
-    const uniformView = new Float32Array(e.memory.buffer, uScratch.ptr, 80);
+    const uniformView = new Float32Array(e.memory.buffer, uScratch.ptr, 96);
     const instView = new Float32Array(e.memory.buffer, iScratch.ptr, Math.max(1, instCount) * 12);
     for (let m = 0; m < NUM_MESHES; m++) {
       meshOff[m] = e.gm3d_mesh_offset(handle, m) >>> 0;

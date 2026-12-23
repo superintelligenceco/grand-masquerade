@@ -1,7 +1,8 @@
 // THE GRAND MASQUERADE — Native WebGPU Filmic Post-Processing Pipeline:
 //   1. HDR Bright-Pass Extraction (bloom_extract_fs)
 //   2. 9-Tap Separable Gaussian HDR Bloom (bloom_blur_fs)
-//   3. Screen-Space Depth Contact AO (SSAO) + HDR Bloom + ACES Filmic Tonemap + Vignette + Micro-Grain (composite_fs)
+//   3. 16-Tap IGN-Rotated Multi-Radius Screen-Space Contact AO (GTAO-lite) + HDR Bloom + ACES Filmic (composite_fs)
+//   4. Fast GPU Box-Filter Mipmap Downsampler (mip_fs) for PBR & HDRI IBL!
 
 struct PostParams {
   dir_x    : f32,
@@ -81,7 +82,7 @@ fn linearize_depth(d: f32) -> f32 {
   return (near_p * far_p) / max(far_p - d * (far_p - near_p), 0.0001);
 }
 
-// Pass 4: Screen-Space Depth Contact AO + HDR Bloom + ACES Filmic Tonemap + Subtle Cinematic Lens Polish
+// Pass 4: 16-Tap IGN-Rotated Multi-Radius Screen-Space Contact AO + HDR Bloom + ACES Filmic Tonemap
 @fragment
 fn composite_fs(in: PostOut) -> @location(0) vec4f {
   let dims = vec2f(textureDimensions(depth_tex));
@@ -91,37 +92,38 @@ fn composite_fs(in: PostOut) -> @location(0) vec4f {
   var ao = 1.0;
   if (d0 < 0.9994 && pp.ao_str > 0.01) {
     let z0 = linearize_depth(d0);
-    let rad = clamp(12.0 / max(z0 * 0.09, 1.0), 2.0, 14.0);
-    let offs = array<vec2f, 8>(
-      vec2f( 1.0,  0.0), vec2f(-1.0,  0.0), vec2f( 0.0,  1.0), vec2f( 0.0, -1.0),
-      vec2f( 0.7,  0.7), vec2f(-0.7,  0.7), vec2f( 0.7, -0.7), vec2f(-0.7, -0.7)
-    );
+    let rad = clamp(18.0 / max(z0 * 0.075, 1.0), 2.5, 22.0);
+    let ign = fract(52.9829189 * fract(dot(vec2f(px), vec2f(0.06711056, 0.00583715))));
+    let base_ang = ign * 6.2831853;
     var occ = 0.0;
-    for (var i = 0; i < 8; i = i + 1) {
-      let sp = clamp(vec2i(vec2f(px) + offs[i] * rad), vec2i(0), vec2i(dims) - vec2i(1));
+    for (var i = 0; i < 16; i = i + 1) {
+      let fi = f32(i);
+      let a = base_ang + fi * 2.3999632; // Golden-angle Vogel spiral!
+      let r = sqrt((fi + 0.5) / 16.0) * rad;
+      let sp = clamp(vec2i(vec2f(px) + vec2f(cos(a), sin(a)) * r), vec2i(0), vec2i(dims) - vec2i(1));
       let zs = linearize_depth(textureLoad(depth_tex, sp, 0));
       let dz = z0 - zs;
-      let range_w = smoothstep(3.8, 0.15, abs(dz));
-      occ += smoothstep(0.06, 0.55, dz) * range_w;
+      let range_w = smoothstep(4.2, 0.12, abs(dz));
+      occ += smoothstep(0.04, 0.48, dz) * range_w;
     }
-    ao = clamp(1.0 - (occ / 8.0) * pp.ao_str, 0.36, 1.0);
+    ao = clamp(1.0 - (occ / 16.0) * pp.ao_str * 1.15, 0.32, 1.0);
   }
 
   let hdr = textureSampleLevel(src_tex, lin_samp, in.uv, 0.0).rgb * ao;
   let bloom = textureSampleLevel(bloom_tex, lin_samp, in.uv, 0.0).rgb;
   var col = (hdr + bloom * pp.bloom_k) * pp.exposure;
 
-  // ACES Filmic Tonemapping + Subtle Cinema Contrast
+  // ACES Filmic Tonemapping + Crisp Contrast
   col = aces_filmic(col);
 
   // Subtle anamorphic lens vignette
   let vig_v = in.uv - vec2f(0.5);
-  let vig = 1.0 - dot(vig_v, vig_v) * 0.38;
-  col *= clamp(vig, 0.72, 1.0);
+  let vig = 1.0 - dot(vig_v, vig_v) * 0.34;
+  col *= clamp(vig, 0.74, 1.0);
 
   // Micro film grain (breaks up any 8-bit sky banding!)
   let g = fract(sin(dot(in.uv * dims + vec2f(pp.time_s * 60.0), vec2f(12.9898, 78.233))) * 43758.5453);
-  col = clamp(col + vec3f((g - 0.5) * 0.012), vec3f(0.0), vec3f(1.0));
+  col = clamp(col + vec3f((g - 0.5) * 0.010), vec3f(0.0), vec3f(1.0));
 
   // Output linear -> sRGB gamma
   col = pow(col, vec3f(1.0 / 2.2));

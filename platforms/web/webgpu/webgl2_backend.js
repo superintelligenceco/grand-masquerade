@@ -23,6 +23,7 @@ layout(std140) uniform UBlock {
   vec4 u_vp_params;
   vec4 u_pad0;
   vec4 u_pad1;
+  mat4 u_light_vp_near;
 };
 
 const float PI = 3.14159265;
@@ -41,21 +42,23 @@ vec3 aces_tonemap(vec3 x) {
   return pow(c, vec3(1.0 / 2.2));
 }
 
-vec3 sample_hdri_sky(vec3 dir_in) {
+vec3 sample_hdri_sky_lod(vec3 dir_in, float lod) {
   vec3 d = normalize(dir_in);
   float u_eq = fract(atan(d.z, d.x) / (2.0 * PI) + 0.5);
   float v_eq = clamp(0.5 - asin(clamp(d.y, -1.0, 1.0)) / PI, 0.002, 0.998);
   int preset = int(u_sun_dir.w + 0.5);
   float layer = 0.0;
-  float gain = 1.65;
+  float gain = 1.68;
   vec3 tint = vec3(1.08, 0.95, 0.88);
-  if (preset == 1) { layer = 2.0; gain = 0.72; tint = vec3(0.65, 0.78, 1.15); }
-  else if (preset == 2) { layer = 0.0; gain = 1.50; tint = vec3(1.12, 0.86, 0.96); }
-  else if (preset == 3) { layer = 1.0; gain = 1.85; tint = vec3(1.00, 1.02, 1.05); }
-  vec3 srgb = texture(u_sky_tex, vec3(u_eq, v_eq, layer)).rgb;
+  if (preset == 1) { layer = 2.0; gain = 0.74; tint = vec3(0.65, 0.78, 1.15); }
+  else if (preset == 2) { layer = 0.0; gain = 1.52; tint = vec3(1.12, 0.86, 0.96); }
+  else if (preset == 3) { layer = 1.0; gain = 1.88; tint = vec3(1.00, 1.02, 1.05); }
+  vec3 srgb = textureLod(u_sky_tex, vec3(u_eq, v_eq, layer), lod).rgb;
   vec3 lin = pow(max(srgb, vec3(0.0005)), vec3(2.2));
-  return lin * gain * tint * (1.0 + pow(max(lin.r, max(lin.g, lin.b)), 2.4) * 2.2);
+  float hb = mix(2.35, 0.75, clamp(lod / 6.0, 0.0, 1.0));
+  return lin * gain * tint * (1.0 + pow(max(lin.r, max(lin.g, lin.b)), 2.3) * hb);
 }
+vec3 sample_hdri_sky(vec3 dir_in) { return sample_hdri_sky_lod(dir_in, 0.0); }
 
 vec3 sun_color_hdr() {
   int p = int(u_sun_dir.w + 0.5);
@@ -77,24 +80,38 @@ float coast_curve(float z) {
   return -155.0 + z * -0.055 + sin(z * 0.0042) * 34.0 + cos(z * 0.011) * 14.0;
 }
 
-float sample_shadow_pcf(vec3 wp, vec3 N) {
+vec2 sample_cascade_gl(vec3 wp, vec3 N, mat4 lvp, float u_off, float bn, float bd, float rad, float ca, float sa) {
   vec3 L = normalize(u_sun_dir.xyz);
   float ndl = max(dot(N, L), 0.0);
-  vec3 biased = wp + N * (0.16 + 0.30 * (1.0 - ndl));
-  vec4 lc = u_light_vp * vec4(biased, 1.0);
+  vec3 biased = wp + N * (bn + bn * 1.6 * (1.0 - ndl));
+  vec4 lc = lvp * vec4(biased, 1.0);
   vec2 uv = lc.xy * 0.5 + 0.5;
-  float depth = lc.z - 0.0014;
-  if (uv.x <= 0.01 || uv.x >= 0.99 || uv.y <= 0.01 || uv.y >= 0.99 || depth <= 0.001 || depth >= 0.999) return 1.0;
-  float texel = 1.6 / max(u_vp_params.z, 1024.0);
-  float s = 0.0;
-  s += texture(u_shadow_tex, vec3(uv + vec2(-0.7, -0.7) * texel, depth));
-  s += texture(u_shadow_tex, vec3(uv + vec2( 0.7, -0.7) * texel, depth));
-  s += texture(u_shadow_tex, vec3(uv + vec2(-0.7,  0.7) * texel, depth));
-  s += texture(u_shadow_tex, vec3(uv + vec2( 0.7,  0.7) * texel, depth));
-  s += texture(u_shadow_tex, vec3(uv + vec2( 0.0,  0.0) * texel, depth));
-  float pcf = s * 0.2;
+  float depth = lc.z - bd;
+  if (uv.x <= 0.015 || uv.x >= 0.985 || uv.y <= 0.015 || uv.y >= 0.985 || depth <= 0.001 || depth >= 0.999) return vec2(1.0, 0.0);
+  vec2 buv = vec2(u_off + uv.x * 0.5, uv.y);
+  float invs = 1.0 / max(u_vp_params.z, 1024.0);
+  vec2 tx = vec2(rad * invs * 0.5, rad * invs);
+  vec2 offs[9] = vec2[9](
+    vec2(0.0, 0.0), vec2(-0.85, -0.42), vec2(0.86, -0.45), vec2(-0.42, 0.85), vec2(0.45, 0.86),
+    vec2(-0.92, 0.35), vec2(0.92, 0.32), vec2(-0.32, -0.92), vec2(0.35, -0.90)
+  );
+  float sum = 0.0;
+  for (int i = 0; i < 9; i++) {
+    vec2 p = offs[i];
+    vec2 rp = vec2(p.x * ca - p.y * sa, p.x * sa + p.y * ca);
+    sum += texture(u_shadow_tex, vec3(buv + rp * tx, depth));
+  }
   float edge = max(abs(uv.x - 0.5), abs(uv.y - 0.5));
-  return mix(1.0, pcf, smoothstep(0.49, 0.43, edge));
+  return vec2(sum / 9.0, smoothstep(0.485, 0.41, edge));
+}
+
+float sample_shadow_pcf(vec3 wp, vec3 N) {
+  float ang = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
+  float ca = cos(ang), sa = sin(ang);
+  vec2 ns = sample_cascade_gl(wp, N, u_light_vp_near, 0.0, 0.055, 0.0008, 1.5, ca, sa);
+  vec2 fs = sample_cascade_gl(wp, N, u_light_vp,      0.5, 0.18,  0.0014, 1.8, ca, sa);
+  float fv = mix(1.0, fs.x, fs.y);
+  return mix(fv, ns.x, ns.y);
 }
 
 float d_ggx(float ndh, float rough) {
@@ -133,12 +150,21 @@ vec3 apply_pbr_lighting(vec3 wp, vec3 N_in, vec3 albedo, float rough_in, float m
   vec3 col = (kd * albedo / PI + spec_direct) * sun_c * ndl * shadow;
 
   vec3 R = reflect(-V, N);
-  vec3 env_diff = sample_hdri_sky(normalize(N + vec3(0.0, 0.45, 0.0))) * 0.34;
-  vec3 env_ground = mix(vec3(0.08, 0.07, 0.06), fog_color_hdr() * 0.35, 0.5);
-  vec3 ibl_diff = mix(env_ground, env_diff, N.y * 0.5 + 0.5) * kd * albedo;
-  vec3 env_spec = mix(sample_hdri_sky(R), env_diff * 1.4, rough * rough);
+  vec3 env_diff = sample_hdri_sky_lod(normalize(N + vec3(0.0, 0.35, 0.0)), 5.6) * 0.42;
+  vec3 env_ground = mix(vec3(0.07, 0.065, 0.06), fog_color_hdr() * 0.28, 0.45);
+  vec3 ibl_diff = mix(env_ground, env_diff, smoothstep(-0.35, 0.65, N.y)) * kd * albedo;
+  float spec_lod = clamp(rough * rough * 5.8, 0.0, 6.0);
+  vec3 env_spec_sky = sample_hdri_sky_lod(vec3(R.x, max(R.y, -0.08), R.z), spec_lod);
+  vec3 ground_refl = mix(vec3(0.05, 0.052, 0.062), fog_color_hdr() * 0.48, smoothstep(-0.45, 0.02, R.y));
+  vec3 env_spec = mix(ground_refl, env_spec_sky, smoothstep(-0.14, 0.08, R.y));
   vec3 fresnel_ibl = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - ndv, 5.0);
-  col += (ibl_diff + env_spec * fresnel_ibl * 0.92) * ao;
+  col += ibl_diff * ao + env_spec * fresnel_ibl * 1.05 * clamp(ao * 0.65 + 0.35, 0.25, 1.0);
+  if (metal > 0.72 && rough < 0.22) {
+    vec3 cc_sky = sample_hdri_sky_lod(vec3(R.x, max(R.y, -0.05), R.z), 0.25);
+    vec3 cc_env = mix(ground_refl * 0.9, cc_sky, smoothstep(-0.12, 0.05, R.y));
+    float cc_fres = 0.045 + 0.955 * pow(1.0 - ndv, 5.0);
+    col += cc_env * cc_fres * 0.95;
+  }
 
   // 1. Darak Red/Blue Strobe
   vec3 sd = u_siren_pos.xyz - wp;
@@ -181,10 +207,13 @@ vec3 apply_pbr_lighting(vec3 wp, vec3 N_in, vec3 albedo, float rough_in, float m
 
   col += emissive;
   float dist = length(u_cam_pos.xyz - wp);
-  float fog_d = int(u_sun_dir.w + 0.5) == 1 ? 0.00095 : 0.00055;
-  float fog = 1.0 - exp(-pow(dist * fog_d, 1.35));
-  vec3 fog_c = mix(fog_color_hdr(), sun_c * 0.28, pow(max(dot(-V, L), 0.0), 4.0) * 0.45);
-  return mix(col, fog_c, clamp(fog, 0.0, 0.88));
+  float fog_d = int(u_sun_dir.w + 0.5) == 1 ? 0.00090 : 0.00048;
+  float hmist = exp(-max(wp.y, 0.0) * 0.022) * 0.42 + 0.58;
+  float fog = 1.0 - exp(-pow(dist * fog_d * hmist, 1.28));
+  float mie = pow(max(dot(-V, L), 0.0), 6.0);
+  vec3 hsky = sample_hdri_sky_lod(normalize(vec3(-V.x, max(-V.y, 0.04), -V.z)), 4.2);
+  vec3 fog_c = mix(mix(fog_color_hdr(), hsky * 0.72, 0.45), sun_c * 0.34, mie * 0.52);
+  return mix(col, fog_c, clamp(fog, 0.0, 0.90));
 }
 `;
 
@@ -244,6 +273,28 @@ void main() {
   vec3 wp, wn;
   xform_inst(a_lpos, a_lnor, a_lmeta, a_pos_rot, a_scl_mm, a_col_em, wp, wn);
   vec4 c = u_light_vp * vec4(wp, 1.0);
+  c.z = c.z * 2.0 - c.w;
+  gl_Position = c;
+}`,
+  shTerrNearVS: `${GL_COMMON}
+layout(location=0) in vec3 a_pos;
+void main() {
+  vec4 c = u_light_vp_near * vec4(a_pos, 1.0);
+  c.z = c.z * 2.0 - c.w;
+  gl_Position = c;
+}`,
+  shInstNearVS: `${GL_COMMON}
+layout(location=0) in vec3 a_lpos;
+layout(location=1) in vec3 a_lnor;
+layout(location=6) in vec2 a_lmeta;
+layout(location=3) in vec4 a_pos_rot;
+layout(location=4) in vec4 a_scl_mm;
+layout(location=5) in vec4 a_col_em;
+${GL_INST_XFORM}
+void main() {
+  vec3 wp, wn;
+  xform_inst(a_lpos, a_lnor, a_lmeta, a_pos_rot, a_scl_mm, a_col_em, wp, wn);
+  vec4 c = u_light_vp_near * vec4(wp, 1.0);
   c.z = c.z * 2.0 - c.w;
   gl_Position = c;
 }`,
@@ -530,6 +581,8 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
     return p;
   };
 
+  const shTerrNearProg = link(SHADERS.shTerrNearVS, SHADERS.shFS);
+  const shInstNearProg = link(SHADERS.shInstNearVS, SHADERS.shFS);
   const shTerrProg = link(SHADERS.shTerrVS, SHADERS.shFS);
   const shInstProg = link(SHADERS.shInstVS, SHADERS.shFS);
   const skyProg = link(SHADERS.skyVS, SHADERS.skyFS);
@@ -538,13 +591,13 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
 
   const ubo = gl.createBuffer();
   gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, ubo);
-  gl.bufferData(gl.UNIFORM_BUFFER, 80 * 4, gl.DYNAMIC_DRAW);
+  gl.bufferData(gl.UNIFORM_BUFFER, 96 * 4, gl.DYNAMIC_DRAW);
 
   const SH_RES = 1024;
   const shadowTex = gl.createTexture();
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, shadowTex);
-  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SH_RES, SH_RES);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SH_RES * 2, SH_RES);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -562,8 +615,10 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
     const tex = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, w, h, layers);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 7, gl.RGBA8, w, h, layers);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+    if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, wrapS);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, wrapT);
@@ -577,6 +632,7 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.deleteFramebuffer(fbo);
+    gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
     return tex;
   };
 
@@ -598,13 +654,14 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
         gl.activeTexture(gl.TEXTURE0 + unit);
         gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
         gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, w, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
+        gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
         bmp.close();
       })
       .catch(() => {});
 
   const wave1 = [
     uploadLayer('./assets/pbr/sky_sunset.jpg', 4, skyTex, 0, 2048, 1024),
-    uploadLayer('./assets/pbr/mat6_diff.jpg?v=9', 1, diffTex, 6, 512, 512),
+    uploadLayer('./assets/pbr/mat6_diff.jpg?v=10', 1, diffTex, 6, 512, 512),
     ...[0, 1, 3, 4].flatMap((k) => [
       uploadLayer(`./assets/pbr/mat${k}_diff.jpg`, 1, diffTex, k, 512, 512),
       uploadLayer(`./assets/pbr/mat${k}_nor.jpg`, 2, norTex, k, 512, 512),
@@ -699,7 +756,7 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
     }
   };
 
-  const uCopy = new Float32Array(80);
+  const uCopy = new Float32Array(96);
   const render = (uniformView, instView, instCount, meshOff, meshCnt) => {
     uCopy.set(uniformView);
     uCopy[70] = SH_RES;
@@ -707,22 +764,36 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
     gl.bufferSubData(gl.UNIFORM_BUFFER, 0, uCopy);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
-    gl.viewport(0, 0, SH_RES, SH_RES);
+    gl.viewport(0, 0, SH_RES * 2, SH_RES);
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(true);
     gl.depthFunc(gl.LESS);
     gl.enable(gl.POLYGON_OFFSET_FILL);
     gl.polygonOffset(2.0, 2.0);
     gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.SCISSOR_TEST);
 
+    // Near Cascade (+-30m) -> left half [0..SH_RES]
+    gl.viewport(0, 0, SH_RES, SH_RES);
+    gl.scissor(0, 0, SH_RES, SH_RES);
+    gl.useProgram(shTerrNearProg);
+    gl.bindVertexArray(terrVao);
+    gl.drawArrays(gl.TRIANGLES, 0, terrainVertCount);
+    if (instCount > 0) {
+      gl.useProgram(shInstNearProg);
+      drawBuckets(instView, meshOff, meshCnt);
+    }
+    // Far Cascade (+-165m) -> right half [SH_RES..SH_RES*2]
+    gl.viewport(SH_RES, 0, SH_RES, SH_RES);
+    gl.scissor(SH_RES, 0, SH_RES, SH_RES);
     gl.useProgram(shTerrProg);
     gl.bindVertexArray(terrVao);
     gl.drawArrays(gl.TRIANGLES, 0, terrainVertCount);
-
     if (instCount > 0) {
       gl.useProgram(shInstProg);
       drawBuckets(instView, meshOff, meshCnt);
     }
+    gl.disable(gl.SCISSOR_TEST);
     gl.disable(gl.POLYGON_OFFSET_FILL);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);

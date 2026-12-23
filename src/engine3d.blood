@@ -15,7 +15,7 @@ namespace grand_masquerade
 pub const MAX_STATIC_INST: u64 = 1024u64
 pub const MAX_TOTAL_INST: u64 = 2048u64
 pub const INST_FLOATS: u64 = 12u64
-pub const UNIFORM_FLOATS: u64 = 80u64
+pub const UNIFORM_FLOATS: u64 = 96u64
 
 pub const MAX_CARS_3D: u64 = 15u64
 pub const MAX_ENEMIES_3D: u64 = 55u64
@@ -245,7 +245,7 @@ pub struct World3D {
     pub inst_order: [u32; 2048]  // Compact 8KB bucketed index order by mesh_id 0..7!
     pub mesh_offsets: [u32; 12]
     pub mesh_counts: [u32; 12]
-    pub uniform_buf: [f32; 80]
+    pub uniform_buf: [f32; 96]
 }
 
 fn empty_car() -> Car3D {
@@ -578,7 +578,7 @@ pub fn World3D.new() -> World3D {
         inst_order: [0u32; 2048],
         mesh_offsets: [0u32; 12],
         mesh_counts: [0u32; 12],
-        uniform_buf: [0.0; 80],
+        uniform_buf: [0.0; 96],
     }
     build_lebanon_static_world(mut w)
 
@@ -704,8 +704,11 @@ fn write_camera_matrices(mut w: World3D, cx: f32, cy: f32, cz: f32, tx: f32, ty:
     w.uniform_buf[31u64] = w.time_s
 }
 
-// Texel-Snapped 2048x2048 Directional Sun Shadow Map Orthographic VP Matrix -> uniform_buf[32..48]
-fn write_shadow_matrix(mut w: World3D, focus_x: f32, focus_z: f32, sdx: f32, sdy: f32, sdz: f32) {
+// Texel-Snapped Dual-Cascade CSM Orthographic VP Matrix IN PURE BLOOD -> uniform_buf[base..base+16]
+fn write_shadow_matrix_at(
+    mut w: World3D, base: u64, focus_x: f32, focus_z: f32,
+    sdx: f32, sdy: f32, sdz: f32, half_ext: f32,
+) {
     // Ensure light is never too horizontal so long shadows stay crisp without grazing artifacts
     let ly0 = if sdy < 0.24 { 0.24 } else { sdy }
     let ll = std.f32.sqrt(sdx * sdx + ly0 * ly0 + sdz * sdz)
@@ -726,46 +729,45 @@ fn write_shadow_matrix(mut w: World3D, focus_x: f32, focus_z: f32, sdx: f32, sdy
     let uy = rz * fx - rx * fz
     let uz = rx * fy
 
-    let half_ext = 155.0
     let texel = (half_ext * 2.0) / 2048.0
     // Snap focus point in light space to texel boundaries (eliminates shadow swimming!)
     let snap_r = std.f32.floor((focus_x * rx + focus_z * rz) / texel) * texel
     let snap_u = std.f32.floor((focus_x * ux + focus_z * uz) / texel) * texel
     let snap_f = focus_x * fx + focus_z * fz
 
-    let ex = rx * snap_r + ux * snap_u + fx * (snap_f - 280.0)
-    let ey = uy * snap_u + fy * (snap_f - 280.0) + 18.0
-    let ez = rz * snap_r + uz * snap_u + fz * (snap_f - 280.0)
+    let ex = rx * snap_r + ux * snap_u + fx * (snap_f - 260.0)
+    let ey = uy * snap_u + fy * (snap_f - 260.0) + 18.0
+    let ez = rz * snap_r + uz * snap_u + fz * (snap_f - 260.0)
 
     let inv_h = 1.0 / half_ext
     let near_l = 10.0
-    let far_l = 580.0
+    let far_l = 560.0
     let inv_d = 1.0 / (far_l - near_l)
 
     let tx = -(rx * ex + rz * ez) * inv_h
     let ty = -(ux * ex + uy * ey + uz * ez) * inv_h
     let tz = (-(fx * ex + fy * ey + fz * ez) - near_l) * inv_d
 
-    // Column-major 4x4 ortho VP -> uniform_buf[32..48]
-    w.uniform_buf[32u64] = rx * inv_h
-    w.uniform_buf[33u64] = ux * inv_h
-    w.uniform_buf[34u64] = fx * inv_d
-    w.uniform_buf[35u64] = 0.0
+    // Column-major 4x4 ortho VP -> uniform_buf[base..base+16]
+    w.uniform_buf[base + 0u64] = rx * inv_h
+    w.uniform_buf[base + 1u64] = ux * inv_h
+    w.uniform_buf[base + 2u64] = fx * inv_d
+    w.uniform_buf[base + 3u64] = 0.0
 
-    w.uniform_buf[36u64] = 0.0
-    w.uniform_buf[37u64] = uy * inv_h
-    w.uniform_buf[38u64] = fy * inv_d
-    w.uniform_buf[39u64] = 0.0
+    w.uniform_buf[base + 4u64] = 0.0
+    w.uniform_buf[base + 5u64] = uy * inv_h
+    w.uniform_buf[base + 6u64] = fy * inv_d
+    w.uniform_buf[base + 7u64] = 0.0
 
-    w.uniform_buf[40u64] = rz * inv_h
-    w.uniform_buf[41u64] = uz * inv_h
-    w.uniform_buf[42u64] = fz * inv_d
-    w.uniform_buf[43u64] = 0.0
+    w.uniform_buf[base + 8u64] = rz * inv_h
+    w.uniform_buf[base + 9u64] = uz * inv_h
+    w.uniform_buf[base + 10u64] = fz * inv_d
+    w.uniform_buf[base + 11u64] = 0.0
 
-    w.uniform_buf[44u64] = tx
-    w.uniform_buf[45u64] = ty
-    w.uniform_buf[46u64] = tz
-    w.uniform_buf[47u64] = 1.0
+    w.uniform_buf[base + 12u64] = tx
+    w.uniform_buf[base + 13u64] = ty
+    w.uniform_buf[base + 14u64] = tz
+    w.uniform_buf[base + 15u64] = 1.0
 }
 
 fn spawn_blast_3d(mut w: World3D, x: f32, y: f32, z: f32, radius: f32, dmg: f32, from_player: bool) {
@@ -1326,8 +1328,11 @@ pub fn step_world3d(
         _    => (0.35, 0.86, 0.36),   // High Noon Cedars
     }
 
-    // Compute Texel-Snapped 2048x2048 Directional Shadow Map Matrix IN PURE BLOOD -> uniform_buf[32..48]
-    write_shadow_matrix(mut w, look_x, look_z, sdx, sdy, sdz)
+    // Compute Dual-Cascade CSM Shadow Matrices IN PURE BLOOD:
+    //   Cascade 1 (Far ±165m skyline)   -> uniform_buf[32..48]
+    //   Cascade 0 (Near ±30m ultra-crisp) -> uniform_buf[80..96]
+    write_shadow_matrix_at(mut w, 32u64, look_x, look_z, sdx, sdy, sdz, 165.0)
+    write_shadow_matrix_at(mut w, 80u64, look_x, look_z, sdx, sdy, sdz, 30.0)
 
     // Sun Direction & Time Preset -> uniform_buf[48..52]
     w.uniform_buf[48u64] = sdx
