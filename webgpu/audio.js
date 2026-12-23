@@ -75,6 +75,7 @@ export class CinemaAudio {
 
   unlock() {
     if (!this.ctx) {
+      if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
       const ctx = new AC();
