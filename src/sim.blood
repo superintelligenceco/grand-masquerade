@@ -848,12 +848,12 @@ pub fn tick_sim(mut g: Game, dt_raw: f32) {
             continue
         }
 
-        let hit_cover = false
-        for o in 0u64..MAX_OBSTACLES {
+        let hit_cover = for o in 0u64..MAX_OBSTACLES {
             if point_in_obstacle(g.obstacles[o], bx, by, 2.0) {
-                hit_cover = true
-                break
+                break true
             }
+        } else {
+            false
         }
         if hit_cover {
             if g.bullets[i].blast_radius > 0.0 {

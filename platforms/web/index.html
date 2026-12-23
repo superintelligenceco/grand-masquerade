@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="The Grand Masquerade">
@@ -321,8 +322,7 @@ window.__gmStoreSave = (bytes) => {
 };
 
 // Boot Blood's official ui.web WebGPU host!
-import { mount } from './host.js';
-mount(new URL('./surface.wasm', import.meta.url));
+import('./host.js');
 </script>
 </body>
 </html>

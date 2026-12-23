@@ -1023,11 +1023,14 @@ pub fn draw(g: Game, mut v: ui.View<Msg>) {
             .Playing | .MissionClear | .Wasted | .Victory => {
                 v.col("combat-layout", ui.Box { w: .Fill, h: .Fill }, |mut v| {
                     draw_combat_hud_top(g, mut v)
-                    let arena_st = v.style(ui.Style {
-                        clip_children: true,
-                        snap_children: true,
-                    })
-                    v.stack("arena", ui.Box { w: .Fill, h: .Fill, style: arena_st }, |mut v| {
+                    v.stack("arena", ui.Box {
+                        w: .Fill,
+                        h: .Fill,
+                        style: v.style(ui.Style {
+                            clip_children: true,
+                            snap_children: true,
+                        }),
+                    }, |mut v| {
                         draw_combat_arena(g, mut v, sx, sy)
                     })
                     v.on_drag(|ev| {
