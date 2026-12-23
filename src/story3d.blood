@@ -1,0 +1,174 @@
+/// Pure-Blood 10-Mission Story Mode & Live 2.39:1 In-Engine Cinematics Director
+/// for THE GRAND MASQUERADE (All of Lebanon).
+/// Zero early spoilers: Eliya Goldratt appears warm & unassuming at Cafe Al-Manara in M01,
+/// operates as anonymous "The Benefactor" on encrypted VHF radio in Act II, and is only
+/// unmasked via Uncle Fadi's 1998 Pier 4 tape in Mission 08 at Sidon Sea Castle!
+namespace grand_masquerade
+
+// Story Objective Kinds
+pub const OBJ_DRIVE_TO: u32     = 0u32
+pub const OBJ_TALK: u32         = 1u32
+pub const OBJ_INVESTIGATE: u32  = 2u32
+pub const OBJ_COMBAT_CLEAR: u32 = 3u32
+pub const OBJ_ESCAPE: u32       = 4u32
+pub const OBJ_INTERCEPT: u32    = 5u32
+
+// In-Engine Multi-Shot Cinematic Scenes
+pub const CINE_CAFE_OPENING: u32  = 0u32 // M01: Cafe Al-Manara + Raouche + Mr. Goldratt in cream linen (3 shots)
+pub const CINE_JOUNIEH_MEET: u32  = 1u32 // M04: Jounieh Neon Strip + Benefactor Radio (2 shots)
+pub const CINE_SIDON_REVEAL: u32  = 2u32 // M08: Sidon Sea Castle 1998 Tape Reveal! (3 shots)
+pub const CINE_CITADEL_FINAL: u32 = 3u32 // M10: Eliya Citadel Ivory Tuxedo Confrontation! (3 shots)
+
+@derive(Copy)
+pub struct StoryStageSpec {
+    pub kind: u32         // OBJ_DRIVE_TO..OBJ_INTERCEPT
+    pub x: f32            // Verified open-ground landmark X in engine3d.blood
+    pub z: f32            // Verified open-ground landmark Z in engine3d.blood
+    pub radius: f32       // Trigger / interact radius (meters)
+    pub enemy_count: u32  // Scripted combat enemies (0 for peaceful stages!)
+    pub spawn_boss: bool  // True only for M10 Citadel climax!
+    pub clue_bit: u32     // 1..7 unlocks Clue bit (1 << (clue_bit-1)), 0 = none
+    pub tod: u32          // 0=Golden Hour, 1=Neon Night, 2=Dawn, 3=High Noon
+    pub prompt_kind: u32  // 0=none, 1=[E] TALK, 2=[E] INSPECT, 3=[E] UPLOAD
+}
+
+pub fn story_mission_stage_count(mission: u32) -> u32 {
+    match mission {
+        0u32 => 3u32, // M01: Cardamom & Salt (Cafe -> Raouche -> Zaitunay Locker 14)
+        1u32 => 4u32, // M02: Ghost Ledger (Courthouse -> Notary Seal -> 4-Man Ambush -> Cafe Fadi)
+        2u32 => 4u32, // M03: Checkpoint 98 (Darak -> Talk Tariq -> 5-Man Hit Squad -> Escape Jounieh)
+        3u32 => 3u32, // M04: The Tailor of Jounieh (Talk Karim -> Gala Invite -> Intercept Accountant)
+        4u32 => 3u32, // M05: Switchback Frequency (Byblos Citadel -> 5 Guards -> VHF Repeater)
+        5u32 => 4u32, // M06: Pillars of Jupiter (Zahle Nadia -> Baalbek -> 5 Guards -> Shadow Ledger)
+        6u32 => 3u32, // M07: Red Dust Runway (Tripoli Containers -> 6 Mercs -> Evacuate Zahle)
+        7u32 => 3u32, // M08: Tape Ninety-Eight (Sidon Causeway -> Play 1998 Tape REVEAL -> Scout Jetty)
+        8u32 => 3u32, // M09: Causeway of Ghosts (6 Sea Castle Guards -> Free Karim -> Race to Citadel)
+        _    => 4u32, // M10: The Grand Masquerade (Confront Eliya -> Final Battle -> Upload -> Dawn Epilogue)
+    }
+}
+
+pub fn story_stage_spec(mission: u32, stage: u32) -> StoryStageSpec {
+    let key = mission * 10u32 + stage
+    match key {
+        // ── ACT I: THE MISSING MANIFEST (BEIRUT) ────────────────────────────
+        // M01 — Cardamom & Salt (0 gunfire, pure atmosphere & zero-spoiler cast intro)
+        0u32  => StoryStageSpec { kind: OBJ_TALK,        x: -124.0, z: 52.0,   radius: 12.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 0u32, tod: 0u32, prompt_kind: 1u32 },
+        1u32  => StoryStageSpec { kind: OBJ_DRIVE_TO,    x: -134.0, z: 12.0,   radius: 18.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 0u32, tod: 0u32, prompt_kind: 0u32 },
+        2u32  => StoryStageSpec { kind: OBJ_INVESTIGATE, x: -82.0,  z: -35.0,  radius: 12.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 1u32, tod: 0u32, prompt_kind: 2u32 },
+
+        // M02 — Ghost Ledger (Courthouse notary wax seal + 4-man surgical cover firefight)
+        10u32 => StoryStageSpec { kind: OBJ_DRIVE_TO,    x: -50.0,  z: 50.0,   radius: 18.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 0u32, tod: 3u32, prompt_kind: 0u32 },
+        11u32 => StoryStageSpec { kind: OBJ_INVESTIGATE, x: -50.0,  z: 58.0,   radius: 11.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 2u32, tod: 3u32, prompt_kind: 2u32 },
+        12u32 => StoryStageSpec { kind: OBJ_COMBAT_CLEAR,x: -50.0,  z: 52.0,   radius: 30.0, enemy_count: 4u32, spawn_boss: false, clue_bit: 0u32, tod: 3u32, prompt_kind: 0u32 },
+        13u32 => StoryStageSpec { kind: OBJ_DRIVE_TO,    x: -112.0, z: 52.0,   radius: 18.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 0u32, tod: 0u32, prompt_kind: 0u32 },
+
+        // M03 — Checkpoint 98 (Night Darak checkpoint -> File 98-04 -> 5-man hit squad -> Jounieh Escape & Benefactor Radio!)
+        20u32 => StoryStageSpec { kind: OBJ_DRIVE_TO,    x: -82.0,  z: -110.0, radius: 18.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 0u32, tod: 1u32, prompt_kind: 0u32 },
+        21u32 => StoryStageSpec { kind: OBJ_TALK,        x: -82.0,  z: -110.0, radius: 11.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 3u32, tod: 1u32, prompt_kind: 1u32 },
+        22u32 => StoryStageSpec { kind: OBJ_COMBAT_CLEAR,x: -82.0,  z: -110.0, radius: 34.0, enemy_count: 5u32, spawn_boss: false, clue_bit: 0u32, tod: 1u32, prompt_kind: 0u32 },
+        23u32 => StoryStageSpec { kind: OBJ_ESCAPE,      x: -55.0,  z: -215.0, radius: 22.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 0u32, tod: 1u32, prompt_kind: 0u32 },
+
+        // ── ACT II: THE VELVET HAND (JOUNIEH, BYBLOS, BAALBEK, TRIPOLI) ─────
+        // M04 — The Tailor of Jounieh (Karim Nassar -> Gold Gala Invite -> Coastal Intercept)
+        30u32 => StoryStageSpec { kind: OBJ_TALK,        x: -48.0,  z: -218.0, radius: 12.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 0u32, tod: 1u32, prompt_kind: 1u32 },
+        31u32 => StoryStageSpec { kind: OBJ_INVESTIGATE, x: -45.0,  z: -210.0, radius: 11.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 4u32, tod: 1u32, prompt_kind: 2u32 },
+        32u32 => StoryStageSpec { kind: OBJ_INTERCEPT,   x: -46.0,  z: -325.0, radius: 22.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 0u32, tod: 1u32, prompt_kind: 0u32 },
+
+        // M05 — Switchback Frequency (Dawn raid at Byblos Crusader Citadel -> Read VHF Repeater!)
+        40u32 => StoryStageSpec { kind: OBJ_DRIVE_TO,    x: -42.0,  z: -435.0, radius: 20.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 0u32, tod: 2u32, prompt_kind: 0u32 },
+        41u32 => StoryStageSpec { kind: OBJ_COMBAT_CLEAR,x: -42.0,  z: -435.0, radius: 34.0, enemy_count: 5u32, spawn_boss: false, clue_bit: 0u32, tod: 2u32, prompt_kind: 0u32 },
+        42u32 => StoryStageSpec { kind: OBJ_INVESTIGATE, x: -34.0,  z: -435.0, radius: 12.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 5u32, tod: 2u32, prompt_kind: 2u32 },
+
+        // M06 — Pillars of Jupiter (Zahle Cedar Safehouse -> Baalbek Temple -> 5 Guards -> Goldratt Registry Crack!)
+        50u32 => StoryStageSpec { kind: OBJ_TALK,        x: 255.0,  z: 15.0,   radius: 14.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 0u32, tod: 0u32, prompt_kind: 1u32 },
+        51u32 => StoryStageSpec { kind: OBJ_DRIVE_TO,    x: 465.0,  z: -305.0, radius: 22.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 0u32, tod: 0u32, prompt_kind: 0u32 },
+        52u32 => StoryStageSpec { kind: OBJ_COMBAT_CLEAR,x: 465.0,  z: -305.0, radius: 36.0, enemy_count: 5u32, spawn_boss: false, clue_bit: 0u32, tod: 0u32, prompt_kind: 0u32 },
+        53u32 => StoryStageSpec { kind: OBJ_INVESTIGATE, x: 465.0,  z: -298.0, radius: 12.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 6u32, tod: 0u32, prompt_kind: 2u32 },
+
+        // M07 — Red Dust Runway (Tripoli Port Container Yard 44-B Showdown -> Evacuate!)
+        60u32 => StoryStageSpec { kind: OBJ_INTERCEPT,   x: -24.0,  z: -690.0, radius: 22.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 0u32, tod: 3u32, prompt_kind: 0u32 },
+        61u32 => StoryStageSpec { kind: OBJ_COMBAT_CLEAR,x: -24.0,  z: -690.0, radius: 38.0, enemy_count: 6u32, spawn_boss: false, clue_bit: 0u32, tod: 3u32, prompt_kind: 0u32 },
+        62u32 => StoryStageSpec { kind: OBJ_ESCAPE,      x: 255.0,  z: 15.0,   radius: 24.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 0u32, tod: 0u32, prompt_kind: 0u32 },
+
+        // ── ACT III: THE UNMASKING (SIDON SEA CASTLE & ELIYA CITADEL) ───────
+        // M08 — Tape Ninety-Eight (0 gunfire — THE BIG REVEAL via Fadi's 1998 Pier 4 tape!)
+        70u32 => StoryStageSpec { kind: OBJ_DRIVE_TO,    x: -132.0, z: 375.0,  radius: 18.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 0u32, tod: 0u32, prompt_kind: 0u32 },
+        71u32 => StoryStageSpec { kind: OBJ_TALK,        x: -146.0, z: 375.0,  radius: 12.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 7u32, tod: 0u32, prompt_kind: 1u32 },
+        72u32 => StoryStageSpec { kind: OBJ_INVESTIGATE, x: -178.0, z: 375.0,  radius: 14.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 0u32, tod: 0u32, prompt_kind: 2u32 },
+
+        // M09 — Causeway of Ghosts (Moonlit Sidon Sea Castle Assault -> Free Karim -> Race to Citadel!)
+        80u32 => StoryStageSpec { kind: OBJ_COMBAT_CLEAR,x: -178.0, z: 375.0,  radius: 36.0, enemy_count: 6u32, spawn_boss: false, clue_bit: 0u32, tod: 1u32, prompt_kind: 0u32 },
+        81u32 => StoryStageSpec { kind: OBJ_TALK,        x: -182.0, z: 375.0,  radius: 12.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 0u32, tod: 1u32, prompt_kind: 1u32 },
+        82u32 => StoryStageSpec { kind: OBJ_DRIVE_TO,    x: 25.0,   z: -88.0,  radius: 22.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 0u32, tod: 1u32, prompt_kind: 0u32 },
+
+        // M10 — The Grand Masquerade (FINALE at Beirut 135m Obsidian-Gold Citadel -> Dawn Epilogue!)
+        90u32 => StoryStageSpec { kind: OBJ_TALK,        x: 25.0,   z: -82.0,  radius: 13.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 0u32, tod: 1u32, prompt_kind: 1u32 },
+        91u32 => StoryStageSpec { kind: OBJ_COMBAT_CLEAR,x: 25.0,   z: -82.0,  radius: 42.0, enemy_count: 6u32, spawn_boss: true,  clue_bit: 0u32, tod: 1u32, prompt_kind: 0u32 },
+        92u32 => StoryStageSpec { kind: OBJ_INVESTIGATE, x: 25.0,   z: -78.0,  radius: 12.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 0u32, tod: 1u32, prompt_kind: 3u32 },
+        _     => StoryStageSpec { kind: OBJ_DRIVE_TO,    x: -112.0, z: 52.0,   radius: 20.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 0u32, tod: 2u32, prompt_kind: 0u32 },
+    }
+}
+
+pub fn story_mission_reward(mission: u32) -> (u32, u32, u32) {
+    // Returns (cash_bonus, respect_bonus, weapon_unlock_id_or_99)
+    match mission {
+        0u32 => (500u32,   100u32, 0u32),  // M01 -> 9mm Pistol
+        1u32 => (850u32,   150u32, 1u32),  // M02 -> MP5 SMG
+        2u32 => (1200u32,  200u32, 2u32),  // M03 -> Pump Shotgun
+        3u32 => (1500u32,  220u32, 3u32),  // M04 -> AK-47
+        4u32 => (1800u32,  250u32, 4u32),  // M05 -> Frag Grenade
+        5u32 => (2100u32,  280u32, 5u32),  // M06 -> SVD Sniper
+        6u32 => (2500u32,  300u32, 6u32),  // M07 -> Auto Shotgun
+        7u32 => (2000u32,  320u32, 7u32),  // M08 -> PKM LMG
+        8u32 => (3000u32,  360u32, 8u32),  // M09 -> M79 Launcher
+        _    => (10000u32, 600u32, 9u32),  // M10 -> RPG-7 + Grand Finale!
+    }
+}
+
+pub fn cine_scene_shot_count(scene_id: u32) -> u32 {
+    match scene_id {
+        0u32 => 3u32, // M01 Cafe Al-Manara Opening (3 shots -> smooth drop behind Sami!)
+        1u32 => 2u32, // M04 Jounieh Neon Strip Meet (2 shots)
+        2u32 => 3u32, // M08 Sidon Sea Castle 1998 Tape Reveal (3 shots)
+        _    => 3u32, // M10 Citadel Ivory Tuxedo Unmasking (3 shots)
+    }
+}
+
+/// Live Multi-Shot 2.39:1 In-Engine Camera Director (smooth Hermite spline choreography!)
+/// Returns (cam_x, cam_y, cam_z, look_x, look_y, look_z, tod_preset)
+pub fn cine_camera_pose(scene_id: u32, shot: u32, t: f32) -> (f32, f32, f32, f32, f32, f32, u32) {
+    let cl = if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t }
+    let s = cl * cl * (3.0 - 2.0 * cl)
+    let key = scene_id * 10u32 + shot
+    match key {
+        // ── SCENE 0: M01 CAFE AL-MANARA OPENING (ZERO SPOILERS!) ────────────
+        // Shot 0: Golden-hour aerial crane from Raouche Pigeon Rocks sea-arch into Cafe Al-Manara terrace
+        0u32  => (-188.0 + 44.0 * s, 21.0 - 11.5 * s, 24.0 + 20.0 * s, -126.0, 5.4, 52.0, 0u32),
+        // Shot 1: Intimate medium veranda shot — Mr. Goldratt (cream linen) greeting Uncle Fadi, Nadia & Sami!
+        1u32  => (-136.5 + 3.5 * s,  5.2 + 0.5 * s,  44.5 + 5.0 * s,  -126.5, 4.1, 51.5, 0u32),
+        // Shot 2: Seamless dolly fly-in behind Sami's shoulders looking out onto the Beirut Corniche & parked sedan!
+        2u32  => (-126.0 + 18.0 * s, 6.8 - 2.0 * s,  63.0 - 5.5 * s,  -108.0, 3.4, 48.0, 0u32),
+
+        // ── SCENE 1: M04 JOUNIEH NEON STRIP & THE BENEFACTOR ────────────────
+        // Shot 0: Wet neon crane sweeping over Jounieh Bay Casino Strip & Teleferique
+        10u32 => (-92.0 + 30.0 * s,  18.0 - 8.0 * s, -172.0 - 28.0 * s, -48.0, 6.5, -218.0, 1u32),
+        // Shot 1: Low-angle approach on Karim "The Tailor" waiting beneath the cyan neon arcade
+        11u32 => (-59.0 + 4.0 * s,   4.8 + 0.4 * s,  -208.0 - 5.0 * s,  -48.0, 3.6, -218.0, 1u32),
+
+        // ── SCENE 2: M08 SIDON SEA CASTLE — THE 1998 TAPE REVEAL! ───────────
+        // Shot 0: Golden sunset crane sweeping along Sidon's Crusader stone causeway & Mediterranean surf
+        20u32 => (-118.0 - 22.0 * s, 18.0 - 8.5 * s, 326.0 + 36.0 * s, -162.0, 5.8, 375.0, 0u32),
+        // Shot 1: Tight emotional over-the-shoulder on Uncle Fadi & Capt. Tariq playing the 1998 cassette reel
+        21u32 => (-138.0 - 4.0 * s,  5.4 + 0.3 * s,  368.0 + 3.0 * s,  -148.0, 4.4, 375.0, 0u32),
+        // Shot 2: Reverse push-in past Sami toward the offshore Sea Castle silhouettes at dusk
+        22u32 => (-140.0 - 12.0 * s, 6.2 + 1.5 * s,  378.5 - 3.5 * s,  -195.0, 9.5, 375.0, 0u32),
+
+        // ── SCENE 3: M10 THE GRAND MASQUERADE — CITADEL UNMASKING! ──────────
+        // Shot 0: Dramatic tilt-up along the 135m obsidian-gold Eliya Citadel Tower & crimson searchlight
+        30u32 => (-18.0 + 24.0 * s,  14.0 + 32.0 * s, -126.0 + 18.0 * s, 25.0, 46.0 + 26.0 * s, -55.0, 1u32),
+        // Shot 1: Tense atrium face-off — Eliya Goldratt in bespoke ivory tuxedo facing Sami Khoury
+        31u32 => (16.5 + 4.0 * s,    4.6 + 0.3 * s,  -91.0 + 3.5 * s,   25.0, 3.6, -80.5, 1u32),
+        // Shot 2: Seamless tactical drop behind Sami's shoulders as Eliya's guards raise rifles!
+        _     => (25.0,              6.6 - 1.8 * s,  -98.0 + 6.0 * s,   25.0, 3.8, -79.0, 1u32),
+    }
+}

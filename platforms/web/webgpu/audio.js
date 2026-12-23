@@ -405,4 +405,27 @@ export class CinemaAudio {
   playSirenBlip() { this._tone(660, 960, 0.24, 'sine', 0.07, 0, true); this._tone(960, 660, 0.24, 'sine', 0.07, 0.24, true); }
   playMissionClear() { this._tone(293.66, 293.66, 0.25, 'triangle', 0.16, 0, true); this._tone(440, 440, 0.3, 'triangle', 0.18, 0.16, true); this._tone(587.33, 587.33, 0.5, 'sine', 0.20, 0.34, true); }
   playCutsceneSting() { this._tone(146.83, 73.42, 0.8, 'sawtooth', 0.13, 0, true); }
+  playCrash(intensity = 0.85) {
+    if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
+    const k = Math.max(0.35, Math.min(1.2, intensity));
+    // Heavy steel crunch + chassis thud + glass/metal scrape
+    this._noise(0.28, 1250, 0.34 * k, true);
+    this._tone(112, 28, 0.24, 'sawtooth', 0.28 * k, 0, true);
+    this._noise(0.16, 4200, 0.14 * k, false);
+    this._tone(540, 190, 0.09, 'square', 0.08 * k, 0.03, false);
+  }
+  playClueUnlock() {
+    if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
+    // Lebanese noir Hijaz brass/oud discovery chord
+    this._tone(220.0, 220.0, 0.32, 'triangle', 0.14, 0, true);
+    this._tone(277.18, 277.18, 0.38, 'triangle', 0.15, 0.11, true);
+    this._tone(329.63, 329.63, 0.55, 'sine', 0.17, 0.22, true);
+  }
+  playRadioBeep() {
+    if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
+    // Encrypted VHF squelch chirp (Benefactor / Darak radio)
+    this._tone(1480, 1520, 0.045, 'sine', 0.08, 0, false);
+    this._tone(1120, 1100, 0.055, 'sine', 0.07, 0.05, false);
+    this._noise(0.05, 2800, 0.04, false);
+  }
 }

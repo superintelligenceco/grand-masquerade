@@ -23,6 +23,19 @@ pub const MAX_PROJ_3D: u64 = 64u64
 pub const MAX_BLASTS_3D: u64 = 16u64
 pub const MAX_SKIDS_3D: u64 = 96u64
 pub const MAX_FX_3D: u64 = 128u64
+pub const MAX_COLLIDERS: u64 = 256u64
+
+@derive(Copy)
+pub struct Collider3D {
+    pub x: f32
+    pub z: f32
+    pub hx: f32
+    pub hz: f32
+    pub min_y: f32
+    pub max_y: f32
+    pub cos_r: f32
+    pub sin_r: f32
+}
 
 // Material IDs decoded natively in WebGPU WGSL fragment shader (0 texture fetches!)
 pub const MAT_BEIRUT: f32 = 0.0   // Levantine limestone + warm glowing arched windows
@@ -46,7 +59,6 @@ pub struct Car3D {
     pub z: f32
     pub heading: f32
     pub speed: f32
-    pub prev_speed: f32
     pub roll: f32
     pub pitch: f32
     pub steer: f32
@@ -54,9 +66,38 @@ pub struct Car3D {
     pub wheel_rot: f32
     pub skid_cd: f32
     pub backfire_t: f32
+    pub vx: f32
+    pub vz: f32
+    pub ang_vel: f32
     pub kind: u32     // 0=G-Class, 1=Darak, 2=Crimson GT, 3=Technical, 4=Taxi
-    pub max_speed: f32
-    pub accel: f32
+}
+
+fn car_max_speed(kind: u32) -> f32 {
+    match kind {
+        0u32 => 64.0,
+        1u32 => 68.0,
+        2u32 => 84.0,
+        3u32 => 56.0,
+        _    => 58.0,
+    }
+}
+
+fn car_accel(kind: u32) -> f32 {
+    match kind {
+        2u32 => 54.0,
+        1u32 => 44.0,
+        _    => 38.0,
+    }
+}
+
+fn car_mass(kind: u32) -> f32 {
+    match kind {
+        0u32 => 2.4,
+        3u32 => 2.6,
+        1u32 => 1.75,
+        2u32 => 1.38,
+        _    => 1.45,
+    }
 }
 
 @derive(Copy)
@@ -268,9 +309,25 @@ pub struct World3D {
     pub muzzle_y: f32
     pub muzzle_z: f32
 
-    // Cutscene Director (7 shots across all 4 acts)
+    // Cutscene & Story Mode Director (10 Missions + 4 Multi-Shot 2.39:1 In-Engine Cinematics!)
     pub cs_index: u32
     pub cs_t: f32
+    pub story_active: bool
+    pub story_mission: u32
+    pub story_stage: u32
+    pub clues_mask: u32
+    pub story_event_seq: u32
+    pub last_clue_bit: u32
+    pub last_mission_passed: u32
+    pub interact_prompt: u32
+    pub cine_scene_id: u32
+    pub cine_shot: u32
+    pub stage_enemies_spawned: bool
+
+    // Solid OBB Physics Colliders & Crash Telemetry
+    pub collider_count: u32
+    pub colliders: [Collider3D; 256]
+    pub crash_count: u32
 
     // Transient Audio & Banner Signals (consumed by thin host)
     pub sfx_bits: u32
@@ -300,8 +357,12 @@ pub struct World3D {
     pub uniform_buf: [f32; 224]
 }
 
+fn empty_collider() -> Collider3D {
+    Collider3D { x: 0.0, z: 0.0, hx: 1.0, hz: 1.0, min_y: 0.0, max_y: 5.0, cos_r: 1.0, sin_r: 0.0 }
+}
+
 fn empty_car() -> Car3D {
-    Car3D { x: 0.0, y: 0.0, z: 0.0, heading: 0.0, speed: 0.0, prev_speed: 0.0, roll: 0.0, pitch: 0.0, steer: 0.0, slip: 0.0, wheel_rot: 0.0, skid_cd: 0.0, backfire_t: 0.0, kind: 0u32, max_speed: 60.0, accel: 38.0 }
+    Car3D { x: 0.0, y: 0.0, z: 0.0, heading: 0.0, speed: 0.0, roll: 0.0, pitch: 0.0, steer: 0.0, slip: 0.0, wheel_rot: 0.0, skid_cd: 0.0, backfire_t: 0.0, vx: 0.0, vz: 0.0, ang_vel: 0.0, kind: 0u32 }
 }
 
 fn empty_skid() -> SkidMark3D {
@@ -373,6 +434,111 @@ fn push_static_m(mut w: World3D, mesh_id: u32, x: f32, y: f32, z: f32, rot_y: f3
     w.static_buf[base + 10u64] = b
     w.static_buf[base + 11u64] = emis
     w.static_count += 1u32
+
+    // Auto-register SOLID OBB physics colliders for all grounded buildings, towers, villas,
+    // Roman temples, Raouche rocks, shipping containers, columns & concrete Jersey barriers!
+    let is_solid_mesh = mesh_id == MESH_BEIRUT_BLDG || mesh_id == MESH_GLASS_TOWER
+        || mesh_id == MESH_LEBANON_VILLA || mesh_id == MESH_ROMAN_TEMPLE
+        || mesh_id == MESH_ROCK || mesh_id == MESH_ROAD_BARRIER
+        || (mesh_id == MESH_COLUMN && sx >= 1.5)
+        || (mesh_id == MESH_BEVEL_BOX && sy > 4.5 && sx > 1.5 && sz > 1.5 && mat != MAT_EMISSIVE)
+    if is_solid_mesh && w.collider_count.to_u64() < MAX_COLLIDERS {
+        let min_y = y - sy * 0.5
+        let gh = terrain_h_3d(x, z)
+        if min_y <= gh + 2.8 {
+            let hx = if mesh_id == MESH_ROAD_BARRIER { 1.45 } else { sx * 0.49 }
+            let hz = if mesh_id == MESH_ROAD_BARRIER { 0.55 } else { sz * 0.49 }
+            let cidx = w.collider_count.to_u64()
+            w.colliders[cidx] = Collider3D {
+                x, z, hx, hz,
+                min_y,
+                max_y: y + sy * 0.5,
+                cos_r: std.f32.cos(rot_y),
+                sin_r: std.f32.sin(rot_y),
+            }
+            w.collider_count += 1u32
+        }
+    }
+}
+
+/// 2-pass Circle-vs-OBB solid physics solver in Pure Blood!
+/// Returns (resolved_x, resolved_z, hit_nx, hit_nz, max_penetration).
+fn resolve_circle_obb(w: World3D, x_in: f32, z_in: f32, rad: f32) -> (f32, f32, f32, f32, f32) {
+    let px = x_in
+    let pz = z_in
+    let out_nx = 0.0
+    let out_nz = 0.0
+    let max_pen = 0.0
+    let cnt = w.collider_count.to_u64()
+    for _pass in 0u32..2u32 {
+        for i in 0u64..cnt {
+            let c = w.colliders[i]
+            let dx = px - c.x
+            let dz = pz - c.z
+            let m = (if c.hx > c.hz { c.hx } else { c.hz }) + rad + 2.0
+            if dx * dx + dz * dz > m * m { continue }
+            // Transform into OBB local space
+            let lx = dx * c.cos_r - dz * c.sin_r
+            let lz = dx * c.sin_r + dz * c.cos_r
+            let cx = if lx < -c.hx { -c.hx } else if lx > c.hx { c.hx } else { lx }
+            let cz = if lz < -c.hz { -c.hz } else if lz > c.hz { c.hz } else { lz }
+            let diff_x = lx - cx
+            let diff_z = lz - cz
+            let d2 = diff_x * diff_x + diff_z * diff_z
+            if d2 < rad * rad {
+                let lnx = 0.0
+                let lnz = 0.0
+                let pen = 0.0
+                if d2 > 0.00001 {
+                    let d = std.f32.sqrt(d2)
+                    lnx = diff_x / d
+                    lnz = diff_z / d
+                    pen = rad - d
+                } else {
+                    // Center is inside OBB: push out along nearest face!
+                    let px_face = c.hx - std.f32.abs(lx)
+                    let pz_face = c.hz - std.f32.abs(lz)
+                    if px_face < pz_face {
+                        lnx = if lx >= 0.0 { 1.0 } else { -1.0 }
+                        pen = px_face + rad
+                    } else {
+                        lnz = if lz >= 0.0 { 1.0 } else { -1.0 }
+                        pen = pz_face + rad
+                    }
+                }
+                // Rotate normal back into world space
+                let wnx = lnx * c.cos_r + lnz * c.sin_r
+                let wnz = -lnx * c.sin_r + lnz * c.cos_r
+                px += wnx * pen
+                pz += wnz * pen
+                if pen > max_pen {
+                    max_pen = pen
+                    out_nx = wnx
+                    out_nz = wnz
+                }
+            }
+        }
+    }
+    (px, pz, out_nx, out_nz, max_pen)
+}
+
+/// Checks if a 3D projectile/bullet hits a solid building, temple column, container, or concrete barrier!
+fn point_hits_collider(w: World3D, x: f32, y: f32, z: f32) -> bool {
+    let cnt = w.collider_count.to_u64()
+    for i in 0u64..cnt {
+        let c = w.colliders[i]
+        if y < c.min_y - 0.1 || y > c.max_y + 0.1 { continue }
+        let dx = x - c.x
+        let dz = z - c.z
+        let m = (if c.hx > c.hz { c.hx } else { c.hz }) + 1.5
+        if dx * dx + dz * dz > m * m { continue }
+        let lx = dx * c.cos_r - dz * c.sin_r
+        let lz = dx * c.sin_r + dz * c.cos_r
+        if std.f32.abs(lx) <= c.hx + 0.15 && std.f32.abs(lz) <= c.hz + 0.15 {
+            return true
+        }
+    }
+    false
 }
 
 fn push_static(mut w: World3D, x: f32, y: f32, z: f32, rot_y: f32, sx: f32, sy: f32, sz: f32, mat: f32, r: f32, g: f32, b: f32, emis: f32) {
@@ -706,21 +872,9 @@ fn build_lebanon_static_world(mut w: World3D) {
 }
 
 fn spawn_car(mut w: World3D, idx: u64, kind: u32, x: f32, z: f32, heading: f32) {
-    let max_s = match kind {
-        0u32 => 64.0, // Eliya's Matte-Black G-Class
-        1u32 => 68.0, // Lebanese Darak Cruiser
-        2u32 => 84.0, // Beirut Crimson GT Supercar
-        3u32 => 56.0, // Syndicate Armored 4x4
-        _    => 58.0, // Beirut Taxi
-    }
-    let acc = match kind {
-        2u32 => 54.0,
-        1u32 => 44.0,
-        _    => 38.0,
-    }
     w.cars[idx] = Car3D {
-        x, y: terrain_h_3d(x, z), z, heading, speed: 0.0, prev_speed: 0.0, roll: 0.0, pitch: 0.0, steer: 0.0, slip: 0.0, wheel_rot: 0.0, skid_cd: 0.0, backfire_t: 0.0,
-        kind, max_speed: max_s, accel: acc,
+        x, y: terrain_h_3d(x, z), z, heading, speed: 0.0, roll: 0.0, pitch: 0.0, steer: 0.0, slip: 0.0, wheel_rot: 0.0, skid_cd: 0.0, backfire_t: 0.0,
+        vx: 0.0, vz: 0.0, ang_vel: 0.0, kind,
     }
 }
 
@@ -739,7 +893,12 @@ pub fn World3D.new() -> World3D {
         obj_x: -124.0, obj_z: 52.0,
         cash: 1200u32, wanted: 1u32, wanted_t: 0.0, active_car: -1, region_id: 0u32,
         weapon_id: 1u32, fire_cd: 0.0, muzzle_t: 0.0, muzzle_x: 0.0, muzzle_y: 0.0, muzzle_z: 0.0,
-        cs_index: 0u32, cs_t: 0.0, sfx_bits: 0u32, banner_code: 0u32, banner_arg: 0u32,
+        cs_index: 0u32, cs_t: 0.0,
+        story_active: false, story_mission: 0u32, story_stage: 0u32, clues_mask: 0u32,
+        story_event_seq: 0u32, last_clue_bit: 0u32, last_mission_passed: 0u32,
+        interact_prompt: 0u32, cine_scene_id: 0u32, cine_shot: 0u32, stage_enemies_spawned: false,
+        collider_count: 0u32, colliders: [empty_collider(); 256], crash_count: 0u32,
+        sfx_bits: 0u32, banner_code: 0u32, banner_arg: 0u32,
         cars: [empty_car(); 15],
         enemies: [empty_enemy3d(); 55],
         region_kills: [0u32; 11],
@@ -1329,6 +1488,189 @@ fn pack_car_3d(mut w: World3D, c: Car3D) {
     }
 }
 
+fn clear_all_enemies_3d(mut w: World3D) {
+    for e in 0u64..MAX_ENEMIES_3D {
+        w.enemies[e].alive = false
+        w.enemies[e].respawn_t = 9999.0
+    }
+}
+
+fn repopulate_freeroam_enemies(mut w: World3D) {
+    for e in 0u64..MAX_ENEMIES_3D {
+        w.enemies[e].alive = true
+        w.enemies[e].hp = w.enemies[e].max_hp
+        w.enemies[e].x = w.enemies[e].home_x
+        w.enemies[e].z = w.enemies[e].home_z
+        w.enemies[e].y = terrain_h_3d(w.enemies[e].x, w.enemies[e].z)
+        w.enemies[e].respawn_t = 0.0
+    }
+}
+
+fn spawn_story_combat_wave(mut w: World3D, cx: f32, cz: f32, count: u32, with_boss: bool) {
+    clear_all_enemies_3d(mut w)
+    let total = if count > 10u32 { 10u32 } else { count }
+    for i in 0u32..total {
+        let idx = i.to_u64()
+        let ang = i.to_f32() * (6.28318 / (if total > 0u32 { total.to_f32() } else { 1.0 })) + 0.45
+        let rad = 14.0 + (i % 2u32).to_f32() * 6.5
+        let rx0 = cx + std.f32.cos(ang) * rad
+        let rz0 = cz + std.f32.sin(ang) * rad
+        let (ex, ez, _nx, _nz, _p) = resolve_circle_obb(w, rx0, rz0, 1.2)
+        let is_heavy = (i + 1u32) == total && total >= 6u32
+        let hp = if is_heavy { 145.0 } else { 78.0 }
+        w.enemies[idx] = Enemy3D {
+            x: ex, y: terrain_h_3d(ex, ez), z: ez, home_x: ex, home_z: ez, yaw: ang + 3.14159,
+            hp, max_hp: hp, region_id: w.region_id, alive: true,
+            is_boss: false, is_heavy, respawn_t: 9999.0, fire_cd: 1.1 + i.to_f32() * 0.25,
+            hit_t: 0.0, aim_t: 0.0, move_spd: 0.0,
+        }
+    }
+    if with_boss {
+        let bidx = total.to_u64()
+        let (bx, bz, _bnx, _bnz, _bp) = resolve_circle_obb(w, cx, cz + 6.0, 1.2)
+        w.enemies[bidx] = Enemy3D {
+            x: bx, y: terrain_h_3d(bx, bz), z: bz, home_x: bx, home_z: bz, yaw: 3.14159,
+            hp: 420.0, max_hp: 420.0, region_id: 10u32, alive: true,
+            is_boss: true, is_heavy: true, respawn_t: 9999.0, fire_cd: 0.9,
+            hit_t: 0.0, aim_t: 0.0, move_spd: 0.0,
+        }
+    }
+}
+
+fn count_alive_enemies_3d(w: World3D) -> u32 {
+    let n = 0u32
+    for e in 0u64..MAX_ENEMIES_3D {
+        if w.enemies[e].alive { n += 1u32 }
+    }
+    n
+}
+
+fn setup_story_stage(mut w: World3D, mission: u32, stage: u32) {
+    w.story_mission = mission
+    w.story_stage = stage
+    w.interact_prompt = 0u32
+    w.stage_enemies_spawned = false
+    if mission >= 10u32 {
+        w.story_active = false
+        w.banner_code = 3u32
+        w.banner_arg = 10u32
+        w.story_event_seq += 1u32
+        return
+    }
+    let sp = story_stage_spec(mission, stage)
+    w.obj_x = sp.x
+    w.obj_z = sp.z
+    w.time_preset = sp.tod
+    if sp.kind == OBJ_COMBAT_CLEAR {
+        spawn_story_combat_wave(mut w, sp.x, sp.z, sp.enemy_count, sp.spawn_boss)
+        w.stage_enemies_spawned = true
+    } else {
+        clear_all_enemies_3d(mut w)
+    }
+    w.story_event_seq += 1u32
+}
+
+fn start_story_mission(mut w: World3D, mission: u32, play_cine: bool) {
+    w.story_active = true
+    w.wanted = 1u32
+    w.core.hp = w.core.max_hp
+    // Place Sami cleanly on open ground near mission start with a ready car!
+    let (sx, sz, syaw, car_x, car_z): (f32, f32, f32, f32, f32) = match mission {
+        0u32 => (-118.0, 52.0, -1.57, -104.0, 44.0),  // Cafe Al-Manara seaside veranda
+        1u32 => (-104.0, 44.0, 1.57,  -98.0,  40.0),  // Beirut Corniche -> Courthouse
+        2u32 => (-102.0, 32.0, 3.14,  -96.0,  26.0),  // Beirut Corniche -> Darak Night
+        3u32 => (-58.0, -215.0, 1.57, -64.0, -206.0), // Jounieh Bay Neon Strip
+        4u32 => (-55.0, -225.0, 3.14, -55.0, -218.0), // Jounieh -> Byblos Dawn
+        5u32 => (246.0,  20.0,  1.2,  240.0,  26.0),  // Zahle Cedar Safehouse
+        6u32 => (452.0, -305.0, 3.14, 446.0, -312.0), // Baalbek -> Tripoli Containers
+        7u32 => (-124.0, 365.0, -1.57,-118.0, 362.0), // Sidon Sea Castle Causeway
+        8u32 => (-148.0, 375.0, -1.57,-134.0, 375.0), // Sidon Night Causeway Assault
+        _    => (25.0,  -94.0,  0.0,   16.0, -96.0),  // Eliya Citadel Grand Plaza!
+    }
+    if mission == 0u32 || play_cine {
+        w.active_car = -1
+        w.px = sx
+        w.pz = sz
+        w.py = terrain_h_3d(sx, sz)
+        w.pyaw = syaw
+        w.cam_yaw = syaw + 3.1415926
+        w.wx = sx + 2.8
+        w.wz = sz + 2.2
+        w.wy = terrain_h_3d(w.wx, w.wz)
+        w.cars[0u64].x = car_x
+        w.cars[0u64].z = car_z
+        w.cars[0u64].y = terrain_h_3d(car_x, car_z)
+        w.cars[0u64].vx = 0.0
+        w.cars[0u64].vz = 0.0
+        w.cars[0u64].speed = 0.0
+        w.cars[0u64].ang_vel = 0.0
+    }
+    setup_story_stage(mut w, mission, 0u32)
+
+    // Launch live 2.39:1 multi-shot in-engine cinematics on milestone missions!
+    let has_cine = play_cine && (mission == 0u32 || mission == 3u32 || mission == 7u32 || mission == 9u32)
+    if has_cine {
+        w.mode = MODE_CUTSCENE
+        w.cine_scene_id = if mission == 0u32 { CINE_CAFE_OPENING }
+            else if mission == 3u32 { CINE_JOUNIEH_MEET }
+            else if mission == 7u32 { CINE_SIDON_REVEAL }
+            else { CINE_CITADEL_FINAL }
+        w.cine_shot = 0u32
+        w.cs_t = 0.0
+        w.sfx_bits |= 8192u32
+    } else {
+        w.mode = MODE_PLAY
+    }
+}
+
+fn advance_story_stage(mut w: World3D) {
+    if !w.story_active || w.story_mission >= 10u32 { return }
+    let sp = story_stage_spec(w.story_mission, w.story_stage)
+    if sp.clue_bit >= 1u32 && sp.clue_bit <= 7u32 {
+        let bit = 1u32 << (sp.clue_bit - 1u32)
+        if (w.clues_mask & bit) == 0u32 {
+            w.clues_mask |= bit
+            w.last_clue_bit = sp.clue_bit
+            w.sfx_bits |= 131072u32 // Noir Brass Clue Sting!
+        }
+    }
+    let next_st = w.story_stage + 1u32
+    let max_st = story_mission_stage_count(w.story_mission)
+    if next_st < max_st {
+        w.sfx_bits |= 262144u32 // Radio / Objective chirp
+        setup_story_stage(mut w, w.story_mission, next_st)
+    } else {
+        // MISSION PASSED!
+        let (cash_b, resp_b, w_unl) = story_mission_reward(w.story_mission)
+        w.cash += cash_b
+        apply_respect_gain(mut w.core, resp_b)
+        if w_unl < 10u32 {
+            w.core.unlocked_weapons |= (1u32 << w_unl)
+            if w.weapon_id < w_unl { w.weapon_id = w_unl }
+        }
+        w.last_mission_passed = w.story_mission + 1u32
+        w.sfx_bits |= 512u32
+        let next_m = w.story_mission + 1u32
+        if next_m < 10u32 {
+            let play_cine = next_m == 3u32 || next_m == 7u32 || next_m == 9u32
+            if play_cine {
+                start_story_mission(mut w, next_m, true)
+            } else {
+                setup_story_stage(mut w, next_m, 0u32)
+            }
+        } else {
+            // Campaign Complete -> Free Roam + Ivory GT Unlocked!
+            w.story_mission = 10u32
+            w.story_stage = 0u32
+            w.story_active = false
+            w.core.cleared_mask |= (1u32 << 10u32)
+            w.banner_code = 3u32
+            w.banner_arg = 10u32
+            w.story_event_seq += 1u32
+        }
+    }
+}
+
 fn cutscene_pose(idx: u32, t: f32) -> (f32, f32, f32, f32, f32, f32, u32) {
     let s = t * t * (3.0 - 2.0 * t)
     match idx {
@@ -1388,16 +1730,41 @@ pub fn step_world3d(
         look_y = 18.0
         look_z = -12.0
     } else if w.mode == MODE_CUTSCENE {
-        w.cs_t += dt / 7.5
-        if w.cs_t > 1.0 { w.cs_t = 1.0 }
-        let (cx, cy, cz, lx, ly, lz, preset) = cutscene_pose(w.cs_index, w.cs_t)
-        w.cam_x = cx
-        w.cam_y = cy
-        w.cam_z = cz
-        look_x = lx
-        look_y = ly
-        look_z = lz
-        w.time_preset = preset
+        if w.story_active {
+            w.cs_t += dt / 5.8
+            if w.cs_t >= 1.0 {
+                let total_shots = cine_scene_shot_count(w.cine_scene_id)
+                if w.cine_shot + 1u32 < total_shots {
+                    w.cine_shot += 1u32
+                    w.cs_t = 0.0
+                    w.story_event_seq += 1u32
+                } else {
+                    // Seamless drop straight from final camera shot into live playable gameplay!
+                    w.mode = MODE_PLAY
+                    w.cs_t = 0.0
+                    w.story_event_seq += 1u32
+                }
+            }
+            let (cx, cy, cz, lx, ly, lz, preset) = cine_camera_pose(w.cine_scene_id, w.cine_shot, w.cs_t)
+            w.cam_x = cx
+            w.cam_y = cy
+            w.cam_z = cz
+            look_x = lx
+            look_y = ly
+            look_z = lz
+            w.time_preset = preset
+        } else {
+            w.cs_t += dt / 7.5
+            if w.cs_t > 1.0 { w.cs_t = 1.0 }
+            let (cx, cy, cz, lx, ly, lz, preset) = cutscene_pose(w.cs_index, w.cs_t)
+            w.cam_x = cx
+            w.cam_y = cy
+            w.cam_z = cz
+            look_x = lx
+            look_y = ly
+            look_z = lz
+            w.time_preset = preset
+        }
     } else {
         // PLAY MODE: Seamless Vehicle Driving OR 3rd-Person On-Foot Combat!
         let fwd_in = (if (keys_mask & 1u32) != 0u32 { 1.0 } else { 0.0 }) - (if (keys_mask & 2u32) != 0u32 { 1.0 } else { 0.0 }) - joy_y
@@ -1407,40 +1774,76 @@ pub fn step_world3d(
 
         if w.active_car >= 0 {
             let ci = w.active_car.to_u64()
+            let old_speed = w.cars[ci].speed
             let nitro = if boost { 1.48 } else { 1.0 }
+
+            // True 2D Rigid-Body Velocity Decomposition: Forward vs Lateral Tire Grip!
+            let sn_0 = std.f32.sin(w.cars[ci].heading)
+            let cs_0 = std.f32.cos(w.cars[ci].heading)
+            let v_fwd = w.cars[ci].vx * sn_0 + w.cars[ci].vz * cs_0
+            let v_lat = w.cars[ci].vx * cs_0 - w.cars[ci].vz * sn_0
+
             if std.f32.abs(fwd_in) > 0.05 {
-                w.cars[ci].speed += fwd_in * w.cars[ci].accel * nitro * dt
+                let braking_rev = (fwd_in < -0.1 && v_fwd > 2.0) || (fwd_in > 0.1 && v_fwd < -2.0)
+                let force_k = if braking_rev { 1.65 } else { 1.0 }
+                v_fwd += fwd_in * car_accel(w.cars[ci].kind) * nitro * force_k * dt
             } else {
-                w.cars[ci].speed *= (1.0 - dt * 2.2)
+                v_fwd *= (1.0 - dt * 1.65)
             }
-            let max_s = w.cars[ci].max_speed * nitro
-            if w.cars[ci].speed > max_s { w.cars[ci].speed = max_s }
-            if w.cars[ci].speed < -22.0 { w.cars[ci].speed = -22.0 }
+            // Quadratic aerodynamic drag + rolling resistance
+            v_fwd -= v_fwd * std.f32.abs(v_fwd) * 0.0055 * dt
+            let max_s = car_max_speed(w.cars[ci].kind) * nitro
+            if v_fwd > max_s { v_fwd = max_s }
+            if v_fwd < -22.0 { v_fwd = -22.0 }
 
-            let spd_abs = std.f32.abs(w.cars[ci].speed)
-            let accel_now = (w.cars[ci].speed - w.cars[ci].prev_speed) / dt
-            w.cars[ci].prev_speed = w.cars[ci].speed
+            // Real Lateral Tire Grip vs High-Speed Powerslide Drift!
+            let drifting = std.f32.abs(side_in) > 0.4 && std.f32.abs(v_fwd) > 16.0 && (boost || (keys_mask & 2u32) != 0u32)
+            let lat_grip = if drifting { 2.8 } else { 7.6 }
+            let lat_damp = if dt * lat_grip > 1.0 { 1.0 } else { dt * lat_grip }
+            v_lat *= (1.0 - lat_damp)
 
-            // Smooth Ackermann steering + spring-damper Pitch (squat/nose-dive) & Roll (corner lean)!
+            // Steering + Angular Momentum Integration
+            let spd_abs = std.f32.sqrt(v_fwd * v_fwd + v_lat * v_lat)
             w.cars[ci].steer = w.cars[ci].steer * (1.0 - dt * 8.5) - side_in * dt * 8.5
+            let target_ang = if spd_abs > 0.7 {
+                let sf = if spd_abs > 12.0 { 1.0 } else { spd_abs / 12.0 }
+                let ds = if v_fwd >= -0.5 { 1.0 } else { -1.0 }
+                -side_in * (if drifting { 2.55 } else { 2.10 }) * sf * ds
+            } else {
+                0.0
+            }
+            w.cars[ci].ang_vel += (target_ang - w.cars[ci].ang_vel) * (if dt * 9.0 > 1.0 { 1.0 } else { dt * 9.0 })
+            w.cars[ci].heading += w.cars[ci].ang_vel * dt
+
+            // Reconstruct World Velocity (vx, vz)
+            let sn_d = std.f32.sin(w.cars[ci].heading)
+            let cs_d = std.f32.cos(w.cars[ci].heading)
+            w.cars[ci].vx = sn_d * v_fwd + cs_d * v_lat
+            w.cars[ci].vz = cs_d * v_fwd - sn_d * v_lat
+            w.cars[ci].speed = v_fwd
+
+            let accel_now = (w.cars[ci].speed - old_speed) / dt
+
+            // Suspension Pitch (squat/nose-dive), Roll (cornering G-load) & Wheel Spin
             let wr_eff = if w.cars[ci].kind == 2u32 || w.cars[ci].kind == 4u32 { 0.37 } else { 0.44 }
             w.cars[ci].wheel_rot += (w.cars[ci].speed / wr_eff) * dt
             let t_pitch_raw = -accel_now * 0.0019
             let t_pitch = if t_pitch_raw < -0.095 { -0.095 } else if t_pitch_raw > 0.095 { 0.095 } else { t_pitch_raw }
             let spd_norm = if spd_abs > 38.0 { 1.0 } else { spd_abs / 38.0 }
-            let t_roll = -w.cars[ci].steer * spd_norm * (if w.cars[ci].speed >= 0.0 { 0.105 } else { -0.06 })
+            let t_roll = (-w.cars[ci].steer * spd_norm * (if v_fwd >= 0.0 { 0.10 } else { -0.06 })) + (v_lat * 0.0045)
+            let t_roll_cl = if t_roll < -0.15 { -0.15 } else if t_roll > 0.15 { 0.15 } else { t_roll }
             let sp_k = if dt * 9.5 > 1.0 { 1.0 } else { dt * 9.5 }
             w.cars[ci].pitch += (t_pitch - w.cars[ci].pitch) * sp_k
-            w.cars[ci].roll += (t_roll - w.cars[ci].roll) * sp_k
+            w.cars[ci].roll += (t_roll_cl - w.cars[ci].roll) * sp_k
 
-            // Lateral drift slip + burnout + hard brake detection!
-            let braking_hard = fwd_in < -0.2 && w.cars[ci].speed > 14.0
-            let drift_slip = std.f32.abs(w.cars[ci].steer) * (if spd_abs > 14.0 { (spd_abs - 14.0) / 26.0 } else { 0.0 })
+            // True Physical Lateral Slip Angle + Hard Brake + Burnout!
+            let braking_hard = fwd_in < -0.2 && v_fwd > 14.0
+            let lat_slip = std.f32.abs(v_lat) / 14.0
+            let drift_slip = std.f32.abs(w.cars[ci].steer) * (if spd_abs > 16.0 { (spd_abs - 16.0) / 28.0 } else { 0.0 })
             let burnout = if boost && spd_abs < 26.0 && fwd_in > 0.2 { 0.72 } else { 0.0 }
-            let raw_slip = drift_slip + (if braking_hard { 0.65 } else { 0.0 }) + burnout
+            let raw_slip = lat_slip + drift_slip + (if braking_hard { 0.65 } else { 0.0 }) + burnout
             w.cars[ci].slip = if raw_slip > 1.0 { 1.0 } else { raw_slip }
 
-            // Exhaust backfire pop on Nitro boost or high-speed throttle lift-off!
             if w.cars[ci].backfire_t > 0.0 {
                 w.cars[ci].backfire_t = if w.cars[ci].backfire_t > dt { w.cars[ci].backfire_t - dt } else { 0.0 }
             }
@@ -1448,19 +1851,99 @@ pub fn step_world3d(
                 w.cars[ci].backfire_t = 0.16
             }
 
-            if spd_abs > 0.8 {
-                let sf = if spd_abs > 14.0 { 1.0 } else { spd_abs / 14.0 }
-                let ds = if w.cars[ci].speed >= 0.0 { 1.0 } else { -1.0 }
-                w.cars[ci].heading -= side_in * 2.15 * sf * ds * dt
+            // Integrate Position + SOLID OBB BUILDING/BARRIER COLLISION WITH REAL BOUNCE & SPARKS!
+            let nx = w.cars[ci].x + w.cars[ci].vx * dt
+            let nz = w.cars[ci].z + w.cars[ci].vz * dt
+            let (wx0, wz0) = clamp_world_pos(nx, nz)
+            let (clx, clz, hnx, hnz, hpen) = resolve_circle_obb(w, wx0, wz0, 1.92)
+            if hpen > 0.001 {
+                let vn = w.cars[ci].vx * hnx + w.cars[ci].vz * hnz
+                if vn < 0.0 {
+                    // Elastic reflection (restitution 0.28) + tangential wall scrape friction!
+                    let rest = 0.28
+                    let tx = -hnz
+                    let tz = hnx
+                    let vt = w.cars[ci].vx * tx + w.cars[ci].vz * tz
+                    let vn_new = -vn * rest
+                    let vt_new = vt * 0.78
+                    w.cars[ci].vx = hnx * vn_new + tx * vt_new
+                    w.cars[ci].vz = hnz * vn_new + tz * vt_new
+                    w.cars[ci].speed = w.cars[ci].vx * sn_d + w.cars[ci].vz * cs_d
+                    // Impact glance spins the car body!
+                    let imp_mag = -vn
+                    if imp_mag > 4.5 {
+                        w.crash_count += 1u32
+                        let spin_s = if (sn_d * hnz - cs_d * hnx) >= 0.0 { 1.0 } else { -1.0 }
+                        w.cars[ci].ang_vel += spin_s * (if imp_mag * 0.09 > 2.6 { 2.6 } else { imp_mag * 0.09 })
+                        let sh = if imp_mag * 0.028 > 0.85 { 0.85 } else { imp_mag * 0.028 }
+                        w.shake = if w.shake + sh > 1.1 { 1.1 } else { w.shake + sh }
+                        w.sfx_bits |= 65536u32 // Metallic Crash Impact Audio!
+                        let iy = terrain_h_3d(clx, clz) + 0.85
+                        for spk in 0u32..8u32 {
+                            let a = fx_rand(mut w) * 6.28318
+                            let sv = 5.0 + fx_rand(mut w) * 12.0
+                            spawn_fx(mut w, 2u32, clx - hnx * 1.4, iy, clz - hnz * 1.4, hnx * 4.5 + std.f32.cos(a) * sv, 2.8 + fx_rand(mut w) * 6.5, hnz * 4.5 + std.f32.sin(a) * sv, 0.14, 0.35 + fx_rand(mut w) * 0.2, 1.0, 0.72, 0.22)
+                        }
+                        spawn_fx(mut w, 4u32, clx - hnx * 1.4, iy + 0.3, clz - hnz * 1.4, hnx * 2.0, 2.0, hnz * 2.0, 0.65, 0.85, 0.78, 0.74, 0.68)
+                    }
+                }
             }
-            let sn_d = std.f32.sin(w.cars[ci].heading)
-            let cs_d = std.f32.cos(w.cars[ci].heading)
-            let nx = w.cars[ci].x + sn_d * w.cars[ci].speed * dt
-            let nz = w.cars[ci].z + cs_d * w.cars[ci].speed * dt
-            let (clx, clz) = clamp_world_pos(nx, nz)
             w.cars[ci].x = clx
             w.cars[ci].z = clz
             w.cars[ci].y = terrain_h_3d(clx, clz)
+
+            // REAL CAR-VS-CAR RIGID-BODY ELASTIC MOMENTUM TRANSFER COLLISIONS!
+            for oj in 0u64..MAX_CARS_3D {
+                if oj == ci { continue }
+                let dx = w.cars[ci].x - w.cars[oj].x
+                let dz = w.cars[ci].z - w.cars[oj].z
+                let d2 = dx * dx + dz * dz
+                let r_sum = 3.45
+                if d2 < r_sum * r_sum && d2 > 0.0001 {
+                    let dist = std.f32.sqrt(d2)
+                    let nx_c = dx / dist
+                    let nz_c = dz / dist
+                    let overlap = r_sum - dist
+                    let im1 = 1.0 / car_mass(w.cars[ci].kind)
+                    let im2 = 1.0 / car_mass(w.cars[oj].kind)
+                    let im_tot = im1 + im2
+                    w.cars[ci].x += nx_c * overlap * (im1 / im_tot)
+                    w.cars[ci].z += nz_c * overlap * (im1 / im_tot)
+                    w.cars[oj].x -= nx_c * overlap * (im2 / im_tot)
+                    w.cars[oj].z -= nz_c * overlap * (im2 / im_tot)
+                    let rvx = w.cars[ci].vx - w.cars[oj].vx
+                    let rvz = w.cars[ci].vz - w.cars[oj].vz
+                    let rvn = rvx * nx_c + rvz * nz_c
+                    if rvn < 0.0 {
+                        let j_imp = -(1.0 + 0.38) * rvn / im_tot
+                        w.cars[ci].vx += j_imp * im1 * nx_c
+                        w.cars[ci].vz += j_imp * im1 * nz_c
+                        w.cars[oj].vx -= j_imp * im2 * nx_c
+                        w.cars[oj].vz -= j_imp * im2 * nz_c
+                        w.cars[ci].speed = w.cars[ci].vx * sn_d + w.cars[ci].vz * cs_d
+                        let imp_s = -rvn
+                        if imp_s > 4.0 {
+                            w.crash_count += 1u32
+                            w.cars[oj].ang_vel += (if (nx_c * cs_d - nz_c * sn_d) >= 0.0 { 1.0 } else { -1.0 }) * (if imp_s * 0.14 > 3.2 { 3.2 } else { imp_s * 0.14 })
+                            let sh = if imp_s * 0.032 > 0.9 { 0.9 } else { imp_s * 0.032 }
+                            w.shake = if w.shake + sh > 1.1 { 1.1 } else { w.shake + sh }
+                            w.sfx_bits |= 65536u32
+                            let mx_s = (w.cars[ci].x + w.cars[oj].x) * 0.5
+                            let mz_s = (w.cars[ci].z + w.cars[oj].z) * 0.5
+                            let my_s = terrain_h_3d(mx_s, mz_s) + 0.9
+                            for spk in 0u32..8u32 {
+                                let a = fx_rand(mut w) * 6.28318
+                                let sv = 4.5 + fx_rand(mut w) * 11.0
+                                spawn_fx(mut w, 2u32, mx_s, my_s, mz_s, std.f32.cos(a) * sv, 3.0 + fx_rand(mut w) * 6.0, std.f32.sin(a) * sv, 0.14, 0.36, 1.0, 0.80, 0.25)
+                            }
+                        }
+                    }
+                    w.cars[ci].y = terrain_h_3d(w.cars[ci].x, w.cars[ci].z)
+                    w.cars[oj].y = terrain_h_3d(w.cars[oj].x, w.cars[oj].z)
+                }
+            }
+            let clx = w.cars[ci].x
+            let clz = w.cars[ci].z
 
             // Stamp persistent twin rubber Drift Skid Marks & billow Tire Smoke behind rear wheels!
             if w.cars[ci].skid_cd > 0.0 { w.cars[ci].skid_cd -= dt }
@@ -1557,9 +2040,24 @@ pub fn step_world3d(
             if ml > 0.01 {
                 let nx = w.px + (mx / ml) * spd * dt
                 let nz = w.pz + (mz / ml) * spd * dt
-                let (clx, clz) = clamp_world_pos(nx, nz)
-                w.px = clx
-                w.pz = clz
+                let (wx0, wz0) = clamp_world_pos(nx, nz)
+                let (rx, rz, _hnx, _hnz, _hp) = resolve_circle_obb(w, wx0, wz0, 0.78)
+                // Also block walking through any of the 15 solid 3D vehicles!
+                let fx_p = rx
+                let fz_p = rz
+                for ci in 0u64..MAX_CARS_3D {
+                    let cdx = fx_p - w.cars[ci].x
+                    let cdz = fz_p - w.cars[ci].z
+                    let cd2 = cdx * cdx + cdz * cdz
+                    let cr = 2.18
+                    if cd2 < cr * cr && cd2 > 0.0001 {
+                        let cd = std.f32.sqrt(cd2)
+                        fx_p = w.cars[ci].x + (cdx / cd) * cr
+                        fz_p = w.cars[ci].z + (cdz / cd) * cr
+                    }
+                }
+                w.px = fx_p
+                w.pz = fz_p
                 w.pyaw = std.f32.atan2(mx, mz)
                 w.walk_speed = spd
             } else {
@@ -1651,13 +2149,15 @@ pub fn step_world3d(
         let near_hostiles = 0u32
         for e in 0u64..MAX_ENEMIES_3D {
             if !w.enemies[e].alive {
-                w.enemies[e].respawn_t -= dt
-                if w.enemies[e].respawn_t <= 0.0 {
-                    w.enemies[e].alive = true
-                    w.enemies[e].hp = w.enemies[e].max_hp
-                    w.enemies[e].x = w.enemies[e].home_x
-                    w.enemies[e].z = w.enemies[e].home_z
-                    w.enemies[e].y = terrain_h_3d(w.enemies[e].x, w.enemies[e].z)
+                if !w.story_active {
+                    w.enemies[e].respawn_t -= dt
+                    if w.enemies[e].respawn_t <= 0.0 {
+                        w.enemies[e].alive = true
+                        w.enemies[e].hp = w.enemies[e].max_hp
+                        w.enemies[e].x = w.enemies[e].home_x
+                        w.enemies[e].z = w.enemies[e].home_z
+                        w.enemies[e].y = terrain_h_3d(w.enemies[e].x, w.enemies[e].z)
+                    }
                 }
                 continue
             }
@@ -1676,9 +2176,12 @@ pub fn step_world3d(
                 w.enemies[e].yaw = std.f32.atan2(dx, dz)
                 if d > 18.0 && w.enemies[e].hit_t < 0.15 {
                     let es = if w.enemies[e].is_boss { 7.2 } else { 5.4 }
-                    w.enemies[e].x += (dx / d) * es * dt
-                    w.enemies[e].z += (dz / d) * es * dt
-                    w.enemies[e].y = terrain_h_3d(w.enemies[e].x, w.enemies[e].z)
+                    let nex = w.enemies[e].x + (dx / d) * es * dt
+                    let nez = w.enemies[e].z + (dz / d) * es * dt
+                    let (erx, erz, _enx, _enz, _ep) = resolve_circle_obb(w, nex, nez, 0.72)
+                    w.enemies[e].x = erx
+                    w.enemies[e].z = erz
+                    w.enemies[e].y = terrain_h_3d(erx, erz)
                     w.enemies[e].move_spd = es
                 }
                 w.enemies[e].fire_cd -= dt
@@ -1717,7 +2220,7 @@ pub fn step_world3d(
             w.projs[i].z += w.projs[i].vz * dt
 
             let gh = terrain_h_3d(w.projs[i].x, w.projs[i].z)
-            let hit = w.projs[i].life <= 0.0 || w.projs[i].y <= gh + 0.12
+            let hit = w.projs[i].life <= 0.0 || w.projs[i].y <= gh + 0.12 || point_hits_collider(w, w.projs[i].x, w.projs[i].y, w.projs[i].z)
             if !hit && w.projs[i].from_player {
                 for e in 0u64..MAX_ENEMIES_3D {
                     if !w.enemies[e].alive { continue }
@@ -1765,6 +2268,56 @@ pub fn step_world3d(
                 }
                 spawn_fx(mut w, 4u32, hx, hy + 0.2, hz, (fx_rand(mut w) - 0.5) * 2.0, 1.8, (fx_rand(mut w) - 0.5) * 2.0, 0.45, 0.65, 0.72, 0.66, 0.56)
                 w.projs[i].active = false
+            }
+        }
+
+        // Coasting physics for any parked/shoved non-active cars that received crash momentum!
+        for cj in 0u64..MAX_CARS_3D {
+            if w.active_car == cj.to_i32() { continue }
+            if cj == 3u64 || cj == 4u64 { continue } // autonomous corniche cruisers handled below
+            let v2 = w.cars[cj].vx * w.cars[cj].vx + w.cars[cj].vz * w.cars[cj].vz
+            if v2 > 0.02 || std.f32.abs(w.cars[cj].ang_vel) > 0.02 {
+                let damp = if dt * 3.2 > 0.9 { 0.9 } else { dt * 3.2 }
+                w.cars[cj].vx *= (1.0 - damp)
+                w.cars[cj].vz *= (1.0 - damp)
+                w.cars[cj].ang_vel *= (1.0 - damp)
+                w.cars[cj].heading += w.cars[cj].ang_vel * dt
+                let (cx0, cz0) = clamp_world_pos(w.cars[cj].x + w.cars[cj].vx * dt, w.cars[cj].z + w.cars[cj].vz * dt)
+                let (crx, crz, cnx, cnz, cpen) = resolve_circle_obb(w, cx0, cz0, 1.92)
+                if cpen > 0.001 {
+                    let cvn = w.cars[cj].vx * cnx + w.cars[cj].vz * cnz
+                    if cvn < 0.0 {
+                        w.cars[cj].vx -= 1.25 * cvn * cnx
+                        w.cars[cj].vz -= 1.25 * cvn * cnz
+                    }
+                }
+                w.cars[cj].x = crx
+                w.cars[cj].z = crz
+                w.cars[cj].y = terrain_h_3d(crx, crz)
+            }
+        }
+
+        // Story Mode Live Stage Progression & Context Interact Detection!
+        w.interact_prompt = 0u32
+        if w.story_active && w.story_mission < 10u32 {
+            let sp = story_stage_spec(w.story_mission, w.story_stage)
+            w.obj_x = sp.x
+            w.obj_z = sp.z
+            let sdx = w.px - sp.x
+            let sdz = w.pz - sp.z
+            let sd = std.f32.sqrt(sdx * sdx + sdz * sdz)
+            if sp.kind == OBJ_DRIVE_TO || sp.kind == OBJ_ESCAPE || sp.kind == OBJ_INTERCEPT {
+                if sd <= sp.radius {
+                    advance_story_stage(mut w)
+                }
+            } else if sp.kind == OBJ_TALK || sp.kind == OBJ_INVESTIGATE {
+                if sd <= sp.radius {
+                    w.interact_prompt = if sp.prompt_kind > 0u32 { sp.prompt_kind } else { 1u32 }
+                }
+            } else if sp.kind == OBJ_COMBAT_CLEAR {
+                if w.stage_enemies_spawned && count_alive_enemies_3d(w) == 0u32 {
+                    advance_story_stage(mut w)
+                }
             }
         }
 
@@ -2091,9 +2644,29 @@ pub fn step_world3d(
         pack_character_3d(mut w, w.wx, w.wy, w.wz, w.wyaw, w.walk_speed * 0.9, 1.5, if is_tony { 0.16 } else { 0.10 }, if is_tony { 0.24 } else { 0.13 }, 0.18, 1.02, false, w_aim, 0.0)
     }
 
-    // Story Cast Actors (Nadine at Ahwet El Oumara, Col. Tarek at Sidon Sea Castle)
-    pack_character_3d(mut w, -124.0, terrain_h_3d(-124.0, 52.0) + 1.2, 52.0, -1.57, 0.0, 0.0, 0.68, 0.08, 0.24, 0.98, false, 0.0, 0.0)
-    pack_character_3d(mut w, -165.0, 3.8, 375.0, 1.57, 0.0, 0.0, 0.20, 0.26, 0.20, 1.04, false, 0.0, 0.0)
+    // Live 3D Story Cast Actors positioned at verified Lebanese landmarks (visible in cinematics & gameplay!)
+    let cafe_y = terrain_h_3d(-126.0, 52.0) + 1.25
+    // Uncle Fadi (crisp white cafe apron) & Nadia Haddad (burgundy blazer) at Cafe Al-Manara!
+    pack_character_3d(mut w, -124.5, cafe_y, 50.8, -1.57, 0.0, 0.4, 0.92, 0.90, 0.86, 0.97, false, 0.0, 0.0)
+    pack_character_3d(mut w, -126.2, cafe_y, 53.6, -1.95, 0.0, 1.2, 0.62, 0.14, 0.24, 0.96, false, 0.0, 0.0)
+    // In M01 / Opening Cafe Cinematic: Mr. Goldratt casually in warm cream linen (ZERO villain aura!)
+    if w.story_active && w.story_mission == 0u32 {
+        pack_character_3d(mut w, -129.8, cafe_y, 48.2, 0.65, 0.0, 2.0, 0.92, 0.86, 0.72, 1.02, false, 0.0, 0.0)
+    }
+    // Captain Tariq Mansour (pressed Darak navy uniform) at Beirut North Darak Checkpoint & Sidon Souk!
+    pack_character_3d(mut w, -82.0, terrain_h_3d(-82.0, -110.0), -110.0, 0.0, 0.0, 0.8, 0.12, 0.20, 0.36, 1.02, false, 0.0, 0.0)
+    // Karim "The Tailor" Nassar (midnight-navy suit) at Jounieh Neon Casino Strip!
+    pack_character_3d(mut w, -48.0, terrain_h_3d(-48.0, -218.0), -218.0, -1.57, 0.0, 1.6, 0.10, 0.14, 0.30, 0.99, false, 0.0, 0.0)
+    // Nadia at Zahle Cedar Forest Safehouse
+    pack_character_3d(mut w, 255.0, terrain_h_3d(255.0, 15.0), 15.0, -1.57, 0.0, 0.9, 0.62, 0.14, 0.24, 0.96, false, 0.0, 0.0)
+    // Uncle Fadi, Capt. Tariq & Karim at Sidon Sea Castle Causeway (Act III!)
+    pack_character_3d(mut w, -146.5, 3.8, 374.2, 1.57, 0.0, 0.5, 0.92, 0.90, 0.86, 0.97, false, 0.0, 0.0)
+    pack_character_3d(mut w, -148.0, 3.8, 376.4, 1.40, 0.0, 1.1, 0.12, 0.20, 0.36, 1.02, false, 0.0, 0.0)
+    pack_character_3d(mut w, -182.0, 3.8, 375.0, 1.57, 0.0, 2.2, 0.10, 0.14, 0.30, 0.99, false, 0.0, 0.0)
+    // M10 Pre-Fight Confrontation: Eliya Goldratt in bespoke ivory tuxedo at Citadel Atrium!
+    if w.story_active && w.story_mission == 9u32 && w.story_stage == 0u32 {
+        pack_character_3d(mut w, 25.0, terrain_h_3d(25.0, -80.5), -80.5, 3.14159, 0.0, 0.0, 0.96, 0.94, 0.90, 1.06, false, 0.0, 0.0)
+    }
 
     // Syndicate Hostiles & Eliya Goldratt Boss (distance-culled at 260m for max FPS!)
     for e in 0u64..MAX_ENEMIES_3D {
@@ -2325,8 +2898,10 @@ pub fn build_terrain_mesh_3d(mut out: [f32]) -> u32 {
 /// Handles discrete UI / gameplay commands from the thin WebGPU host.
 pub fn apply_world3d_action(mut w: World3D, cmd: u32, arg: i32) -> i32 {
     match cmd {
-        // 1: Enter Free Roam
+        // 1: Enter Free Roam (repopulates open-world sandbox across all 11 regions!)
         1u32 => {
+            w.story_active = false
+            repopulate_freeroam_enemies(mut w)
             w.mode = MODE_PLAY
             w.time_preset = 0u32
             w.banner_code = 1u32
@@ -2362,6 +2937,8 @@ pub fn apply_world3d_action(mut w: World3D, cmd: u32, arg: i32) -> i32 {
                 w.pz = w.cars[ci].z - std.f32.sin(w.cars[ci].heading) * 3.2
                 w.py = terrain_h_3d(w.px, w.pz)
                 w.cars[ci].speed *= 0.25
+                w.cars[ci].vx *= 0.25
+                w.cars[ci].vz *= 0.25
                 w.active_car = -1
                 w.sfx_bits |= 32768u32
                 0
@@ -2450,6 +3027,72 @@ pub fn apply_world3d_action(mut w: World3D, cmd: u32, arg: i32) -> i32 {
             w.cam_mode = (w.cam_mode + 1u32) % 3u32
             w.cam_mode.to_i32()
         }
+        // 11: Start Playable 10-Mission Story Mode at Mission `arg` (0..9, default 0 = M01 + live Cafe Cinematic!)
+        11u32 => {
+            let m = if arg >= 0 && arg < 10 { arg.to_u32() } else { 0u32 }
+            start_story_mission(mut w, m, true)
+            m.to_i32()
+        }
+        // 12: Context Interact [E] (Talk to Cast / Inspect Locker / Upload Archive) -> returns 1 if handled!
+        12u32 => {
+            if w.story_active && w.story_mission < 10u32 && w.interact_prompt > 0u32 {
+                advance_story_stage(mut w)
+                1
+            } else {
+                0
+            }
+        }
+        // 13: Advance Live 2.39:1 Story Cinematic Shot (or drop seamlessly into gameplay!)
+        13u32 => {
+            if w.mode == MODE_CUTSCENE && w.story_active {
+                let total_shots = cine_scene_shot_count(w.cine_scene_id)
+                if w.cine_shot + 1u32 < total_shots {
+                    w.cine_shot += 1u32
+                    w.cs_t = 0.0
+                    w.story_event_seq += 1u32
+                    w.cine_shot.to_i32()
+                } else {
+                    w.mode = MODE_PLAY
+                    w.cs_t = 0.0
+                    w.story_event_seq += 1u32
+                    -1
+                }
+            } else {
+                -1
+            }
+        }
+        // 14: Skip Active Story Cinematic Straight Into Live Gameplay
+        14u32 => {
+            if w.mode == MODE_CUTSCENE {
+                w.mode = MODE_PLAY
+                w.cs_t = 0.0
+                w.story_event_seq += 1u32
+            }
+            1
+        }
+        // 15: Fast-Drive / Teleport Near Current Story Objective Waypoint
+        15u32 => {
+            if w.story_active && w.story_mission < 10u32 {
+                let sp = story_stage_spec(w.story_mission, w.story_stage)
+                let (tx, tz, _nx, _nz, _p) = resolve_circle_obb(w, sp.x + 3.0, sp.z + 3.0, 1.5)
+                let ty = terrain_h_3d(tx, tz)
+                w.px = tx
+                w.py = ty
+                w.pz = tz
+                if w.active_car >= 0 {
+                    let ci = w.active_car.to_u64()
+                    w.cars[ci].x = tx
+                    w.cars[ci].y = ty
+                    w.cars[ci].z = tz
+                    w.cars[ci].vx = 0.0
+                    w.cars[ci].vz = 0.0
+                    w.cars[ci].speed = 0.0
+                }
+                1
+            } else {
+                0
+            }
+        }
         _ => 0,
     }
 }
@@ -2503,6 +3146,20 @@ pub fn read_world3d_stat(mut w: World3D, field: u32) -> i32 {
             let surf = if w.region_id == 4u32 || w.region_id == 5u32 { 2 } else if inl < 24.0 { 1 } else { 0 }
             d_sea + surf * 1024
         },
+        30u32 => if w.story_active { 1 } else { 0 },
+        31u32 => w.story_mission.to_i32(),
+        32u32 => w.story_stage.to_i32(),
+        33u32 => w.clues_mask.to_i32(),
+        34u32 => w.interact_prompt.to_i32(),
+        35u32 => count_alive_enemies_3d(w).to_i32(),
+        36u32 => if w.story_active && w.story_mission < 10u32 { story_stage_spec(w.story_mission, w.story_stage).kind.to_i32() } else { 0 },
+        37u32 => w.cine_scene_id.to_i32(),
+        38u32 => w.cine_shot.to_i32(),
+        39u32 => w.story_event_seq.to_i32(),
+        40u32 => { let b = w.last_clue_bit; w.last_clue_bit = 0u32; b.to_i32() },
+        41u32 => { let m = w.last_mission_passed; w.last_mission_passed = 0u32; m.to_i32() },
+        42u32 => w.collider_count.to_i32(),
+        43u32 => w.crash_count.to_i32(),
         _     => 0,
     }
 }

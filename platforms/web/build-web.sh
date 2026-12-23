@@ -18,7 +18,7 @@ done
 printf 'Workspace { members: ["std", "pkg/verify", "pkg/abi", "pkg/ui", "pkg/ui/tokens", "pkg/ui/authority", "pkg/ui/doc", "pkg/ui/handoff", "pkg/ui/render_plan", "pkg/ui/web", "pkg/grand_masquerade_web"] }\n' > "$stage/workspace.blood"
 
 cp "$here/package.blood" "$here/frame.blood" "$stage/pkg/grand_masquerade_web/"
-cp "$game_root/src/model.blood" "$game_root/src/sim.blood" "$game_root/src/render.blood" "$game_root/src/engine3d.blood" "$game_root/src/meshes3d.blood" "$game_root/src/bmesh.blood" "$stage/pkg/grand_masquerade_web/"
+cp "$game_root/src/model.blood" "$game_root/src/sim.blood" "$game_root/src/render.blood" "$game_root/src/engine3d.blood" "$game_root/src/story3d.blood" "$game_root/src/meshes3d.blood" "$game_root/src/bmesh.blood" "$stage/pkg/grand_masquerade_web/"
 
 if [[ "${SKIP_WASM_COMPILE:-0}" != "1" || ! -f "$stage/surface.wasm" ]]; then
 (
