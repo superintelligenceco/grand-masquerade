@@ -243,8 +243,8 @@ pub struct World3D {
     pub inst_count: u32
     pub inst_buf: [f32; 24576]   // 2048 * 12 floats
     pub inst_order: [u32; 2048]  // Compact 8KB bucketed index order by mesh_id 0..7!
-    pub mesh_offsets: [u32; 12]
-    pub mesh_counts: [u32; 12]
+    pub mesh_offsets: [u32; 13]
+    pub mesh_counts: [u32; 13]
     pub uniform_buf: [f32; 96]
 }
 
@@ -330,8 +330,9 @@ fn add_road_segment(mut w: World3D, x1: f32, z1: f32, x2: f32, z2: f32, width: f
         let t = (s.to_f32() + 0.5) / segs.to_f32()
         let mx = x1 + dx * t
         let mz = z1 + dz * t
-        let my = terrain_h_3d(mx, mz) + 0.16
-        push_static(mut w, mx, my, mz, rot_y, width, 0.32, seg_len, MAT_ROAD, 0.14, 0.15, 0.18, 0.0)
+        let my = terrain_h_3d(mx, mz) + 0.18
+        // True 3D Lebanese road deck: asphalt carriageway + gutters + beveled limestone curbs + raised sidewalks + bollards!
+        push_static_m(mut w, MESH_ROAD_DECK, mx, my, mz, rot_y, width + 5.8, 0.48, seg_len, MAT_ROAD, 0.14, 0.15, 0.18, 0.0)
     }
 }
 
@@ -402,9 +403,16 @@ fn build_lebanon_static_world(mut w: World3D) {
         let cx = coast_x_3d(pz) + 12.0
         add_palm_static(mut w, cx, pz, 1.12)
         if (i % 2u32) == 0u32 { add_lamp_static(mut w, cx + 11.0, pz + 7.0) }
-        // Corniche limestone promenade sea-wall parapet
+        // Corniche limestone promenade sea-wall parapet + coping cap + coastal railing & seaside bench!
         let wy = terrain_h_3d(cx - 5.0, pz)
-        push_static_m(mut w, MESH_BEVEL_BOX, cx - 5.5, wy + 0.75, pz, 0.0, 1.1, 1.35, 24.0, MAT_ROMAN, 0.86, 0.82, 0.74, 0.0)
+        push_static_m(mut w, MESH_BEVEL_BOX, cx - 5.5, wy + 0.65, pz, 0.0, 1.15, 1.15, 24.4, MAT_ROMAN, 0.86, 0.82, 0.74, 0.0)
+        push_static_m(mut w, MESH_BEVEL_BOX, cx - 5.5, wy + 1.30, pz, 0.0, 1.42, 0.22, 24.6, MAT_ROMAN, 0.92, 0.88, 0.80, 0.0)
+        push_static_m(mut w, MESH_BEVEL_BOX, cx - 5.9, wy + 1.78, pz, 0.0, 0.12, 0.10, 24.4, MAT_CAR, 0.16, 0.18, 0.22, 0.0)
+        if (i % 2u32) == 1u32 {
+            // Iconic Beirut Corniche limestone & wood seaside bench
+            push_static_m(mut w, MESH_BEVEL_BOX, cx - 3.1, wy + 0.52, pz, 0.0, 0.95, 0.16, 3.2, MAT_CASTLE, 0.44, 0.30, 0.20, 0.0)
+            push_static_m(mut w, MESH_BEVEL_BOX, cx - 2.7, wy + 0.95, pz, 0.0, 0.16, 0.72, 3.2, MAT_CASTLE, 0.40, 0.27, 0.18, 0.0)
+        }
     }
 
     // Ahwet El Oumara Seaside Café overlooking Raouche Rocks (Lebanese Arched Arcade!)
@@ -576,8 +584,8 @@ pub fn World3D.new() -> World3D {
         inst_count: 0u32,
         inst_buf: [0.0; 24576],
         inst_order: [0u32; 2048],
-        mesh_offsets: [0u32; 12],
-        mesh_counts: [0u32; 12],
+        mesh_offsets: [0u32; 13],
+        mesh_counts: [0u32; 13],
         uniform_buf: [0.0; 96],
     }
     build_lebanon_static_world(mut w)

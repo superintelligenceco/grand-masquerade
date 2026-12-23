@@ -4,9 +4,9 @@
 // (Ferrari 458, 11K-tri Soldier, G-Class SUV, Poly Haven Cliffs & Cafe), and packs GPU buffers directly!
 
 import { CinemaAudio } from './audio.js';
-import { createWebGL2Backend } from './webgl2_backend.js?v=10';
+import { createWebGL2Backend } from './webgl2_backend.js?v=11';
 
-const NUM_MESHES = 12;
+const NUM_MESHES = 13;
 
 const REGIONS = [
   { id: 0, name: 'BEIRUT', sub: 'Corniche • Raouche • Palace of Justice', accent: '#f59e0b', mx: 0.34, my: 0.48 },
@@ -56,12 +56,12 @@ const CUTSCENES = [
 ];
 
 const BMESH_STREAMS = [
-  { meshId: 3, url: './assets/meshes/ferrari_body.bmesh?v=10' },
-  { meshId: 4, url: './assets/meshes/ferrari_wheel.bmesh?v=10' },
-  { meshId: 8, url: './assets/meshes/soldier.bmesh?v=10' },
-  { meshId: 9, url: './assets/meshes/suv_body.bmesh?v=10' },
-  { meshId: 2, url: './assets/meshes/cliff.bmesh?v=10' },
-  { meshId: 11, url: './assets/meshes/cafe.bmesh?v=10' },
+  { meshId: 3, url: './assets/meshes/ferrari_body.bmesh?v=11' },
+  { meshId: 4, url: './assets/meshes/ferrari_wheel.bmesh?v=11' },
+  { meshId: 8, url: './assets/meshes/soldier.bmesh?v=11' },
+  { meshId: 9, url: './assets/meshes/suv_body.bmesh?v=11' },
+  { meshId: 2, url: './assets/meshes/cliff.bmesh?v=11' },
+  { meshId: 11, url: './assets/meshes/cafe.bmesh?v=11' },
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -152,7 +152,7 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
 
     const wave1 = [
       uploadOne('./assets/pbr/sky_sunset.jpg', skyArrTex, 0, 2048, 1024),
-      uploadOne('./assets/pbr/mat6_diff.jpg?v=10', diffArrTex, 6, 512, 512),
+      uploadOne('./assets/pbr/mat6_diff.jpg?v=11', diffArrTex, 6, 512, 512),
       ...[0, 1, 3, 4].flatMap((k) => [
         uploadOne(`./assets/pbr/mat${k}_diff.jpg`, diffArrTex, k, 512, 512),
         uploadOne(`./assets/pbr/mat${k}_nor.jpg`, norArrTex, k, 512, 512),
@@ -288,11 +288,12 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
       { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
       { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
       { binding: 4, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+      { binding: 5, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
     ],
   });
   const postLayout = device.createPipelineLayout({ bindGroupLayouts: [postBgl] });
 
-  const [shadowTerrainNearPipe, shadowInstNearPipe, shadowTerrainPipe, shadowInstPipe, skyPipe, terrainPipe, instPipe, bloomExtractPipe, bloomBlurPipe, compositePipe] = await Promise.all([
+  const [shadowTerrainNearPipe, shadowInstNearPipe, shadowTerrainPipe, shadowInstPipe, skyPipe, terrainPipe, instPipe, aoExtractPipe, aoBlurPipe, bloomExtractPipe, bloomBlurPipe, compositePipe] = await Promise.all([
     device.createRenderPipelineAsync({
       layout: shadowLayout,
       vertex: { module: shaderMod, entryPoint: 'shadow_terrain_near_vs', buffers: [terrainVLayout] },
@@ -341,6 +342,18 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
     device.createRenderPipelineAsync({
       layout: postLayout,
       vertex: { module: postMod, entryPoint: 'post_vs' },
+      fragment: { module: postMod, entryPoint: 'ao_extract_fs', targets: [{ format: 'rgba8unorm' }] },
+      primitive: { topology: 'triangle-list' },
+    }),
+    device.createRenderPipelineAsync({
+      layout: postLayout,
+      vertex: { module: postMod, entryPoint: 'post_vs' },
+      fragment: { module: postMod, entryPoint: 'ao_blur_fs', targets: [{ format: 'rgba8unorm' }] },
+      primitive: { topology: 'triangle-list' },
+    }),
+    device.createRenderPipelineAsync({
+      layout: postLayout,
+      vertex: { module: postMod, entryPoint: 'post_vs' },
       fragment: { module: postMod, entryPoint: 'bloom_extract_fs', targets: [{ format: HDR_FMT }] },
       primitive: { topology: 'triangle-list' },
     }),
@@ -360,8 +373,8 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
 
   streamPbrTextures();
 
-  let hdrTex = null, depthTex = null, bloomA = null, bloomB = null;
-  let bgExtract = null, bgBlurH = null, bgBlurV = null, bgComposite = null;
+  let hdrTex = null, depthTex = null, bloomA = null, bloomB = null, aoA = null, aoB = null;
+  let bgAoEx = null, bgAoH = null, bgAoV = null, bgExtract = null, bgBlurH = null, bgBlurV = null, bgComposite = null;
   let bw = 2, bh = 2;
 
   const resize = () => {
@@ -376,17 +389,35 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
       if (depthTex) depthTex.destroy();
       if (bloomA) bloomA.destroy();
       if (bloomB) bloomB.destroy();
+      if (aoA) aoA.destroy();
+      if (aoB) aoB.destroy();
       bw = Math.max(2, w >> 1);
       bh = Math.max(2, h >> 1);
       hdrTex = device.createTexture({ size: [w, h], format: HDR_FMT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
       depthTex = device.createTexture({ size: [w, h], format: 'depth24plus', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
       bloomA = device.createTexture({ size: [bw, bh], format: HDR_FMT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
       bloomB = device.createTexture({ size: [bw, bh], format: HDR_FMT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
-      const hdrV = hdrTex.createView(), depV = depthTex.createView(), bAV = bloomA.createView(), bBV = bloomB.createView();
-      bgExtract = device.createBindGroup({ layout: postBgl, entries: [{ binding: 0, resource: { buffer: postUBufH } }, { binding: 1, resource: hdrV }, { binding: 2, resource: hdrV }, { binding: 3, resource: depV }, { binding: 4, resource: linSamp }] });
-      bgBlurH = device.createBindGroup({ layout: postBgl, entries: [{ binding: 0, resource: { buffer: postUBufH } }, { binding: 1, resource: bAV }, { binding: 2, resource: hdrV }, { binding: 3, resource: depV }, { binding: 4, resource: linSamp }] });
-      bgBlurV = device.createBindGroup({ layout: postBgl, entries: [{ binding: 0, resource: { buffer: postUBufV } }, { binding: 1, resource: bBV }, { binding: 2, resource: hdrV }, { binding: 3, resource: depV }, { binding: 4, resource: linSamp }] });
-      bgComposite = device.createBindGroup({ layout: postBgl, entries: [{ binding: 0, resource: { buffer: postUBufC } }, { binding: 1, resource: hdrV }, { binding: 2, resource: bAV }, { binding: 3, resource: depV }, { binding: 4, resource: linSamp }] });
+      aoA = device.createTexture({ size: [bw, bh], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+      aoB = device.createTexture({ size: [bw, bh], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+      const hdrV = hdrTex.createView(), depV = depthTex.createView(), bAV = bloomA.createView(), bBV = bloomB.createView(), aAV = aoA.createView(), aBV = aoB.createView();
+      const mkBg = (uBuf, sV, blV, aoV) => device.createBindGroup({
+        layout: postBgl,
+        entries: [
+          { binding: 0, resource: { buffer: uBuf } },
+          { binding: 1, resource: sV },
+          { binding: 2, resource: blV },
+          { binding: 3, resource: depV },
+          { binding: 4, resource: linSamp },
+          { binding: 5, resource: aoV },
+        ],
+      });
+      bgAoEx      = mkBg(postUBufH, hdrV, hdrV, bAV);
+      bgAoH       = mkBg(postUBufH, aAV,  hdrV, bAV);
+      bgAoV       = mkBg(postUBufV, aBV,  hdrV, bAV);
+      bgExtract   = mkBg(postUBufH, hdrV, hdrV, aAV);
+      bgBlurH     = mkBg(postUBufH, bAV,  hdrV, aAV);
+      bgBlurV     = mkBg(postUBufV, bBV,  hdrV, aAV);
+      bgComposite = mkBg(postUBufC, hdrV, bAV,  aAV);
     }
   };
   resize();
@@ -451,6 +482,14 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
     }
     pass.end();
 
+    // Half-Res Normal-Aware GTAO + Separable 7-Tap Cross-Bilateral Depth-Preserving Blur!
+    const aEx = enc.beginRenderPass({ colorAttachments: [{ view: aoA.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 1, g: 1, b: 1, a: 1 } }] });
+    aEx.setPipeline(aoExtractPipe); aEx.setBindGroup(0, bgAoEx); aEx.draw(3); aEx.end();
+    const aH = enc.beginRenderPass({ colorAttachments: [{ view: aoB.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 1, g: 1, b: 1, a: 1 } }] });
+    aH.setPipeline(aoBlurPipe); aH.setBindGroup(0, bgAoH); aH.draw(3); aH.end();
+    const aV = enc.beginRenderPass({ colorAttachments: [{ view: aoA.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 1, g: 1, b: 1, a: 1 } }] });
+    aV.setPipeline(aoBlurPipe); aV.setBindGroup(0, bgAoV); aV.draw(3); aV.end();
+
     const bEx = enc.beginRenderPass({ colorAttachments: [{ view: bloomA.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
     bEx.setPipeline(bloomExtractPipe); bEx.setBindGroup(0, bgExtract); bEx.draw(3); bEx.end();
     const bH = enc.beginRenderPass({ colorAttachments: [{ view: bloomB.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
@@ -464,7 +503,7 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
 
   return {
     name: 'WEBGPU',
-    badge: 'PURE BLOOD BM3D • 2-CASCADE 4K CSM • MIP IBL • CLEARCOAT',
+    badge: 'PURE BLOOD BM3D • 4K CSM • BILATERAL GTAO • 3D ROADS',
     tag: 'BM3D+PBR+BLOOM',
     resize,
     render,
@@ -497,9 +536,9 @@ async function boot() {
   const forceGL = new URLSearchParams(location.search).get('backend') === 'webgl2';
 
   // 1. ZERO-WATERFALL PARALLEL BOOT
-  const wasmResP = fetch('./surface.wasm?v=10');
+  const wasmResP = fetch('./surface.wasm?v=11');
   const wasmModP = WebAssembly.compileStreaming
-    ? WebAssembly.compileStreaming(wasmResP).catch(() => fetch('./surface.wasm?v=10').then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b)))
+    ? WebAssembly.compileStreaming(wasmResP).catch(() => fetch('./surface.wasm?v=11').then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b)))
     : wasmResP.then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b));
 
   const tryWebGPUDevice = async () => {
@@ -519,8 +558,8 @@ async function boot() {
   const [mod, device, wgslCode, postCode] = await Promise.all([
     wasmModP,
     tryWebGPUDevice(),
-    !forceGL && navigator.gpu ? fetch('./webgpu/shaders.wgsl?v=10').then((r) => r.text()) : Promise.resolve(''),
-    !forceGL && navigator.gpu ? fetch('./webgpu/post.wgsl?v=10').then((r) => r.text()) : Promise.resolve(''),
+    !forceGL && navigator.gpu ? fetch('./webgpu/shaders.wgsl?v=11').then((r) => r.text()) : Promise.resolve(''),
+    !forceGL && navigator.gpu ? fetch('./webgpu/post.wgsl?v=11').then((r) => r.text()) : Promise.resolve(''),
   ]);
 
   const imports = {};

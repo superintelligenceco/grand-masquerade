@@ -483,6 +483,16 @@ void main() {
     float h = fract(sin(floor((v_wp.x + v_wp.z) * 0.20) * 12.98 + floor(v_wp.y * 0.22) * 78.23) * 43758.5);
     float nk = int(u_sun_dir.w + 0.5) == 1 ? 1.85 : 0.50;
     if (h > 0.38) emissive = mix(vec3(1.0, 0.68, 0.30), vec3(0.42, 0.80, 1.0), step(0.84, h)) * (0.75 + v_emis * 0.6) * nk;
+  } else if (submat == 9) {
+    vec2 sw_uv = v_wp.xz * 0.24;
+    vec3 stex = pow(max(texture(u_pbr_diff, vec3(sw_uv, 1.0)).rgb, vec3(0.001)), vec3(2.2));
+    perturb_n(N, sw_uv, 1.0, 0.62, arm);
+    float gx = abs(fract(v_wp.x * 0.85) - 0.5), gz = abs(fract(v_wp.z * 0.85) - 0.5);
+    float joint = smoothstep(0.455, 0.49, max(gx, gz));
+    float tvar = 0.90 + 0.16 * fract(sin(dot(floor(v_wp.xz * 0.85), vec2(12.9898, 78.233))) * 43758.5453);
+    albedo = vcol * stex * 2.1 * tvar * mix(1.0, 0.42, joint);
+    rough = clamp(mix(arm.g * 0.88, 0.96, joint), 0.42, 0.96);
+    ao = mix(0.68, 1.0, arm.r) * mix(1.0, 0.48, joint);
   } else if (mat == 0) {
     vec3 tex = pow(max(texture(u_pbr_diff, vec3(w_uv, 3.0)).rgb, vec3(0.001)), vec3(2.2));
     perturb_n(N, w_uv, 3.0, 0.55, arm);
@@ -530,9 +540,19 @@ void main() {
     rough = mix(clamp(arm.g * 0.88, 0.35, 0.88), 0.055, puddle);
     N = normalize(mix(N, vec3(0.0, 1.0, 0.0), puddle * 0.88));
     ao = mix(0.70, 1.0, arm.r);
-    float dash = step(0.45, fract(v_uv.y * 3.0));
-    albedo = mix(albedo, vec3(0.88, 0.66, 0.14), smoothstep(0.032, 0.012, abs(v_uv.x - 0.5)) * dash * 0.85);
-    albedo = mix(albedo, vec3(0.75, 0.76, 0.78), smoothstep(0.025, 0.010, min(v_uv.x, 1.0 - v_uv.x)) * 0.65);
+    float lane_d = min(abs(v_uv.x - 0.27), abs(v_uv.x - 0.73));
+    float tw = smoothstep(0.11, 0.02, lane_d) * 0.24;
+    albedo *= (1.0 - tw);
+    rough = mix(rough, max(rough * 0.78, 0.14), tw);
+    float dbl_y = smoothstep(0.013, 0.005, abs(abs(v_uv.x - 0.5) - 0.018));
+    float edge = smoothstep(0.026, 0.010, min(v_uv.x, 1.0 - v_uv.x));
+    float dash = step(0.48, fract(v_uv.y * 4.0));
+    float idash = smoothstep(0.012, 0.005, min(abs(v_uv.x - 0.25), abs(v_uv.x - 0.75))) * dash * 0.55;
+    float in_xw = smoothstep(0.02, 0.03, v_uv.y) * smoothstep(0.11, 0.10, v_uv.y) * step(0.07, v_uv.x) * step(v_uv.x, 0.93);
+    float zebra = in_xw * step(0.42, fract(v_uv.x * 11.0));
+    float pw = 0.78 + 0.22 * arm.r;
+    albedo = mix(albedo, vec3(0.90, 0.66, 0.12), dbl_y * 0.86 * pw);
+    albedo = mix(albedo, vec3(0.82, 0.83, 0.85), clamp(edge * 0.72 + idash + zebra * 0.82, 0.0, 0.92) * pw);
   } else {
     if (mid == 5) {
       albedo *= (0.85 + 0.15 * sin(v_uv.y * 42.0));
@@ -661,7 +681,7 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
 
   const wave1 = [
     uploadLayer('./assets/pbr/sky_sunset.jpg', 4, skyTex, 0, 2048, 1024),
-    uploadLayer('./assets/pbr/mat6_diff.jpg?v=10', 1, diffTex, 6, 512, 512),
+    uploadLayer('./assets/pbr/mat6_diff.jpg?v=11', 1, diffTex, 6, 512, 512),
     ...[0, 1, 3, 4].flatMap((k) => [
       uploadLayer(`./assets/pbr/mat${k}_diff.jpg`, 1, diffTex, k, 512, 512),
       uploadLayer(`./assets/pbr/mat${k}_nor.jpg`, 2, norTex, k, 512, 512),
@@ -822,7 +842,7 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
 
   return {
     name: 'WEBGL2',
-    badge: 'PURE BLOOD BM3D 12-MESH PBR • NATIVE WEBGL2 GPU',
+    badge: 'PURE BLOOD BM3D 13-MESH PBR • NATIVE WEBGL2 GPU',
     tag: 'BM3D+PBR (WEBGL2)',
     resize,
     render,

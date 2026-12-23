@@ -623,6 +623,21 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
     if (h > 0.38) {
       emissive = mix(vec3f(1.0, 0.68, 0.30), vec3f(0.42, 0.80, 1.0), step(0.84, h)) * (0.75 + in.emis * 0.6) * night_k;
     }
+  } else if (submat == 9) {
+    // Beirut Raised Limestone Flagstone Sidewalk Paving Grid (Real PBR Layer 1 + Bevel Joints!)
+    let sw_uv = in.wp.xz * 0.24;
+    let sw_dx = w_dx * 1.5;
+    let sw_dy = w_dy * 1.5;
+    let stex = pow(max(textureSampleGrad(pbr_diff, pbr_samp, sw_uv, 1, sw_dx, sw_dy).rgb, vec3f(0.001)), vec3f(2.2));
+    let sna = perturb_normal_grad(N, sw_uv, sw_dx, sw_dy, 1, 0.62);
+    N = sna[0];
+    let gx = abs(fract(in.wp.x * 0.85) - 0.5);
+    let gz = abs(fract(in.wp.z * 0.85) - 0.5);
+    let joint = smoothstep(0.455, 0.49, max(gx, gz));
+    let tile_var = 0.90 + 0.16 * fract(sin(dot(floor(in.wp.xz * 0.85), vec2f(12.9898, 78.233))) * 43758.5453);
+    albedo = vcol * stex * 2.1 * tile_var * mix(1.0, 0.42, joint);
+    rough = clamp(mix(sna[1].g * 0.88, 0.96, joint), 0.42, 0.96);
+    ao = mix(0.68, 1.0, sna[1].r) * mix(1.0, 0.48, joint);
   } else if (mat == 0) {
     // MAT_BEIRUT: Real Poly Haven clay_plaster (Layer 3)
     let tex = pow(max(textureSampleGrad(pbr_diff, pbr_samp, w_uv, 3, w_dx, w_dy).rgb, vec3f(0.001)), vec3f(2.2));
@@ -709,11 +724,22 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
     clearcoat = puddle * 0.75;
     N = normalize(mix(N, vec3f(0.0, 1.0, 0.0), puddle * 0.88));
     ao = mix(0.70, 1.0, na[1].r);
-    let dash = step(0.45, fract(in.uv.y * 3.0));
-    let center = smoothstep(0.032, 0.012, abs(in.uv.x - 0.5)) * dash;
-    let edge = smoothstep(0.025, 0.010, min(in.uv.x, 1.0 - in.uv.x));
-    albedo = mix(albedo, vec3f(0.88, 0.66, 0.14), center * 0.85);
-    albedo = mix(albedo, vec3f(0.75, 0.76, 0.78), edge * 0.65);
+    // Tire-track darkened wheel paths along both lanes
+    let lane_d = min(abs(in.uv.x - 0.27), abs(in.uv.x - 0.73));
+    let tire_wear = smoothstep(0.11, 0.02, lane_d) * 0.24;
+    albedo *= (1.0 - tire_wear);
+    rough = mix(rough, max(rough * 0.78, 0.14), tire_wear);
+    // Double-yellow Lebanese highway centerline + white shoulder edge lines + dashed inner lane guides
+    let dbl_y = smoothstep(0.013, 0.005, abs(abs(in.uv.x - 0.5) - 0.018));
+    let edge = smoothstep(0.026, 0.010, min(in.uv.x, 1.0 - in.uv.x));
+    let dash = step(0.48, fract(in.uv.y * 4.0));
+    let inner_dash = smoothstep(0.012, 0.005, min(abs(in.uv.x - 0.25), abs(in.uv.x - 0.75))) * dash * 0.55;
+    // Zebra pedestrian crosswalk bars near segment ends
+    let in_xwalk = smoothstep(0.02, 0.03, in.uv.y) * smoothstep(0.11, 0.10, in.uv.y) * step(0.07, in.uv.x) * step(in.uv.x, 0.93);
+    let zebra = in_xwalk * step(0.42, fract(in.uv.x * 11.0));
+    let paint_wear = 0.78 + 0.22 * na[1].r;
+    albedo = mix(albedo, vec3f(0.90, 0.66, 0.12), dbl_y * 0.86 * paint_wear);
+    albedo = mix(albedo, vec3f(0.82, 0.83, 0.85), clamp(edge * 0.72 + inner_dash + zebra * 0.82, 0.0, 0.92) * paint_wear);
   } else {
     if (mid == 5) {
       let vein = 0.85 + 0.15 * sin(in.uv.y * 42.0);

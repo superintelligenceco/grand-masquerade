@@ -22,7 +22,8 @@ pub const MESH_SOLDIER: u32     = 8u32
 pub const MESH_SUV_BODY: u32    = 9u32
 pub const MESH_BEIRUT_BLDG: u32 = 10u32
 pub const MESH_CAFE_SET: u32    = 11u32
-pub const NUM_MESHES: u64       = 12u64
+pub const MESH_ROAD_DECK: u32   = 12u32
+pub const NUM_MESHES: u64       = 13u64
 
 const PI_M: f32 = 3.14159265
 const TAU_M: f32 = 6.28318530
@@ -418,6 +419,41 @@ fn build_mesh_soldier_fallback(mut vo: [f32], mut io: [u32], mut c: MeshCounts) 
     mb_box_m(mut vo, mut io, mut c,  0.00,  0.37, 0.0, 0.16, 0.18, 0.17, 1.0, 8452.0)  // Helmet/visor
 }
 
+fn build_mesh_road_deck(mut vo: [f32], mut io: [u32], mut c: MeshCounts) {
+    // True 3D Lebanese Boulevard Deck: crowned asphalt carriageway + storm gutters + iron drain grates +
+    // beveled limestone curbs + raised flagstone pedestrian sidewalks + curbside bollards!
+    // 1. Main asphalt roadway slab (submat=0 -> MAT_ROAD asphalt/markings/crosswalks/puddles)
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.24, 0.0, 0.74, 0.52, 1.0, 0.0, 65535.0)
+    // Subtle central asphalt road crown for realistic light grazing across lanes
+    mb_box_m(mut vo, mut io, mut c, 0.0,  0.03, 0.0, 0.36, 0.04, 1.0, 0.0, 65535.0)
+
+    // 2. Dark recessed storm gutters & brushed-iron storm drain grates on both sides
+    mb_box_m(mut vo, mut io, mut c, -0.378, -0.22, 0.0, 0.022, 0.48, 1.0, 3.0, 6371.0)
+    mb_box_m(mut vo, mut io, mut c,  0.378, -0.22, 0.0, 0.022, 0.48, 1.0, 3.0, 6371.0)
+    mb_box_m(mut vo, mut io, mut c, -0.378,  0.03, -0.34, 0.020, 0.03, 0.045, 2.0, 29614.0)
+    mb_box_m(mut vo, mut io, mut c,  0.378,  0.03,  0.34, 0.020, 0.03, 0.045, 2.0, 29614.0)
+
+    // 3. Raised Beveled Lebanese Limestone Curbs (submat=6 weathered travertine stone)
+    mb_box_m(mut vo, mut io, mut c, -0.402, -0.02, 0.0, 0.030, 0.92, 1.0, 6.0, 61340.0)
+    mb_box_m(mut vo, mut io, mut c,  0.402, -0.02, 0.0, 0.030, 0.92, 1.0, 6.0, 61340.0)
+    // Chamfered top curb highlight lip
+    mb_box_m(mut vo, mut io, mut c, -0.402,  0.45, 0.0, 0.022, 0.05, 1.0, 6.0, 63454.0)
+    mb_box_m(mut vo, mut io, mut c,  0.402,  0.45, 0.0, 0.022, 0.05, 1.0, 6.0, 63454.0)
+
+    // 4. Raised Beirut Flagstone Pedestrian Sidewalks (submat=9 -> Limestone Paving Grid PBR!)
+    mb_box_m(mut vo, mut io, mut c, -0.458, -0.04, 0.0, 0.084, 0.88, 1.0, 9.0, 59227.0)
+    mb_box_m(mut vo, mut io, mut c,  0.458, -0.04, 0.0, 0.084, 0.88, 1.0, 9.0, 59227.0)
+
+    // 5. Curbside Stone & Chrome Protective Bollards along boulevard sidewalks
+    let bz: [f32; 2] = [-0.30, 0.30]
+    for i in 0u64..2u64 {
+        mb_box_m(mut vo, mut io, mut c, -0.415, 0.95, bz[i], 0.015, 1.05, 0.014, 3.0, 12678.0)
+        mb_box_m(mut vo, mut io, mut c, -0.415, 1.38, bz[i], 0.017, 0.14, 0.016, 2.0, 59196.0)
+        mb_box_m(mut vo, mut io, mut c,  0.415, 0.95, bz[i], 0.015, 1.05, 0.014, 3.0, 12678.0)
+        mb_box_m(mut vo, mut io, mut c,  0.415, 1.38, bz[i], 0.017, 0.14, 0.016, 2.0, 59196.0)
+    }
+}
+
 /// Builds mesh archetype `mesh_id` into caller-provided vertex (`10 f32/vert`) and index (`u32`) slices.
 /// Returns packed u64: `(v_cnt << 32) | i_cnt`.
 pub fn build_mesh_3d(mesh_id: u32, mut v_out: [f32], mut i_out: [u32]) -> u64 {
@@ -434,6 +470,7 @@ pub fn build_mesh_3d(mesh_id: u32, mut v_out: [f32], mut i_out: [u32]) -> u64 {
         8u32  => build_mesh_soldier_fallback(mut v_out, mut i_out, mut c),
         9u32  => build_mesh_car_body(mut v_out, mut i_out, mut c),
         10u32 => build_mesh_beirut_bldg(mut v_out, mut i_out, mut c),
+        12u32 => build_mesh_road_deck(mut v_out, mut i_out, mut c),
         _     => build_mesh_bevel_box(mut v_out, mut i_out, mut c),
     }
     (c.v_cnt.to_u64() << 32u64) | c.i_cnt.to_u64()
