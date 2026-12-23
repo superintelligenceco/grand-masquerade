@@ -391,6 +391,77 @@ fn sky_vs(@builtin(vertex_index) vid: u32) -> SkyOut {
   return o;
 }
 
+
+// ── M5 Photorealistic Mediterranean Sea: 6-Octave Gerstner Waves + Caustics + Lace Foam ──
+fn sea_hash(p: vec2f) -> f32 {
+  let q = fract(p * vec2f(123.34, 456.21));
+  return fract(dot(q, q + 45.32));
+}
+
+fn sea_noise(p: vec2f) -> f32 {
+  let i = floor(p);
+  let f = fract(p);
+  let u = f * f * (3.0 - 2.0 * f);
+  let a = sea_hash(i);
+  let b = sea_hash(i + vec2f(1.0, 0.0));
+  let c = sea_hash(i + vec2f(0.0, 1.0));
+  let d = sea_hash(i + vec2f(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+fn sea_fbm(p: vec2f) -> f32 {
+  var v = 0.0;
+  var a = 0.52;
+  var q = p;
+  for (var i = 0; i < 3; i++) {
+    v += a * sea_noise(q);
+    q = vec2f(q.x * 1.92 - q.y * 0.68, q.x * 0.68 + q.y * 1.92) + vec2f(17.1, 31.7);
+    a *= 0.5;
+  }
+  return v;
+}
+
+// Returns vec4f(dh_dx, height_m, dh_dz, crest_factor) from 6 directional trochoidal Gerstner octaves!
+fn gerstner_field(xz: vec2f, tm: f32, atten: f32) -> vec4f {
+  var h = 0.0;
+  var gx = 0.0;
+  var gz = 0.0;
+  var crest = 0.0;
+
+  let dirs = array<vec2f, 6>(
+    vec2f( 0.92,  0.39),
+    vec2f( 0.74, -0.67),
+    vec2f( 0.48,  0.88),
+    vec2f(-0.35,  0.94),
+    vec2f( 0.86, -0.51),
+    vec2f(-0.78, -0.62)
+  );
+  let ks   = array<f32, 6>(0.15, 0.26, 0.52, 0.96, 1.85, 3.60);
+  let amps = array<f32, 6>(0.34, 0.22, 0.11, 0.055, 0.024, 0.011);
+  let spds = array<f32, 6>(1.35, 1.72, 2.38, 3.15, 4.10, 5.20);
+
+  for (var i = 0; i < 6; i++) {
+    let d = dirs[i];
+    let k = ks[i];
+    let oct_fade = select(1.0, atten, i >= 2);
+    let a = amps[i] * oct_fade;
+    let ph = dot(xz, d) * k - tm * spds[i];
+    let sn = sin(ph);
+    let cs = cos(ph);
+    // Trochoidal crest sharpening: sharper peaks, broader troughs
+    let s01 = 0.5 + 0.5 * sn;
+    let sharp = pow(s01, 1.45);
+    h += a * (sharp * 2.0 - 1.0);
+    let deriv = a * k * 1.45 * pow(max(s01, 0.001), 0.45) * cs;
+    gx += d.x * deriv;
+    gz += d.y * deriv;
+    if (i < 4) {
+      crest += max(sharp - 0.58, 0.0) * (1.15 - f32(i) * 0.18);
+    }
+  }
+  return vec4f(gx, h, gz, clamp(crest, 0.0, 1.0));
+}
+
 @fragment
 fn sky_fs(in: SkyOut) -> @location(0) vec4f {
   let rd = normalize(
@@ -406,47 +477,106 @@ fn sky_fs(in: SkyOut) -> @location(0) vec4f {
   col += sun_c * (pow(sun_dot, 16.0) * 0.28 + smoothstep(0.9985, 0.9996, sun_dot) * 4.8);
 
   if (rd.y < -0.0004 && u.cam_pos.y > 0.05) {
-    let t = -u.cam_pos.y / rd.y;
+    var t = -u.cam_pos.y / rd.y;
     if (t > 0.0 && t < 3800.0) {
-      let wp = u.cam_pos.xyz + rd * t;
       let tm = u.cam_pos.w;
+      var wp = u.cam_pos.xyz + rd * t;
+      let dist_atten = 1.0 / (1.0 + t * 0.0020);
 
-      let w1 = sin(wp.x * 0.095 + wp.z * 0.042 + tm * 1.65) * 0.042;
-      let w2 = cos(wp.x * 0.055 - wp.z * 0.135 + tm * 2.15) * 0.036;
-      let w3 = sin(wp.x * 0.28 + wp.z * 0.22 - tm * 2.95) * 0.018;
-      let w4 = cos(wp.x * 0.56 - wp.z * 0.44 + tm * 3.80) * 0.010;
-      let w5 = sin(wp.x * 1.15 + wp.z * 0.92 - tm * 4.40) * 0.005;
-      let dist_atten = 1.0 / (1.0 + t * 0.0022);
-      let wn = normalize(vec3f((w1 + w3 + w5) * dist_atten, 1.0, (w2 + w4 - w5) * dist_atten));
+      // 3-step parallax Gerstner wave heightfield intersection for physical swell silhouettes!
+      if (t < 680.0) {
+        let denom = min(rd.y, -0.035);
+        for (var it = 0; it < 3; it++) {
+          let wh = gerstner_field(wp.xz, tm, dist_atten).y;
+          t = max(t - (wp.y - wh) / denom, 0.5);
+          wp = u.cam_pos.xyz + rd * t;
+        }
+      }
+
+      let gf = gerstner_field(wp.xz, tm, dist_atten);
+      let wave_h = gf.y;
+      let crest = gf.w;
+      // Add capillary wind-ripple micro-normal detail that fades cleanly at horizon
+      let cap1 = sea_noise(wp.xz * 1.15 + vec2f(tm * 0.95, -tm * 0.65)) - 0.5;
+      let cap2 = sea_noise(wp.xz * 2.45 - vec2f(tm * 1.35,  tm * 1.10)) - 0.5;
+      let cap_k = 0.055 * dist_atten;
+      let wn = normalize(vec3f(-gf.x * (0.45 + 0.55 * dist_atten) + cap1 * cap_k, 1.0, -gf.z * (0.45 + 0.55 * dist_atten) + cap2 * cap_k));
 
       let V = -rd;
+      let NdotV = max(dot(wn, V), 0.001);
       let R = reflect(rd, wn);
-      let refl = sample_hdri_sky_lod(vec3f(R.x, max(R.y, 0.02), R.z), clamp(t * 0.0009, 0.0, 2.5));
-      let fresnel = 0.025 + 0.975 * pow(1.0 - max(dot(wn, V), 0.0), 5.0);
+      let refl_lod = clamp(t * 0.0008 + (1.0 - dist_atten) * 1.4, 0.0, 2.8);
+      var refl = sample_hdri_sky_lod(vec3f(R.x, max(R.y, 0.015), R.z), refl_lod);
+      let fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 5.0);
 
+      // Exact Bathymetry: Lebanon coastline slope + Raouche Pigeon Rocks & Sidon Castle shoals!
       let cx = coast_curve(wp.z);
       let shore_d = max(cx - wp.x, 0.0);
-      let shallow_k = exp(-shore_d * 0.032);
-      let deep_c = select(vec3f(0.012, 0.048, 0.095), vec3f(0.004, 0.012, 0.032), i32(u.sun_dir.w + 0.5) == 1);
-      let shallow_c = vec3f(0.03, 0.22, 0.28);
-      let water_base = mix(deep_c, shallow_c, shallow_k);
+      let r1_dist = length(wp.xz - vec2f(-225.0, 48.0));
+      let r2_dist = length(wp.xz - vec2f(-249.0, 90.0));
+      let s_dist  = length(wp.xz - vec2f(-201.0, 375.0));
+      let rock_d = min(r1_dist - 17.0, min(r2_dist - 12.0, s_dist - 24.0));
+      let eff_shore = max(min(shore_d, rock_d), 0.0);
+      let water_depth = clamp(eff_shore * 0.16 + 0.35 + wave_h * 0.35, 0.15, 16.0);
 
+      // True Beer-Lambert optical spectral absorption (sand -> Levantine turquoise -> deep cobalt!)
+      let is_night = i32(u.sun_dir.w + 0.5) == 1;
+      let trans = exp(-water_depth * vec3f(0.42, 0.135, 0.060));
       let sh = sample_shadow_csm(wp, wn, in.pos.xy);
+      let sun_illum = (0.35 + 0.65 * sh) * select(1.0, 0.18, is_night);
 
+      // Animated underwater sun caustics on shallow Mediterranean seabed!
+      let c_uv1 = wp.xz * 0.42 + wn.xz * 1.8 + vec2f(tm * 0.28, -tm * 0.21);
+      let c_uv2 = wp.xz * 0.68 - wn.xz * 1.4 + vec2f(-tm * 0.34, tm * 0.25);
+      let c_pat = pow(clamp(1.0 - abs(sea_noise(c_uv1) - sea_noise(c_uv2)) * 3.8, 0.0, 1.0), 3.0);
+      let sand_bed = vec3f(0.42, 0.35, 0.24) * (0.65 + 1.35 * c_pat * exp(-water_depth * 0.35)) * sun_illum;
+      let deep_scatter = select(vec3f(0.010, 0.052, 0.105), vec3f(0.003, 0.011, 0.028), is_night) * (0.45 + 0.55 * sh);
+      let shallow_scatter = select(vec3f(0.025, 0.22, 0.26), vec3f(0.006, 0.036, 0.052), is_night) * (0.45 + 0.55 * sh);
+      var water_body = mix(deep_scatter, shallow_scatter, exp(-water_depth * 0.22));
+      water_body = mix(water_body, sand_bed, trans * 0.85);
+
+      // Translucent Turquoise Subsurface Scattering through rising Mediterranean wave crests!
+      let sss_dir = max(dot(V, normalize(-L + wn * 0.45)), 0.0);
+      let sss_k = pow(sss_dir, 4.0) * smoothstep(-0.08, 0.48, wave_h) * (0.30 + 0.70 * sh) * select(1.0, 0.12, is_night);
+      water_body += vec3f(0.05, 0.46, 0.42) * sun_c * (sss_k * 0.82);
+
+      // Warm Beirut Corniche & Citadel Waterfront Skyline/Lantern Reflections dancing on coastal swells!
+      let city_prox = exp(-shore_d * 0.012) * smoothstep(-260.0, -80.0, wp.z) * smoothstep(260.0, 80.0, wp.z);
+      let lamp_shimmer = pow(clamp(0.5 + 0.5 * sin(wp.z * 0.25 + wn.z * 9.0), 0.0, 1.0), 6.0);
+      let city_glow_k = select(0.45, 2.20, is_night) * city_prox;
+      refl += mix(vec3f(1.0, 0.62, 0.22), vec3f(0.95, 0.22, 0.32), smoothstep(-30.0, -75.0, wp.z)) * (0.14 + 0.55 * lamp_shimmer) * city_glow_k;
+
+      // Dual-Lobe GGX Sun Glitter Path across Mediterranean capillary facets!
       let H = normalize(L + V);
-      let spec = (pow(max(dot(wn, H), 0.0), 420.0) * 8.0 + pow(max(dot(wn, H), 0.0), 36.0) * 0.55) * sh;
+      let NdotH = max(dot(wn, H), 0.0);
+      let NdotL = max(dot(wn, L), 0.0);
+      let a_tight = 0.026;
+      let a_wide  = 0.145;
+      let d1 = a_tight * a_tight / max(3.14159 * pow(NdotH * NdotH * (a_tight * a_tight - 1.0) + 1.0, 2.0), 0.0001);
+      let d2 = a_wide  * a_wide  / max(3.14159 * pow(NdotH * NdotH * (a_wide  * a_wide  - 1.0) + 1.0, 2.0), 0.0001);
+      let spec = (d1 * 0.095 + d2 * 0.16) * (0.25 + 0.75 * NdotL) * sh;
 
-      let r_dist = length(wp.xz - vec2f(-225.0, 48.0));
-      let rock_foam = smoothstep(32.0, 14.0, r_dist) * (0.55 + 0.45 * sin(r_dist * 0.8 - tm * 3.2));
-      let coast_foam = smoothstep(14.0, 0.8, shore_d) * (0.5 + 0.5 * sin(wp.z * 0.24 + shore_d * 0.7 - tm * 2.8));
-      let foam = clamp(coast_foam * 0.85 + rock_foam * 0.65, 0.0, 0.92);
+      // Multi-Layered Lace Surf Foam (Corniche seawall + Raouche Rocks + Sidon Castle + Open-Sea Whitecaps!)
+      let foam_lace = sea_fbm(wp.xz * 0.38 + vec2f(tm * 0.35, -tm * 0.22));
+      let foam_fine = sea_noise(wp.xz * 1.65 - vec2f(tm * 0.55, tm * 0.42));
+      let foam_tex = smoothstep(0.32, 0.76, foam_lace * 0.72 + foam_fine * 0.38);
 
-      var sea = mix(water_base * (0.4 + 0.6 * sh), refl * 1.15, clamp(fresnel, 0.04, 0.94));
+      let surf_pulse1 = 0.5 + 0.5 * sin(eff_shore * 0.58 - tm * 2.5 + foam_lace * 3.2);
+      let surf_pulse2 = 0.5 + 0.5 * sin(eff_shore * 1.15 - tm * 3.4 - foam_fine * 2.4);
+      let shore_wash = smoothstep(13.5, 0.4, eff_shore) * mix(0.35, 1.0, surf_pulse1 * 0.65 + surf_pulse2 * 0.35);
+      let rock_wash = smoothstep(15.0, 0.0, rock_d) * (0.45 + 0.55 * surf_pulse1);
+      let whitecap = smoothstep(0.50, 0.92, crest + foam_lace * 0.22) * 0.68 * dist_atten;
+      let foam = clamp((shore_wash * 0.92 + rock_wash * 0.85) * (0.42 + 0.68 * foam_tex) + whitecap * foam_tex, 0.0, 0.94);
+
+      var sea = mix(water_body, refl * 1.08, clamp(fresnel, 0.03, 0.95));
       sea += sun_c * spec;
-      sea = mix(sea, vec3f(0.88, 0.91, 0.94) * (0.45 + 0.55 * sh), foam);
+      let foam_col = mix(vec3f(0.84, 0.89, 0.94), vec3f(1.0, 0.92, 0.82), clamp(1.0 - L.y * 2.2, 0.0, 0.65)) * (0.42 + 0.58 * sh) * select(1.0, 0.26, is_night);
+      sea = mix(sea, foam_col, foam);
 
-      let sea_fog = 1.0 - exp(-pow(t * 0.00050, 1.28));
-      col = mix(sea, mix(fog_color_hdr(), sample_hdri_sky_lod(vec3f(rd.x, 0.03, rd.z), 3.0), 0.55), clamp(sea_fog, 0.0, 0.92));
+      let sea_fog = 1.0 - exp(-pow(t * 0.00048, 1.28));
+      let mie_h = pow(sun_dot, 6.0);
+      let h_fog = mix(mix(fog_color_hdr(), sample_hdri_sky_lod(vec3f(rd.x, 0.03, rd.z), 3.0), 0.55), sun_c * 0.35, mie_h * 0.45);
+      col = mix(sea, h_fog, clamp(sea_fog, 0.0, 0.92));
     }
   }
   return vec4f(col, 1.0);
@@ -488,12 +618,23 @@ fn terrain_fs(in: TerrOut) -> @location(0) vec4f {
   let arm = textureSampleGrad(pbr_arm, pbr_samp, uv, layer, ddx, ddy).rgb;
 
   let biome_lin = pow(max(in.col, vec3f(0.001)), vec3f(2.2));
-  let albedo = mix(biome_lin * 1.15, diff_lin * biome_lin * 2.6, 0.72);
+  var albedo = mix(biome_lin * 1.15, diff_lin * biome_lin * 2.6, 0.72);
   let N = normalize(N0 + vec3f(nor_ts.x * 0.45, 0.0, nor_ts.y * 0.45));
-  let rough = clamp(arm.g * 0.95, 0.35, 0.95);
+  var rough = clamp(arm.g * 0.95, 0.35, 0.95);
   let ao = mix(0.65, 1.0, arm.r);
+  var clearcoat = 0.0;
+  // Wet Mediterranean shoreline wave-wash sheen where sea meets coastal sand & cliffs!
+  let coast_gap = abs(in.wp.x - coast_curve(in.wp.z));
+  let wet_zone = smoothstep(2.2, 0.15, in.wp.y) * smoothstep(26.0, 2.0, coast_gap);
+  if (wet_zone > 0.01) {
+    let wash = 0.75 + 0.25 * sin(in.wp.z * 0.18 - u.cam_pos.w * 2.2);
+    let wk = clamp(wet_zone * wash, 0.0, 1.0);
+    albedo *= mix(1.0, 0.48, wk);
+    rough = mix(rough, 0.11, wk);
+    clearcoat = wk * 0.85;
+  }
 
-  let lit = apply_pbr_lighting(in.wp, N, albedo, rough, 0.0, ao, vec3f(0.0), 0.0, in.clip.xy);
+  let lit = apply_pbr_lighting(in.wp, N, albedo, rough, 0.0, ao, vec3f(0.0), clearcoat, in.clip.xy);
   return vec4f(lit, 1.0);
 }
 

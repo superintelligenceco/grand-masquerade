@@ -314,6 +314,48 @@ void main() {
 ${GL_PBR_FUNCS}
 in vec2 v_ndc;
 out vec4 o_col;
+
+float sea_hash(vec2 p) {
+  vec2 q = fract(p * vec2(123.34, 456.21));
+  return fract(dot(q, q + 45.32));
+}
+float sea_noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(sea_hash(i), sea_hash(i + vec2(1.0, 0.0)), u.x),
+             mix(sea_hash(i + vec2(0.0, 1.0)), sea_hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float sea_fbm(vec2 p) {
+  float v = 0.0, a = 0.52;
+  for (int i = 0; i < 3; i++) {
+    v += a * sea_noise(p);
+    p = vec2(p.x * 1.92 - p.y * 0.68, p.x * 0.68 + p.y * 1.92) + vec2(17.1, 31.7);
+    a *= 0.5;
+  }
+  return v;
+}
+vec4 gerstner_field(vec2 xz, float tm, float atten) {
+  float h = 0.0, gx = 0.0, gz = 0.0, crest = 0.0;
+  vec2 dirs[6] = vec2[6](vec2(0.92,0.39), vec2(0.74,-0.67), vec2(0.48,0.88), vec2(-0.35,0.94), vec2(0.86,-0.51), vec2(-0.78,-0.62));
+  float ks[6]   = float[6](0.15, 0.26, 0.52, 0.96, 1.85, 3.60);
+  float amps[6] = float[6](0.34, 0.22, 0.11, 0.055, 0.024, 0.011);
+  float spds[6] = float[6](1.35, 1.72, 2.38, 3.15, 4.10, 5.20);
+  for (int i = 0; i < 6; i++) {
+    vec2 d = dirs[i];
+    float k = ks[i];
+    float a = amps[i] * (i >= 2 ? atten : 1.0);
+    float ph = dot(xz, d) * k - tm * spds[i];
+    float s01 = 0.5 + 0.5 * sin(ph);
+    float sharp = pow(s01, 1.45);
+    h += a * (sharp * 2.0 - 1.0);
+    float deriv = a * k * 1.45 * pow(max(s01, 0.001), 0.45) * cos(ph);
+    gx += d.x * deriv;
+    gz += d.y * deriv;
+    if (i < 4) crest += max(sharp - 0.58, 0.0) * (1.15 - float(i) * 0.18);
+  }
+  return vec4(gx, h, gz, clamp(crest, 0.0, 1.0));
+}
+
 void main() {
   vec3 rd = normalize(u_cam_fwd.xyz + u_cam_right.xyz * (v_ndc.x * u_cam_right.w) + u_cam_up.xyz * (v_ndc.y * u_cam_up.w));
   vec3 L = normalize(u_sun_dir.xyz);
@@ -325,33 +367,71 @@ void main() {
   if (rd.y < -0.0004 && u_cam_pos.y > 0.05) {
     float t = -u_cam_pos.y / rd.y;
     if (t > 0.0 && t < 3800.0) {
-      vec3 wp = u_cam_pos.xyz + rd * t;
       float tm = u_cam_pos.w;
-      float w1 = sin(wp.x * 0.095 + wp.z * 0.042 + tm * 1.65) * 0.042;
-      float w2 = cos(wp.x * 0.055 - wp.z * 0.135 + tm * 2.15) * 0.036;
-      float w3 = sin(wp.x * 0.28 + wp.z * 0.22 - tm * 2.95) * 0.018;
-      float w4 = cos(wp.x * 0.56 - wp.z * 0.44 + tm * 3.80) * 0.010;
-      float da = 1.0 / (1.0 + t * 0.0022);
-      vec3 wn = normalize(vec3((w1 + w3) * da, 1.0, (w2 + w4) * da));
+      vec3 wp = u_cam_pos.xyz + rd * t;
+      float da = 1.0 / (1.0 + t * 0.0020);
+      if (t < 680.0) {
+        float denom = min(rd.y, -0.035);
+        for (int it = 0; it < 3; it++) {
+          float wh = gerstner_field(wp.xz, tm, da).y;
+          t = max(t - (wp.y - wh) / denom, 0.5);
+          wp = u_cam_pos.xyz + rd * t;
+        }
+      }
+      vec4 gf = gerstner_field(wp.xz, tm, da);
+      float wave_h = gf.y, crest = gf.w;
+      float cap1 = sea_noise(wp.xz * 1.15 + vec2(tm * 0.95, -tm * 0.65)) - 0.5;
+      float cap2 = sea_noise(wp.xz * 2.45 - vec2(tm * 1.35,  tm * 1.10)) - 0.5;
+      float cap_k = 0.055 * da;
+      vec3 wn = normalize(vec3(-gf.x * (0.45 + 0.55 * da) + cap1 * cap_k, 1.0, -gf.z * (0.45 + 0.55 * da) + cap2 * cap_k));
       vec3 V = -rd;
+      float NdotV = max(dot(wn, V), 0.001);
       vec3 R = reflect(rd, wn);
-      vec3 refl = sample_hdri_sky(vec3(R.x, max(R.y, 0.02), R.z));
-      float fresnel = 0.025 + 0.975 * pow(1.0 - max(dot(wn, V), 0.0), 5.0);
+      vec3 refl = sample_hdri_sky_lod(vec3(R.x, max(R.y, 0.015), R.z), clamp(t * 0.0008 + (1.0 - da) * 1.4, 0.0, 2.8));
+      float fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 5.0);
       float shore_d = max(coast_curve(wp.z) - wp.x, 0.0);
-      float shallow_k = exp(-shore_d * 0.032);
-      vec3 deep_c = int(u_sun_dir.w + 0.5) == 1 ? vec3(0.004, 0.012, 0.032) : vec3(0.012, 0.048, 0.095);
-      vec3 water_base = mix(deep_c, vec3(0.03, 0.22, 0.28), shallow_k);
+      float r1_d = length(wp.xz - vec2(-225.0, 48.0)) - 17.0;
+      float r2_d = length(wp.xz - vec2(-249.0, 90.0)) - 12.0;
+      float s_d  = length(wp.xz - vec2(-201.0, 375.0)) - 24.0;
+      float rock_d = min(r1_d, min(r2_d, s_d));
+      float eff_shore = max(min(shore_d, rock_d), 0.0);
+      float wdepth = clamp(eff_shore * 0.16 + 0.35 + wave_h * 0.35, 0.15, 16.0);
+      bool is_night = int(u_sun_dir.w + 0.5) == 1;
+      vec3 trans = exp(-wdepth * vec3(0.42, 0.135, 0.060));
       float sh = sample_shadow_pcf(wp, wn);
+      float sun_i = (0.35 + 0.65 * sh) * (is_night ? 0.18 : 1.0);
+      vec2 cuv1 = wp.xz * 0.42 + wn.xz * 1.8 + vec2(tm * 0.28, -tm * 0.21);
+      vec2 cuv2 = wp.xz * 0.68 - wn.xz * 1.4 + vec2(-tm * 0.34, tm * 0.25);
+      float cpat = pow(clamp(1.0 - abs(sea_noise(cuv1) - sea_noise(cuv2)) * 3.8, 0.0, 1.0), 3.0);
+      vec3 sand_bed = vec3(0.42, 0.35, 0.24) * (0.65 + 1.35 * cpat * exp(-wdepth * 0.35)) * sun_i;
+      vec3 deep_s = (is_night ? vec3(0.003, 0.011, 0.028) : vec3(0.010, 0.052, 0.105)) * (0.45 + 0.55 * sh);
+      vec3 shal_s = (is_night ? vec3(0.006, 0.036, 0.052) : vec3(0.025, 0.22, 0.26)) * (0.45 + 0.55 * sh);
+      vec3 wbody = mix(mix(deep_s, shal_s, exp(-wdepth * 0.22)), sand_bed, trans * 0.85);
+      float sss_k = pow(max(dot(V, normalize(-L + wn * 0.45)), 0.0), 4.0) * smoothstep(-0.08, 0.48, wave_h) * (0.30 + 0.70 * sh) * (is_night ? 0.12 : 1.0);
+      wbody += vec3(0.05, 0.46, 0.42) * sun_c * (sss_k * 0.82);
+      float cprox = exp(-shore_d * 0.012) * smoothstep(-260.0, -80.0, wp.z) * smoothstep(260.0, 80.0, wp.z);
+      float lshim = pow(clamp(0.5 + 0.5 * sin(wp.z * 0.25 + wn.z * 9.0), 0.0, 1.0), 6.0);
+      refl += mix(vec3(1.0, 0.62, 0.22), vec3(0.95, 0.22, 0.32), smoothstep(-30.0, -75.0, wp.z)) * (0.14 + 0.55 * lshim) * (is_night ? 2.20 : 0.45) * cprox;
       vec3 H = normalize(L + V);
-      float spec = (pow(max(dot(wn, H), 0.0), 420.0) * 8.0 + pow(max(dot(wn, H), 0.0), 36.0) * 0.55) * sh;
-      float r_dist = length(wp.xz - vec2(-225.0, 48.0));
-      float rock_foam = smoothstep(32.0, 14.0, r_dist) * (0.55 + 0.45 * sin(r_dist * 0.8 - tm * 3.2));
-      float coast_foam = smoothstep(14.0, 0.8, shore_d) * (0.5 + 0.5 * sin(wp.z * 0.24 + shore_d * 0.7 - tm * 2.8));
-      float foam = clamp(coast_foam * 0.85 + rock_foam * 0.65, 0.0, 0.92);
-      vec3 sea = mix(water_base * (0.4 + 0.6 * sh), refl * 1.15, clamp(fresnel, 0.04, 0.94)) + sun_c * spec;
-      sea = mix(sea, vec3(0.88, 0.91, 0.94) * (0.45 + 0.55 * sh), foam);
-      float sea_fog = 1.0 - exp(-pow(t * 0.00052, 1.3));
-      col = mix(sea, mix(fog_color_hdr(), sample_hdri_sky(vec3(rd.x, 0.03, rd.z)), 0.55), clamp(sea_fog, 0.0, 0.92));
+      float NdotH = max(dot(wn, H), 0.0), NdotL = max(dot(wn, L), 0.0);
+      float d1 = 0.000676 / max(3.14159 * pow(NdotH * NdotH * (0.000676 - 1.0) + 1.0, 2.0), 0.0001);
+      float d2 = 0.021025 / max(3.14159 * pow(NdotH * NdotH * (0.021025 - 1.0) + 1.0, 2.0), 0.0001);
+      float spec = (d1 * 0.095 + d2 * 0.16) * (0.25 + 0.75 * NdotL) * sh;
+      float flace = sea_fbm(wp.xz * 0.38 + vec2(tm * 0.35, -tm * 0.22));
+      float ffine = sea_noise(wp.xz * 1.65 - vec2(tm * 0.55, tm * 0.42));
+      float ftex = smoothstep(0.32, 0.76, flace * 0.72 + ffine * 0.38);
+      float sp1 = 0.5 + 0.5 * sin(eff_shore * 0.58 - tm * 2.5 + flace * 3.2);
+      float sp2 = 0.5 + 0.5 * sin(eff_shore * 1.15 - tm * 3.4 - ffine * 2.4);
+      float swash = smoothstep(13.5, 0.4, eff_shore) * mix(0.35, 1.0, sp1 * 0.65 + sp2 * 0.35);
+      float rwash = smoothstep(15.0, 0.0, rock_d) * (0.45 + 0.55 * sp1);
+      float wcap = smoothstep(0.50, 0.92, crest + flace * 0.22) * 0.68 * da;
+      float foam = clamp((swash * 0.92 + rwash * 0.85) * (0.42 + 0.68 * ftex) + wcap * ftex, 0.0, 0.94);
+      vec3 sea = mix(wbody, refl * 1.08, clamp(fresnel, 0.03, 0.95)) + sun_c * spec;
+      vec3 fcol = mix(vec3(0.84, 0.89, 0.94), vec3(1.0, 0.92, 0.82), clamp(1.0 - L.y * 2.2, 0.0, 0.65)) * (0.42 + 0.58 * sh) * (is_night ? 0.26 : 1.0);
+      sea = mix(sea, fcol, foam);
+      float sea_fog = 1.0 - exp(-pow(t * 0.00048, 1.28));
+      vec3 hfog = mix(mix(fog_color_hdr(), sample_hdri_sky_lod(vec3(rd.x, 0.03, rd.z), 3.0), 0.55), sun_c * 0.35, pow(sun_dot, 6.0) * 0.45);
+      col = mix(sea, hfog, clamp(sea_fog, 0.0, 0.92));
     }
   }
   o_col = vec4(aces_tonemap(col), 1.0);
@@ -386,7 +466,15 @@ void main() {
   vec3 biome_lin = pow(max(v_col, vec3(0.001)), vec3(2.2));
   vec3 albedo = mix(biome_lin * 1.15, diff_lin * biome_lin * 2.6, 0.72);
   vec3 N = normalize(N0 + vec3(nor_ts.x * 0.42, 0.0, nor_ts.y * 0.42));
-  vec3 lit = apply_pbr_lighting(v_wp, N, albedo, clamp(arm.g * 0.95, 0.35, 0.95), 0.0, mix(0.65, 1.0, arm.r), vec3(0.0));
+  float rough = clamp(arm.g * 0.95, 0.35, 0.95);
+  float cgap = abs(v_wp.x - coast_curve(v_wp.z));
+  float wzone = smoothstep(2.2, 0.15, v_wp.y) * smoothstep(26.0, 2.0, cgap);
+  if (wzone > 0.01) {
+    float wk = clamp(wzone * (0.75 + 0.25 * sin(v_wp.z * 0.18 - u_cam_pos.w * 2.2)), 0.0, 1.0);
+    albedo *= mix(1.0, 0.48, wk);
+    rough = mix(rough, 0.11, wk);
+  }
+  vec3 lit = apply_pbr_lighting(v_wp, N, albedo, rough, 0.0, mix(0.65, 1.0, arm.r), vec3(0.0));
   o_col = vec4(aces_tonemap(lit), 1.0);
 }`,
 
