@@ -765,15 +765,39 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
     rough = 0.48;
     metal = 0.22;
   } else if (submat == 8) {
-    // True 3D Recessed Beirut Apartment Glass Bay + Warm Interior Glow!
-    albedo = vec3f(0.02, 0.035, 0.065);
-    rough = 0.045;
-    metal = 0.60;
-    clearcoat = 0.80;
-    let h = fract(sin(floor((in.wp.x + in.wp.z) * 0.20) * 12.98 + floor(in.wp.y * 0.22) * 78.23) * 43758.5);
-    let night_k = select(0.50, 1.85, i32(u.sun_dir.w + 0.5) == 1);
-    if (h > 0.38) {
-      emissive = mix(vec3f(1.0, 0.68, 0.30), vec3f(0.42, 0.80, 1.0), step(0.84, h)) * (0.75 + in.emis * 0.6) * night_k;
+    // M6 True 3D Interior Room Parallax Mapping behind Beirut Architectural Glass!
+    let V_w = normalize(u.cam_pos.xyz - in.wp);
+    let T_w = normalize(cross(vec3f(0.0, 1.0, 0.0), N + vec3f(0.0001, 0.0, 0.0001)));
+    let B_w = cross(N, T_w);
+    let rx_c = dot(in.wp, T_w) * 0.28;
+    let ry_c = in.wp.y * 0.30;
+    let cell = vec2f(floor(rx_c), floor(ry_c));
+    let uv_c = vec2f(fract(rx_c), fract(ry_c));
+    let h = fract(sin(dot(cell, vec2f(12.9898, 78.233))) * 43758.5453);
+    let v_ts = vec3f(dot(-V_w, T_w), dot(-V_w, B_w), max(abs(dot(-V_w, N)), 0.18));
+    let room_d = 0.72;
+    let back_uv = clamp(uv_c + (v_ts.xy / v_ts.z) * room_d, vec2f(0.02), vec2f(0.98));
+    let is_ceil  = v_ts.y > 0.02 && ((1.0 - uv_c.y) / max(v_ts.y, 0.001)) < room_d;
+    let is_floor = v_ts.y < -0.02 && (-uv_c.y / min(v_ts.y, -0.001)) < room_d;
+    let night_k = select(0.55, 2.20, i32(u.sun_dir.w + 0.5) == 1);
+    let room_tint = mix(vec3f(1.0, 0.74, 0.38), vec3f(0.58, 0.84, 1.0), step(0.80, h));
+    var room_col = room_tint * (0.48 + 0.42 * (1.0 - abs(back_uv.x - 0.5) * 1.4));
+    let curtain = clamp(smoothstep(0.16, 0.05, back_uv.x) + smoothstep(0.84, 0.95, back_uv.x), 0.0, 1.0);
+    room_col *= mix(1.0, 0.50, curtain);
+    if (is_ceil) {
+      let lamp_glow = smoothstep(0.32, 0.04, length(back_uv - vec2f(0.5, 0.5)));
+      room_col = room_tint * (0.75 + 1.45 * lamp_glow);
+    } else if (is_floor) {
+      room_col = room_tint * 0.24;
+    }
+    let mul_k = clamp(smoothstep(0.045, 0.022, min(uv_c.x, 1.0 - uv_c.x)) + smoothstep(0.050, 0.022, min(uv_c.y, 1.0 - uv_c.y)), 0.0, 1.0);
+    let g_fres = pow(1.0 - max(dot(N, V_w), 0.0), 3.0);
+    albedo = mix(vec3f(0.018, 0.032, 0.058), vec3f(0.06, 0.065, 0.075), mul_k);
+    rough = mix(0.035, 0.36, mul_k);
+    metal = mix(0.70, 0.85, mul_k);
+    clearcoat = mix(0.92, 0.15, mul_k);
+    if (h > 0.34 && mul_k < 0.5) {
+      emissive = room_col * (1.0 - g_fres * 0.62) * (0.60 + in.emis * 0.45) * night_k;
     }
   } else if (submat == 9) {
     // Beirut Raised Limestone Flagstone Sidewalk Paving Grid (Real PBR Layer 1 + Bevel Joints!)
@@ -812,16 +836,62 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
     rough = clamp(0.68 + 0.24 * bna[1].g, 0.55, 0.94);
     metal = 0.03;
     ao = mix(0.72, 1.0, bna[1].r);
+  } else if (submat == 12) {
+    // M6 Red Mediterranean Terracotta Barrel Roof Tiles (Corrugated Waves + Overlap Courses!)
+    let t_x = (in.wp.x + in.wp.z) * 2.2;
+    let t_y = in.wp.y * 2.4;
+    let wave = sin(t_x * 6.28318);
+    let course = fract(t_y);
+    let tile_id = floor(t_x) * 13.7 + floor(t_y) * 53.1;
+    let tvar = 0.84 + 0.30 * fract(sin(tile_id) * 43758.5453);
+    let step_ao = smoothstep(0.0, 0.16, course);
+    let T_r = normalize(cross(vec3f(0.0, 1.0, 0.0), N + vec3f(0.001, 0.0, 0.001)));
+    N = normalize(N + T_r * (wave * 0.24));
+    albedo = vcol * tvar * mix(0.58, 1.05, step_ao) * (0.90 + 0.12 * wave);
+    rough = clamp(0.72 - 0.08 * wave, 0.55, 0.88);
+    metal = 0.0;
+    ao = mix(0.52, 1.0, step_ao) * (0.85 + 0.15 * wave);
+  } else if (submat == 13) {
+    // M6 Heritage Lebanese Wooden Louvered Shutters & Striped Café Awnings!
+    let slat = fract(in.wp.y * 5.8);
+    let slat_n = (slat - 0.5) * 0.42;
+    let slat_ao = smoothstep(0.0, 0.22, slat) * smoothstep(1.0, 0.86, slat);
+    let stripe = step(0.5, fract((in.wp.x + in.wp.z) * 1.1));
+    let is_awning = abs(N.y) > 0.55;
+    N = normalize(N + vec3f(0.0, select(slat_n, 0.0, is_awning), 0.0));
+    albedo = select(vcol * mix(0.68, 1.06, slat_ao), mix(vcol, vec3f(0.92, 0.88, 0.80), stripe * 0.72), is_awning);
+    rough = select(0.58, 0.78, is_awning);
+    metal = 0.02;
+    clearcoat = select(0.16, 0.0, is_awning);
+    ao = select(mix(0.58, 1.0, slat_ao), 0.92, is_awning);
+  } else if (submat == 14) {
+    // M6 Crisp Illuminated Beirut Boulevard & Shop Fascia Signage!
+    let border = smoothstep(0.08, 0.03, min(min(in.uv.x, 1.0 - in.uv.x), min(in.uv.y, 1.0 - in.uv.y)));
+    let glyph = smoothstep(0.35, 0.55, fract(in.uv.x * 11.0)) * smoothstep(0.20, 0.35, in.uv.y) * smoothstep(0.80, 0.65, in.uv.y);
+    let night_b = select(1.15, 3.10, i32(u.sun_dir.w + 0.5) == 1);
+    albedo = mix(vec3f(0.05, 0.06, 0.09), vcol, clamp(border + glyph * 0.85, 0.0, 1.0));
+    rough = 0.24;
+    metal = 0.45;
+    clearcoat = 0.55;
+    emissive = vcol * (0.28 + 0.95 * glyph + 0.65 * border) * night_b;
   } else if (mat == 0) {
-    // MAT_BEIRUT: Real Poly Haven clay_plaster (Layer 3)
+    // MAT_BEIRUT: Dressed Lebanese Limestone Ashlar + Poly Haven clay_plaster (Layer 3)
     let tex = pow(max(textureSampleGrad(pbr_diff, pbr_samp, w_uv, 3, w_dx, w_dy).rgb, vec3f(0.001)), vec3f(2.2));
     let na = perturb_normal_grad(N, w_uv, w_dx, w_dy, 3, 0.58);
     N = na[0];
     rough = clamp(na[1].g * 0.92, 0.35, 0.92);
     ao = mix(0.60, 1.0, na[1].r);
-    albedo = mix(albedo, albedo * tex * 2.3, 0.75);
+    // Ashlar dressed sandstone block courses (staggered Lebanese masonry joints!)
+    let row = floor(in.wp.y * 0.95);
+    let bx = fract((in.wp.x + in.wp.z) * 0.45 + (row % 2.0) * 0.5);
+    let by = fract(in.wp.y * 0.95);
+    let mortar = smoothstep(0.035, 0.0, min(bx, 1.0 - bx)) + smoothstep(0.05, 0.0, min(by, 1.0 - by));
+    let mk = clamp(mortar, 0.0, 1.0);
+    let bvar = 0.91 + 0.16 * fract(sin(floor((in.wp.x + in.wp.z) * 0.45 + (row % 2.0) * 0.5) * 19.3 + row * 71.7) * 43758.5);
+    albedo = mix(albedo, albedo * tex * 2.3, 0.75) * bvar * mix(1.0, 0.56, mk);
+    ao *= mix(1.0, 0.62, mk);
 
-    if (abs(N.y) < 0.45 && mid != 10) {
+    if (abs(N.y) < 0.45 && mid == 0) {
       let wx = fract((in.wp.x + in.wp.z) * 0.22);
       let wy = fract(in.wp.y * 0.25);
       let slab = smoothstep(0.0, 0.09, wy) * smoothstep(1.0, 0.91, wy);
