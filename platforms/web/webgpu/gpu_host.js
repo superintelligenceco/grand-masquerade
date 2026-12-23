@@ -84,8 +84,8 @@ async function boot() {
 
   // 1. Load Pure Blood WASM (`surface.wasm`) + WGSL Shaders in parallel!
   const [wasmBytes, wgslCode] = await Promise.all([
-    fetch('./surface.wasm').then((r) => r.arrayBuffer()),
-    fetch('./webgpu/shaders.wgsl').then((r) => r.text()),
+    fetch('./surface.wasm?v=3').then((r) => r.arrayBuffer()),
+    fetch('./webgpu/shaders.wgsl?v=3').then((r) => r.text()),
   ]);
 
   const mod = await WebAssembly.compile(wasmBytes);
