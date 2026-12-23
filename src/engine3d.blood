@@ -12,10 +12,10 @@
 /// - Packs contiguous GPU instance & uniform buffers directly for 3-draw-call native WebGPU!
 namespace grand_masquerade
 
-pub const MAX_STATIC_INST: u64 = 1200u64
+pub const MAX_STATIC_INST: u64 = 1024u64
 pub const MAX_TOTAL_INST: u64 = 2048u64
 pub const INST_FLOATS: u64 = 12u64
-pub const UNIFORM_FLOATS: u64 = 48u64
+pub const UNIFORM_FLOATS: u64 = 80u64
 
 pub const MAX_CARS_3D: u64 = 15u64
 pub const MAX_ENEMIES_3D: u64 = 55u64
@@ -45,6 +45,8 @@ pub struct Car3D {
     pub heading: f32
     pub speed: f32
     pub roll: f32
+    pub steer: f32
+    pub wheel_rot: f32
     pub kind: u32     // 0=G-Class, 1=Darak, 2=Crimson GT, 3=Technical, 4=Taxi
     pub max_speed: f32
     pub accel: f32
@@ -237,14 +239,17 @@ pub struct World3D {
 
     // GPU Output Buffers (directly copied to WebGPU with ZERO JS allocations!)
     pub static_count: u32
-    pub static_buf: [f32; 14400] // 1200 * 12 floats
+    pub static_buf: [f32; 12288] // 1024 * 12 floats
     pub inst_count: u32
     pub inst_buf: [f32; 24576]   // 2048 * 12 floats
-    pub uniform_buf: [f32; 48]
+    pub inst_order: [u32; 2048]  // Compact 8KB bucketed index order by mesh_id 0..7!
+    pub mesh_offsets: [u32; 8]
+    pub mesh_counts: [u32; 8]
+    pub uniform_buf: [f32; 80]
 }
 
 fn empty_car() -> Car3D {
-    Car3D { x: 0.0, y: 0.0, z: 0.0, heading: 0.0, speed: 0.0, roll: 0.0, kind: 0u32, max_speed: 60.0, accel: 38.0 }
+    Car3D { x: 0.0, y: 0.0, z: 0.0, heading: 0.0, speed: 0.0, roll: 0.0, steer: 0.0, wheel_rot: 0.0, kind: 0u32, max_speed: 60.0, accel: 38.0 }
 }
 
 fn empty_enemy3d() -> Enemy3D {
@@ -268,7 +273,7 @@ fn empty_blast3d() -> Blast3D {
     Blast3D { active: false, x: 0.0, y: 0.0, z: 0.0, t: 0.0, max_r: 12.0 }
 }
 
-fn push_static(mut w: World3D, x: f32, y: f32, z: f32, rot_y: f32, sx: f32, sy: f32, sz: f32, mat: f32, r: f32, g: f32, b: f32, emis: f32) {
+fn push_static_m(mut w: World3D, mesh_id: u32, x: f32, y: f32, z: f32, rot_y: f32, sx: f32, sy: f32, sz: f32, mat: f32, r: f32, g: f32, b: f32, emis: f32) {
     let idx = w.static_count.to_u64()
     if idx >= MAX_STATIC_INST { return }
     let base = idx * INST_FLOATS
@@ -279,7 +284,7 @@ fn push_static(mut w: World3D, x: f32, y: f32, z: f32, rot_y: f32, sx: f32, sy: 
     w.static_buf[base + 4u64] = sx
     w.static_buf[base + 5u64] = sy
     w.static_buf[base + 6u64] = sz
-    w.static_buf[base + 7u64] = mat
+    w.static_buf[base + 7u64] = mesh_id.to_f32() * 16.0 + mat
     w.static_buf[base + 8u64] = r
     w.static_buf[base + 9u64] = g
     w.static_buf[base + 10u64] = b
@@ -287,7 +292,11 @@ fn push_static(mut w: World3D, x: f32, y: f32, z: f32, rot_y: f32, sx: f32, sy: 
     w.static_count += 1u32
 }
 
-fn push_dyn(mut w: World3D, x: f32, y: f32, z: f32, rot_y: f32, sx: f32, sy: f32, sz: f32, mat: f32, r: f32, g: f32, b: f32, emis: f32) {
+fn push_static(mut w: World3D, x: f32, y: f32, z: f32, rot_y: f32, sx: f32, sy: f32, sz: f32, mat: f32, r: f32, g: f32, b: f32, emis: f32) {
+    push_static_m(mut w, MESH_BEVEL_BOX, x, y, z, rot_y, sx, sy, sz, mat, r, g, b, emis)
+}
+
+fn push_dyn_m(mut w: World3D, mesh_id: u32, x: f32, y: f32, z: f32, rot_y: f32, sx: f32, sy: f32, sz: f32, mat: f32, r: f32, g: f32, b: f32, emis: f32) {
     let idx = w.inst_count.to_u64()
     if idx >= MAX_TOTAL_INST { return }
     let base = idx * INST_FLOATS
@@ -298,12 +307,16 @@ fn push_dyn(mut w: World3D, x: f32, y: f32, z: f32, rot_y: f32, sx: f32, sy: f32
     w.inst_buf[base + 4u64] = sx
     w.inst_buf[base + 5u64] = sy
     w.inst_buf[base + 6u64] = sz
-    w.inst_buf[base + 7u64] = mat
+    w.inst_buf[base + 7u64] = mesh_id.to_f32() * 16.0 + mat
     w.inst_buf[base + 8u64] = r
     w.inst_buf[base + 9u64] = g
     w.inst_buf[base + 10u64] = b
     w.inst_buf[base + 11u64] = emis
     w.inst_count += 1u32
+}
+
+fn push_dyn(mut w: World3D, x: f32, y: f32, z: f32, rot_y: f32, sx: f32, sy: f32, sz: f32, mat: f32, r: f32, g: f32, b: f32, emis: f32) {
+    push_dyn_m(mut w, MESH_BEVEL_BOX, x, y, z, rot_y, sx, sy, sz, mat, r, g, b, emis)
 }
 
 fn add_road_segment(mut w: World3D, x1: f32, z1: f32, x2: f32, z2: f32, width: f32) {
@@ -324,33 +337,39 @@ fn add_road_segment(mut w: World3D, x1: f32, z1: f32, x2: f32, z2: f32, width: f
 
 fn add_palm_static(mut w: World3D, x: f32, z: f32, sc: f32) {
     let y = terrain_h_3d(x, z)
-    push_static(mut w, x, y + 4.8 * sc, z, 0.0, 0.65 * sc, 9.6 * sc, 0.65 * sc, MAT_MATTE, 0.42, 0.30, 0.20, 0.0)
-    push_static(mut w, x, y + 9.8 * sc, z, 0.3, 6.2 * sc, 1.1 * sc, 2.0 * sc, MAT_MATTE, 0.14, 0.44, 0.22, 0.0)
-    push_static(mut w, x, y + 9.8 * sc, z, 1.35, 6.2 * sc, 1.1 * sc, 2.0 * sc, MAT_MATTE, 0.16, 0.48, 0.24, 0.0)
-    push_static(mut w, x, y + 9.8 * sc, z, 2.4, 6.2 * sc, 1.1 * sc, 2.0 * sc, MAT_MATTE, 0.12, 0.40, 0.20, 0.0)
+    let rot = std.f32.sin(x * 0.13 + z * 0.09) * 3.14
+    // Sculpted cylindrical tapered trunk + radial 8-frond swaying palm canopy!
+    push_static_m(mut w, MESH_COLUMN, x, y + 4.9 * sc, z, rot, 0.78 * sc, 10.2 * sc, 0.78 * sc, MAT_CASTLE, 0.46, 0.34, 0.22, 0.0)
+    push_static_m(mut w, MESH_PALM_CANOPY, x, y + 10.2 * sc, z, rot, 9.2 * sc, 4.4 * sc, 9.2 * sc, MAT_MATTE, 0.16, 0.44, 0.20, 0.0)
+    push_static_m(mut w, MESH_PALM_CANOPY, x, y + 10.8 * sc, z, rot + 0.42, 6.8 * sc, 3.6 * sc, 6.8 * sc, MAT_MATTE, 0.20, 0.50, 0.22, 0.0)
 }
 
 fn add_cedar_static(mut w: World3D, x: f32, z: f32, sc: f32) {
     let y = terrain_h_3d(x, z)
-    push_static(mut w, x, y + 3.5 * sc, z, 0.0, 1.1 * sc, 7.0 * sc, 1.1 * sc, MAT_MATTE, 0.38, 0.26, 0.18, 0.0)
-    push_static(mut w, x, y + 6.0 * sc, z, 0.0, 8.6 * sc, 1.8 * sc, 8.6 * sc, MAT_MATTE, 0.09, 0.32, 0.19, 0.0)
-    push_static(mut w, x, y + 8.6 * sc, z, 0.4, 6.4 * sc, 1.6 * sc, 6.4 * sc, MAT_MATTE, 0.11, 0.36, 0.21, 0.0)
-    push_static(mut w, x, y + 11.0 * sc, z, 0.8, 4.0 * sc, 1.4 * sc, 4.0 * sc, MAT_MATTE, 0.13, 0.40, 0.23, 0.0)
+    let rot = std.f32.cos(x * 0.07 - z * 0.11) * 3.14
+    push_static_m(mut w, MESH_COLUMN, x, y + 3.8 * sc, z, rot, 1.3 * sc, 7.8 * sc, 1.3 * sc, MAT_CASTLE, 0.38, 0.26, 0.18, 0.0)
+    push_static_m(mut w, MESH_PALM_CANOPY, x, y + 6.4 * sc, z, rot, 11.4 * sc, 3.4 * sc, 11.4 * sc, MAT_MATTE, 0.10, 0.34, 0.19, 0.0)
+    push_static_m(mut w, MESH_PALM_CANOPY, x, y + 8.8 * sc, z, rot + 0.5, 8.6 * sc, 3.0 * sc, 8.6 * sc, MAT_MATTE, 0.12, 0.38, 0.21, 0.0)
+    push_static_m(mut w, MESH_PALM_CANOPY, x, y + 11.0 * sc, z, rot + 1.0, 5.6 * sc, 2.4 * sc, 5.6 * sc, MAT_MATTE, 0.14, 0.42, 0.23, 0.0)
 }
 
 fn add_lamp_static(mut w: World3D, x: f32, z: f32) {
     let y = terrain_h_3d(x, z)
-    push_static(mut w, x, y + 4.4, z, 0.0, 0.28, 8.8, 0.28, MAT_CAR, 0.14, 0.16, 0.20, 0.0)
-    push_static(mut w, x + 1.0, y + 8.6, z, 0.0, 2.2, 0.22, 0.22, MAT_CAR, 0.14, 0.16, 0.20, 0.0)
-    push_static(mut w, x + 2.0, y + 8.3, z, 0.0, 0.9, 0.6, 0.9, MAT_EMISSIVE, 1.0, 0.72, 0.28, 2.8)
+    push_static_m(mut w, MESH_COLUMN, x, y + 4.4, z, 0.0, 0.32, 8.8, 0.32, MAT_CAR, 0.14, 0.16, 0.20, 0.0)
+    push_static_m(mut w, MESH_BEVEL_BOX, x + 1.1, y + 8.6, z, 0.0, 2.4, 0.20, 0.20, MAT_CAR, 0.14, 0.16, 0.20, 0.0)
+    push_static_m(mut w, MESH_CAPSULE, x + 2.1, y + 8.35, z, 0.0, 0.75, 0.48, 0.75, MAT_EMISSIVE, 1.0, 0.74, 0.32, 3.8)
 }
 
 fn add_beirut_tower(mut w: World3D, x: f32, z: f32, bw: f32, bh: f32, bd: f32, neon_r: f32, neon_g: f32, neon_b: f32) {
     let y = terrain_h_3d(x, z)
-    push_static(mut w, x, y + bh * 0.5 - 0.5, z, 0.0, bw, bh, bd, MAT_BEIRUT, 0.80, 0.72, 0.60, 0.6)
-    push_static(mut w, x, y + bh, z, 0.0, bw + 0.8, 1.0, bd + 0.8, MAT_MATTE, 0.90, 0.85, 0.76, 0.0)
+    // Ground-floor stone podium + Levantine limestone upper mass + roof parapet & cornice
+    push_static_m(mut w, MESH_BEVEL_BOX, x, y + 2.8, z, 0.0, bw + 1.2, 5.8, bd + 1.2, MAT_ROMAN, 0.86, 0.79, 0.68, 0.0)
+    push_static_m(mut w, MESH_BEVEL_BOX, x, y + bh * 0.5 + 1.2, z, 0.0, bw, bh, bd, MAT_BEIRUT, 0.84, 0.76, 0.64, 0.85)
+    push_static_m(mut w, MESH_BEVEL_BOX, x, y + bh + 1.4, z, 0.0, bw + 1.4, 1.2, bd + 1.4, MAT_ROMAN, 0.92, 0.87, 0.78, 0.0)
+    // Rooftop architectural penthouse mechanical box
+    push_static_m(mut w, MESH_BEVEL_BOX, x + bw * 0.12, y + bh + 3.4, z - bd * 0.1, 0.0, bw * 0.45, 3.2, bd * 0.45, MAT_CASTLE, 0.74, 0.70, 0.64, 0.0)
     if neon_r + neon_g + neon_b > 0.1 {
-        push_static(mut w, x, y + bh + 0.9, z, 0.0, bw + 1.0, 0.55, bd + 1.0, MAT_EMISSIVE, neon_r, neon_g, neon_b, 2.4)
+        push_static_m(mut w, MESH_BEVEL_BOX, x, y + bh + 2.3, z, 0.0, bw + 1.6, 0.55, bd + 1.6, MAT_EMISSIVE, neon_r, neon_g, neon_b, 3.2)
     }
 }
 
@@ -370,13 +389,15 @@ fn build_lebanon_static_world(mut w: World3D) {
     add_road_segment(mut w, 255.0, 15.0, 465.0, -265.0, 14.0)
     add_road_segment(mut w, 465.0, -265.0, 165.0, -915.0, 14.0)
 
-    // ── 2. RAOUCHE PIGEON ROCKS (Iconic Beirut Limestone Sea-Arch!) ──────────
+    // ── 2. RAOUCHE PIGEON ROCKS (Sculpted Stratified Limestone Sea-Arch!) ────
     let rx = -225.0
     let rz = 48.0
-    push_static(mut w, rx, 14.0, rz - 14.0, 0.2, 22.0, 32.0, 16.0, MAT_MATTE, 0.76, 0.66, 0.54, 0.0)
-    push_static(mut w, rx + 2.0, 13.0, rz + 14.0, -0.15, 20.0, 30.0, 15.0, MAT_MATTE, 0.74, 0.64, 0.52, 0.0)
-    push_static(mut w, rx + 1.0, 29.0, rz, 0.05, 21.0, 11.0, 42.0, MAT_MATTE, 0.78, 0.68, 0.56, 0.0)
-    push_static(mut w, rx - 22.0, 13.0, rz + 40.0, 0.4, 16.0, 32.0, 16.0, MAT_MATTE, 0.72, 0.62, 0.50, 0.0)
+    push_static_m(mut w, MESH_ROCK, rx, 13.5, rz - 15.0, 0.25, 29.0, 38.0, 24.0, MAT_CASTLE, 0.80, 0.72, 0.60, 0.0)
+    push_static_m(mut w, MESH_ROCK, rx + 2.0, 12.5, rz + 15.0, -0.35, 26.0, 36.0, 22.0, MAT_CASTLE, 0.78, 0.70, 0.58, 0.0)
+    push_static_m(mut w, MESH_ARCH, rx + 1.0, 16.0, rz, 1.57, 36.0, 34.0, 19.0, MAT_CASTLE, 0.82, 0.74, 0.62, 0.0)
+    push_static_m(mut w, MESH_ROCK, rx + 1.0, 30.5, rz, 0.65, 26.0, 14.0, 36.0, MAT_CASTLE, 0.80, 0.72, 0.60, 0.0)
+    push_static_m(mut w, MESH_ROCK, rx - 24.0, 14.0, rz + 42.0, 0.8, 22.0, 42.0, 22.0, MAT_CASTLE, 0.76, 0.68, 0.56, 0.0)
+    push_static_m(mut w, MESH_ROCK, rx - 34.0, 4.5, rz + 18.0, 1.2, 16.0, 12.0, 14.0, MAT_CASTLE, 0.74, 0.66, 0.54, 0.0)
 
     // ── 3. BEIRUT CORNICHE, AHWET EL OUMARA & PALACE OF JUSTICE ──────────────
     for i in 0u32..14u32 {
@@ -384,25 +405,35 @@ fn build_lebanon_static_world(mut w: World3D) {
         let cx = coast_x_3d(pz) + 12.0
         add_palm_static(mut w, cx, pz, 1.12)
         if (i % 2u32) == 0u32 { add_lamp_static(mut w, cx + 11.0, pz + 7.0) }
+        // Corniche limestone promenade sea-wall parapet
+        let wy = terrain_h_3d(cx - 5.0, pz)
+        push_static_m(mut w, MESH_BEVEL_BOX, cx - 5.5, wy + 0.75, pz, 0.0, 1.1, 1.35, 24.0, MAT_ROMAN, 0.86, 0.82, 0.74, 0.0)
     }
 
-    // Ahwet El Oumara Seaside Café overlooking Raouche Rocks
+    // Ahwet El Oumara Seaside Café overlooking Raouche Rocks (Lebanese Arched Arcade!)
     let cy = terrain_h_3d(-126.0, 52.0)
-    push_static(mut w, -126.0, cy + 0.6, 52.0, 0.0, 26.0, 1.4, 34.0, MAT_MATTE, 0.90, 0.85, 0.76, 0.0)
-    push_static(mut w, -121.0, cy + 4.6, 52.0, 0.0, 14.0, 7.6, 22.0, MAT_BEIRUT, 0.85, 0.76, 0.62, 0.8)
+    push_static_m(mut w, MESH_BEVEL_BOX, -126.0, cy + 0.6, 52.0, 0.0, 28.0, 1.4, 36.0, MAT_ROMAN, 0.90, 0.86, 0.78, 0.0)
+    push_static_m(mut w, MESH_BEVEL_BOX, -120.0, cy + 4.8, 52.0, 0.0, 14.0, 7.8, 24.0, MAT_BEIRUT, 0.88, 0.78, 0.64, 0.9)
+    // 3 Curved Levantine Archways along the seaside veranda!
+    push_static_m(mut w, MESH_ARCH, -128.5, cy + 4.6, 43.0, 1.57, 7.6, 7.4, 1.4, MAT_ROMAN, 0.92, 0.85, 0.72, 0.0)
+    push_static_m(mut w, MESH_ARCH, -128.5, cy + 4.6, 52.0, 1.57, 7.6, 7.4, 1.4, MAT_ROMAN, 0.92, 0.85, 0.72, 0.0)
+    push_static_m(mut w, MESH_ARCH, -128.5, cy + 4.6, 61.0, 1.57, 7.6, 7.4, 1.4, MAT_ROMAN, 0.92, 0.85, 0.72, 0.0)
     // Glowing golden neon sign bar for Ahwet El Oumara
-    push_static(mut w, -128.0, cy + 9.2, 52.0, 0.0, 0.6, 2.2, 16.0, MAT_EMISSIVE, 1.0, 0.72, 0.16, 3.0)
-    push_static(mut w, -133.0, cy + 4.4, 42.0, 0.0, 5.2, 0.7, 5.2, MAT_MATTE, 0.74, 0.12, 0.16, 0.0)
-    push_static(mut w, -133.0, cy + 4.4, 52.0, 0.0, 5.2, 0.7, 5.2, MAT_MATTE, 0.74, 0.12, 0.16, 0.0)
-    push_static(mut w, -133.0, cy + 4.4, 62.0, 0.0, 5.2, 0.7, 5.2, MAT_MATTE, 0.74, 0.12, 0.16, 0.0)
+    push_static_m(mut w, MESH_BEVEL_BOX, -128.5, cy + 9.4, 52.0, 0.0, 0.6, 1.8, 16.0, MAT_EMISSIVE, 1.0, 0.72, 0.16, 3.8)
+    // Red seaside café parasols on slender poles
+    for ui in 0u32..3u32 {
+        let uz = 42.0 + ui.to_f32() * 10.0
+        push_static_m(mut w, MESH_COLUMN, -134.0, cy + 2.6, uz, 0.0, 0.25, 3.6, 0.25, MAT_CAR, 0.25, 0.26, 0.28, 0.0)
+        push_static_m(mut w, MESH_PALM_CANOPY, -134.0, cy + 4.5, uz, 0.0, 5.8, 1.6, 5.8, MAT_CAR, 0.78, 0.12, 0.16, 0.0)
+    }
 
-    // Beirut Palace of Justice (Courthouse — Act I Prologue!)
+    // Beirut Palace of Justice (Courthouse — Act I Prologue! Real Fluted Corinthian Columns!)
     let jy = terrain_h_3d(-50.0, 82.0)
-    push_static(mut w, -50.0, jy + 1.1, 82.0, 0.0, 42.0, 2.2, 32.0, MAT_MATTE, 0.90, 0.86, 0.78, 0.0)
-    push_static(mut w, -50.0, jy + 11.0, 84.0, 0.0, 34.0, 18.0, 22.0, MAT_ROMAN, 0.88, 0.83, 0.74, 0.0)
+    push_static_m(mut w, MESH_BEVEL_BOX, -50.0, jy + 1.1, 82.0, 0.0, 42.0, 2.2, 32.0, MAT_ROMAN, 0.90, 0.86, 0.78, 0.0)
+    push_static_m(mut w, MESH_BEVEL_BOX, -50.0, jy + 11.0, 84.0, 0.0, 34.0, 18.0, 22.0, MAT_ROMAN, 0.88, 0.83, 0.74, 0.0)
     for ci in 0u32..6u32 {
         let col_x = -63.0 + ci.to_f32() * 5.2
-        push_static(mut w, col_x, jy + 10.0, 71.0, 0.0, 1.8, 16.0, 1.8, MAT_ROMAN, 0.92, 0.88, 0.80, 0.0)
+        push_static_m(mut w, MESH_COLUMN, col_x, jy + 10.2, 71.0, 0.0, 2.2, 16.4, 2.2, MAT_ROMAN, 0.94, 0.90, 0.82, 0.0)
     }
     push_static(mut w, -50.0, jy + 19.8, 71.0, 0.0, 35.0, 2.8, 4.2, MAT_MATTE, 0.92, 0.88, 0.80, 0.0)
     push_static(mut w, -50.0, jy + 20.0, 68.7, 0.0, 20.0, 1.4, 0.4, MAT_EMISSIVE, 0.25, 0.76, 1.0, 2.6)
@@ -466,11 +497,10 @@ fn build_lebanon_static_world(mut w: World3D) {
 
     // ── 9. BAALBEK — MONUMENTAL ROMAN TEMPLE OF JUPITER & BACCHUS! ───────────
     let bky = terrain_h_3d(465.0, -265.0)
-    push_static(mut w, 465.0, bky + 3.2, -265.0, 0.0, 66.0, 6.5, 42.0, MAT_ROMAN, 0.82, 0.62, 0.42, 0.0)
+    push_static_m(mut w, MESH_BEVEL_BOX, 465.0, bky + 3.2, -265.0, 0.0, 66.0, 6.5, 42.0, MAT_ROMAN, 0.84, 0.66, 0.46, 0.0)
     for i in 0u32..6u32 {
         let col_x = 441.0 + i.to_f32() * 9.6
-        push_static(mut w, col_x, bky + 24.0, -275.0, 0.0, 4.4, 36.0, 4.4, MAT_ROMAN, 0.86, 0.66, 0.44, 0.0)
-        push_static(mut w, col_x, bky + 42.8, -275.0, 0.0, 6.4, 3.0, 6.4, MAT_ROMAN, 0.88, 0.68, 0.46, 0.0)
+        push_static_m(mut w, MESH_COLUMN, col_x, bky + 24.8, -275.0, 0.0, 5.2, 38.0, 5.2, MAT_ROMAN, 0.88, 0.70, 0.48, 0.0)
     }
     push_static(mut w, 465.0, bky + 46.8, -275.0, 0.0, 60.0, 5.2, 7.6, MAT_ROMAN, 0.86, 0.65, 0.43, 0.0)
     push_static(mut w, 469.0, bky + 16.0, -253.0, 0.0, 34.0, 22.0, 22.0, MAT_ROMAN, 0.80, 0.58, 0.38, 0.0)
@@ -498,11 +528,9 @@ fn build_lebanon_static_world(mut w: World3D) {
     push_static(mut w, -211.0, 14.5, 367.0, 0.0, 12.0, 26.0, 12.0, MAT_CASTLE, 0.74, 0.68, 0.57, 0.0)
     push_static(mut w, -134.0, 12.0, 375.0, 0.0, 0.6, 2.0, 18.0, MAT_EMISSIVE, 0.35, 0.68, 1.0, 2.8)
 
-    // ── 12. TYRE ROMAN ARCH & SOUTHERN BORDER ────────────────────────────────
+    // ── 12. TYRE ROMAN TRIUMPHAL ARCH & SOUTHERN BORDER ──────────────────────
     let tyy = terrain_h_3d(-165.0, 735.0)
-    push_static(mut w, -176.0, tyy + 8.0, 735.0, 0.0, 5.0, 16.0, 6.0, MAT_ROMAN, 0.84, 0.68, 0.50, 0.0)
-    push_static(mut w, -154.0, tyy + 8.0, 735.0, 0.0, 5.0, 16.0, 6.0, MAT_ROMAN, 0.84, 0.68, 0.50, 0.0)
-    push_static(mut w, -165.0, tyy + 18.0, 735.0, 0.0, 28.0, 5.0, 6.5, MAT_ROMAN, 0.86, 0.70, 0.52, 0.0)
+    push_static_m(mut w, MESH_ARCH, -165.0, tyy + 11.0, 735.0, 0.0, 28.0, 22.0, 6.8, MAT_ROMAN, 0.86, 0.70, 0.52, 0.0)
     push_static(mut w, -165.0, tyy + 21.8, 735.0, 0.0, 20.0, 1.8, 0.6, MAT_EMISSIVE, 1.0, 0.32, 0.44, 2.8)
     for k in 0u32..4u32 { add_palm_static(mut w, -189.0, 705.0 + k.to_f32() * 20.0, 1.15) }
 }
@@ -521,7 +549,7 @@ fn spawn_car(mut w: World3D, idx: u64, kind: u32, x: f32, z: f32, heading: f32) 
         _    => 38.0,
     }
     w.cars[idx] = Car3D {
-        x, y: terrain_h_3d(x, z), z, heading, speed: 0.0, roll: 0.0,
+        x, y: terrain_h_3d(x, z), z, heading, speed: 0.0, roll: 0.0, steer: 0.0, wheel_rot: 0.0,
         kind, max_speed: max_s, accel: acc,
     }
 }
@@ -546,10 +574,13 @@ pub fn World3D.new() -> World3D {
         projs: [empty_proj3d(); 64],
         blasts: [empty_blast3d(); 16],
         static_count: 0u32,
-        static_buf: [0.0; 14400],
+        static_buf: [0.0; 12288],
         inst_count: 0u32,
         inst_buf: [0.0; 24576],
-        uniform_buf: [0.0; 48],
+        inst_order: [0u32; 2048],
+        mesh_offsets: [0u32; 8],
+        mesh_counts: [0u32; 8],
+        uniform_buf: [0.0; 80],
     }
     build_lebanon_static_world(mut w)
 
@@ -671,6 +702,70 @@ fn write_camera_matrices(mut w: World3D, cx: f32, cy: f32, cz: f32, tx: f32, ty:
     w.uniform_buf[29u64] = cy
     w.uniform_buf[30u64] = cz
     w.uniform_buf[31u64] = w.time_s
+}
+
+// Texel-Snapped 2048x2048 Directional Sun Shadow Map Orthographic VP Matrix -> uniform_buf[32..48]
+fn write_shadow_matrix(mut w: World3D, focus_x: f32, focus_z: f32, sdx: f32, sdy: f32, sdz: f32) {
+    // Ensure light is never too horizontal so long shadows stay crisp without grazing artifacts
+    let ly0 = if sdy < 0.24 { 0.24 } else { sdy }
+    let ll = std.f32.sqrt(sdx * sdx + ly0 * ly0 + sdz * sdz)
+    let linv = if ll > 0.0001 { 1.0 / ll } else { 1.0 }
+    let lx = sdx * linv
+    let ly = ly0 * linv
+    let lz = sdz * linv
+
+    // Forward direction of light rays (from sun toward scene)
+    let fx = -lx; let fy = -ly; let fz = -lz
+    // Right = normalize(cross(forward, up(0,1,0))) = (-fz, 0, fx)
+    let rx0 = -fz; let rz0 = fx
+    let rl = std.f32.sqrt(rx0 * rx0 + rz0 * rz0)
+    let rinv = if rl > 0.0001 { 1.0 / rl } else { 1.0 }
+    let rx = rx0 * rinv; let rz = rz0 * rinv
+    // Up = cross(right, forward)
+    let ux = -rz * fy
+    let uy = rz * fx - rx * fz
+    let uz = rx * fy
+
+    let half_ext = 155.0
+    let texel = (half_ext * 2.0) / 2048.0
+    // Snap focus point in light space to texel boundaries (eliminates shadow swimming!)
+    let snap_r = std.f32.floor((focus_x * rx + focus_z * rz) / texel) * texel
+    let snap_u = std.f32.floor((focus_x * ux + focus_z * uz) / texel) * texel
+    let snap_f = focus_x * fx + focus_z * fz
+
+    let ex = rx * snap_r + ux * snap_u + fx * (snap_f - 280.0)
+    let ey = uy * snap_u + fy * (snap_f - 280.0) + 18.0
+    let ez = rz * snap_r + uz * snap_u + fz * (snap_f - 280.0)
+
+    let inv_h = 1.0 / half_ext
+    let near_l = 10.0
+    let far_l = 580.0
+    let inv_d = 1.0 / (far_l - near_l)
+
+    let tx = -(rx * ex + rz * ez) * inv_h
+    let ty = -(ux * ex + uy * ey + uz * ez) * inv_h
+    let tz = (-(fx * ex + fy * ey + fz * ez) - near_l) * inv_d
+
+    // Column-major 4x4 ortho VP -> uniform_buf[32..48]
+    w.uniform_buf[32u64] = rx * inv_h
+    w.uniform_buf[33u64] = ux * inv_h
+    w.uniform_buf[34u64] = fx * inv_d
+    w.uniform_buf[35u64] = 0.0
+
+    w.uniform_buf[36u64] = 0.0
+    w.uniform_buf[37u64] = uy * inv_h
+    w.uniform_buf[38u64] = fy * inv_d
+    w.uniform_buf[39u64] = 0.0
+
+    w.uniform_buf[40u64] = rz * inv_h
+    w.uniform_buf[41u64] = uz * inv_h
+    w.uniform_buf[42u64] = fz * inv_d
+    w.uniform_buf[43u64] = 0.0
+
+    w.uniform_buf[44u64] = tx
+    w.uniform_buf[45u64] = ty
+    w.uniform_buf[46u64] = tz
+    w.uniform_buf[47u64] = 1.0
 }
 
 fn spawn_blast_3d(mut w: World3D, x: f32, y: f32, z: f32, radius: f32, dmg: f32, from_player: bool) {
@@ -802,51 +897,80 @@ fn clamp_world_pos(x: f32, z: f32) -> (f32, f32) {
 
 fn pack_character_3d(mut w: World3D, x: f32, y: f32, z: f32, yaw: f32, walk_spd: f32, phase: f32, jr: f32, jg: f32, jb: f32, sc: f32, is_boss: bool) {
     let s = if walk_spd > 12.0 { 1.0 } else { walk_spd / 12.0 }
-    let swing = std.f32.sin(w.time_s * 11.0 + phase) * 0.22 * s
+    let swing = std.f32.sin(w.time_s * 10.5 + phase) * 0.26 * s
+    let bob = std.f32.abs(std.f32.cos(w.time_s * 10.5 + phase)) * 0.05 * s
     let cs = std.f32.cos(yaw)
     let sn = std.f32.sin(yaw)
 
-    // Legs + Torso + Head + Rifle
-    push_dyn(mut w, x - cs * 0.22 * sc + sn * swing, y + 0.50 * sc, z + sn * 0.22 * sc + cs * swing, yaw, 0.32 * sc, 1.0 * sc, 0.34 * sc, MAT_MATTE, 0.10, 0.12, 0.16, 0.0)
-    push_dyn(mut w, x + cs * 0.22 * sc - sn * swing, y + 0.50 * sc, z - sn * 0.22 * sc - cs * swing, yaw, 0.32 * sc, 1.0 * sc, 0.34 * sc, MAT_MATTE, 0.10, 0.12, 0.16, 0.0)
-    push_dyn(mut w, x, y + 1.42 * sc, z, yaw, 0.84 * sc, 0.94 * sc, 0.46 * sc, MAT_MATTE, jr, jg, jb, 0.0)
-    push_dyn(mut w, x, y + 2.15 * sc, z, yaw, 0.48 * sc, 0.50 * sc, 0.48 * sc, MAT_MATTE, 0.82, 0.62, 0.48, 0.0)
-    push_dyn(mut w, x + cs * 0.44 * sc + sn * 0.65 * sc, y + 1.46 * sc, z - sn * 0.44 * sc + cs * 0.65 * sc, yaw, 0.16 * sc, 0.18 * sc, 1.15 * sc, MAT_CAR, 0.16, 0.18, 0.22, 0.0)
+    // Smooth sculpted organic capsule legs, tailored torso, arms, head & weapon!
+    push_dyn_m(mut w, MESH_CAPSULE, x - cs * 0.20 * sc + sn * swing, y + 0.50 * sc, z + sn * 0.20 * sc + cs * swing, yaw, 0.28 * sc, 1.02 * sc, 0.30 * sc, MAT_MATTE, 0.10, 0.11, 0.14, 0.0)
+    push_dyn_m(mut w, MESH_CAPSULE, x + cs * 0.20 * sc - sn * swing, y + 0.50 * sc, z - sn * 0.20 * sc - cs * swing, yaw, 0.28 * sc, 1.02 * sc, 0.30 * sc, MAT_MATTE, 0.10, 0.11, 0.14, 0.0)
+    push_dyn_m(mut w, MESH_CAPSULE, x, y + (1.38 + bob) * sc, z, yaw, 0.72 * sc, 0.96 * sc, 0.42 * sc, MAT_MATTE, jr, jg, jb, 0.0)
+    // Arms
+    push_dyn_m(mut w, MESH_CAPSULE, x - cs * 0.44 * sc - sn * swing * 0.6, y + (1.32 + bob) * sc, z + sn * 0.44 * sc - cs * swing * 0.6, yaw, 0.22 * sc, 0.74 * sc, 0.22 * sc, MAT_MATTE, jr * 0.92, jg * 0.92, jb * 0.92, 0.0)
+    push_dyn_m(mut w, MESH_CAPSULE, x + cs * 0.44 * sc + sn * swing * 0.6, y + (1.32 + bob) * sc, z - sn * 0.44 * sc + cs * swing * 0.6, yaw, 0.22 * sc, 0.74 * sc, 0.22 * sc, MAT_MATTE, jr * 0.92, jg * 0.92, jb * 0.92, 0.0)
+    // Sculpted Head + Dark Hair Crown
+    push_dyn_m(mut w, MESH_CAPSULE, x, y + (2.06 + bob) * sc, z, yaw, 0.38 * sc, 0.44 * sc, 0.40 * sc, MAT_MATTE, 0.80, 0.60, 0.46, 0.0)
+    push_dyn_m(mut w, MESH_CAPSULE, x - sn * 0.02 * sc, y + (2.22 + bob) * sc, z - cs * 0.02 * sc, yaw, 0.40 * sc, 0.20 * sc, 0.42 * sc, MAT_MATTE, 0.10, 0.08, 0.07, 0.0)
+    // Tactical Weapon (only if armed: sc >= 0.98)
+    if sc >= 0.98 {
+        push_dyn_m(mut w, MESH_BEVEL_BOX, x + cs * 0.40 * sc + sn * 0.58 * sc, y + (1.42 + bob) * sc, z - sn * 0.40 * sc + cs * 0.58 * sc, yaw, 0.12 * sc, 0.16 * sc, 1.08 * sc, MAT_CAR, 0.14, 0.16, 0.20, 0.0)
+    }
     if is_boss {
-        push_dyn(mut w, x, y + 0.14, z, w.time_s * 2.0, 2.8, 0.12, 2.8, MAT_EMISSIVE, 1.0, 0.12, 0.26, 3.2)
+        push_dyn_m(mut w, MESH_CAPSULE, x, y + 0.14, z, w.time_s * 2.0, 2.8, 0.10, 2.8, MAT_EMISSIVE, 1.0, 0.12, 0.26, 3.6)
     }
 }
 
 fn pack_car_3d(mut w: World3D, c: Car3D) {
-    let (br, bg, bb, bw, bh, bl, ch): (f32, f32, f32, f32, f32, f32, f32) = match c.kind {
-        0u32 => (0.08, 0.10, 0.14, 2.4, 1.45, 5.0, 0.92), // Eliya's Matte-Black G-Class
-        1u32 => (0.92, 0.95, 0.98, 2.2, 1.00, 4.9, 0.72), // Lebanese Darak Cruiser
-        2u32 => (0.86, 0.12, 0.16, 2.3, 0.78, 4.9, 0.56), // Beirut Crimson GT Supercar
-        3u32 => (0.48, 0.42, 0.32, 2.4, 1.15, 5.3, 0.80), // Syndicate Armored 4x4
-        _    => (0.88, 0.90, 0.92, 2.1, 0.95, 4.6, 0.68), // Beirut Taxi
+    let (br, bg, bb, bw, bh, bl, wr): (f32, f32, f32, f32, f32, f32, f32) = match c.kind {
+        0u32 => (0.07, 0.08, 0.11, 2.42, 2.08, 5.15, 0.92), // Eliya's Matte-Black G-Class
+        1u32 => (0.94, 0.96, 0.98, 2.20, 1.62, 5.05, 0.78), // Lebanese Darak Cruiser
+        2u32 => (0.86, 0.10, 0.14, 2.34, 1.32, 4.95, 0.74), // Beirut Crimson GT Supercar
+        3u32 => (0.44, 0.39, 0.30, 2.46, 1.88, 5.35, 0.94), // Syndicate Armored 4x4
+        _    => (0.90, 0.90, 0.88, 2.12, 1.56, 4.70, 0.74), // Beirut Taxi
     }
     let sn = std.f32.sin(c.heading)
     let cs = std.f32.cos(c.heading)
 
-    // Chassis + Greenhouse Cabin + Headlights + Taillights
-    push_dyn(mut w, c.x, c.y + 0.52 + bh * 0.5, c.z, c.heading, bw, bh, bl, MAT_CAR, br, bg, bb, 0.0)
-    push_dyn(mut w, c.x - sn * 0.18, c.y + 0.52 + bh + ch * 0.46, c.z - cs * 0.18, c.heading, bw * 0.86, ch, bl * 0.54, MAT_CITADEL, 0.06, 0.10, 0.16, 0.2)
-    // Glowing Headlights & Red Taillights
-    let fx = c.x + sn * (bl * 0.51)
-    let fz = c.z + cs * (bl * 0.51)
-    push_dyn(mut w, fx, c.y + 0.92, fz, c.heading, bw * 0.82, 0.24, 0.18, MAT_EMISSIVE, 0.95, 0.98, 1.0, 3.6)
-    let rx = c.x - sn * (bl * 0.51)
-    let rz = c.z - cs * (bl * 0.51)
-    push_dyn(mut w, rx, c.y + 0.95, rz, c.heading, bw * 0.84, 0.24, 0.18, MAT_EMISSIVE, 1.0, 0.10, 0.18, 3.4)
+    // 1. Sculpted Aerodynamic Car Body (MESH_CAR_BODY) with glossy metallic clearcoat!
+    push_dyn_m(mut w, MESH_CAR_BODY, c.x, c.y + wr * 0.44 + bh * 0.50, c.z, c.heading, bw, bh, bl, MAT_CAR, br, bg, bb, 0.0)
+    // Dark Tinted Windshield & Side Glass Cabin Shell
+    push_dyn_m(mut w, MESH_CAR_BODY, c.x - sn * 0.10, c.y + wr * 0.44 + bh * 0.55, c.z - cs * 0.10, c.heading, bw * 0.92, bh * 0.94, bl * 0.56, MAT_CITADEL, 0.05, 0.08, 0.13, 0.05)
 
-    // Darak Alternating Volumetric Red/Blue Lightbar!
+    // 2. Four Independent Sculpted 3D Wheels (MESH_WHEEL) — front wheels steer, all 4 spin!
+    let wx_off = bw * 0.48
+    let wz_front = bl * 0.32
+    let wz_rear = -bl * 0.31
+    let wy = c.y + wr * 0.50
+    let w_thick = 0.34
+    let f_yaw = c.heading + c.steer * 0.38
+    // Front Left & Right
+    push_dyn_m(mut w, MESH_WHEEL, c.x - cs * wx_off + sn * wz_front, wy, c.z + sn * wx_off + cs * wz_front, f_yaw, w_thick, wr, wr, MAT_CAR, 0.12, 0.13, 0.15, c.wheel_rot)
+    push_dyn_m(mut w, MESH_WHEEL, c.x + cs * wx_off + sn * wz_front, wy, c.z - sn * wx_off + cs * wz_front, f_yaw, w_thick, wr, wr, MAT_CAR, 0.12, 0.13, 0.15, c.wheel_rot)
+    // Rear Left & Right
+    push_dyn_m(mut w, MESH_WHEEL, c.x - cs * wx_off + sn * wz_rear,  wy, c.z + sn * wx_off + cs * wz_rear,  c.heading, w_thick, wr, wr, MAT_CAR, 0.12, 0.13, 0.15, c.wheel_rot)
+    push_dyn_m(mut w, MESH_WHEEL, c.x + cs * wx_off + sn * wz_rear,  wy, c.z - sn * wx_off + cs * wz_rear,  c.heading, w_thick, wr, wr, MAT_CAR, 0.12, 0.13, 0.15, c.wheel_rot)
+
+    // 3. Dual Sculpted LED Headlights & Crimson Taillights (triggers HDR Bloom!)
+    let fx = c.x + sn * (bl * 0.495)
+    let fz = c.z + cs * (bl * 0.495)
+    let hl_y = c.y + wr * 0.48 + bh * 0.32
+    let hl_off = bw * 0.33
+    push_dyn_m(mut w, MESH_CAPSULE, fx - cs * hl_off, hl_y, fz + sn * hl_off, c.heading, 0.40, 0.22, 0.18, MAT_EMISSIVE, 1.0, 0.96, 0.88, 5.2)
+    push_dyn_m(mut w, MESH_CAPSULE, fx + cs * hl_off, hl_y, fz - sn * hl_off, c.heading, 0.40, 0.22, 0.18, MAT_EMISSIVE, 1.0, 0.96, 0.88, 5.2)
+    let rx = c.x - sn * (bl * 0.495)
+    let rz = c.z - cs * (bl * 0.495)
+    push_dyn_m(mut w, MESH_BEVEL_BOX, rx - cs * hl_off, hl_y + 0.04, rz + sn * hl_off, c.heading, 0.46, 0.20, 0.16, MAT_EMISSIVE, 1.0, 0.08, 0.12, 4.6)
+    push_dyn_m(mut w, MESH_BEVEL_BOX, rx + cs * hl_off, hl_y + 0.04, rz - sn * hl_off, c.heading, 0.46, 0.20, 0.16, MAT_EMISSIVE, 1.0, 0.08, 0.12, 4.6)
+
+    // 4. Darak Alternating Volumetric Red/Blue Lightbar or Taxi Roof Sign!
     if c.kind == 1u32 {
         let flip = std.f32.sin(w.time_s * 14.0) > 0.0
-        let bar_y = c.y + 0.52 + bh + ch + 0.18
-        push_dyn(mut w, c.x - cs * 0.42, bar_y, c.z + sn * 0.42, c.heading, 0.72, 0.24, 0.36, MAT_EMISSIVE, 1.0, 0.10, 0.20, if flip { 5.5 } else { 0.4 })
-        push_dyn(mut w, c.x + cs * 0.42, bar_y, c.z - sn * 0.42, c.heading, 0.72, 0.24, 0.36, MAT_EMISSIVE, 0.12, 0.62, 1.0, if !flip { 5.5 } else { 0.4 })
+        let bar_y = c.y + wr * 0.44 + bh + 0.14
+        push_dyn_m(mut w, MESH_BEVEL_BOX, c.x - cs * 0.42, bar_y, c.z + sn * 0.42, c.heading, 0.72, 0.22, 0.34, MAT_EMISSIVE, 1.0, 0.08, 0.18, if flip { 7.5 } else { 0.4 })
+        push_dyn_m(mut w, MESH_BEVEL_BOX, c.x + cs * 0.42, bar_y, c.z - sn * 0.42, c.heading, 0.72, 0.22, 0.34, MAT_EMISSIVE, 0.10, 0.56, 1.0, if !flip { 7.5 } else { 0.4 })
     } else if c.kind == 4u32 {
-        push_dyn(mut w, c.x, c.y + 0.52 + bh + ch + 0.16, c.z, c.heading, 0.82, 0.24, 0.34, MAT_EMISSIVE, 1.0, 0.84, 0.16, 2.8)
+        push_dyn_m(mut w, MESH_BEVEL_BOX, c.x, c.y + wr * 0.44 + bh + 0.14, c.z, c.heading, 0.78, 0.22, 0.32, MAT_EMISSIVE, 1.0, 0.84, 0.16, 3.8)
     }
 }
 
@@ -936,6 +1060,8 @@ pub fn step_world3d(
             if w.cars[ci].speed < -22.0 { w.cars[ci].speed = -22.0 }
 
             let spd_abs = std.f32.abs(w.cars[ci].speed)
+            w.cars[ci].steer = w.cars[ci].steer * (1.0 - dt * 8.0) - side_in * dt * 8.0
+            w.cars[ci].wheel_rot += w.cars[ci].speed * dt * 2.4
             if spd_abs > 0.8 {
                 let sf = if spd_abs > 14.0 { 1.0 } else { spd_abs / 14.0 }
                 let ds = if w.cars[ci].speed >= 0.0 { 1.0 } else { -1.0 }
@@ -1193,29 +1319,70 @@ pub fn step_world3d(
     let shy = if w.shake > 0.01 { std.f32.cos(w.time_s * 54.0) * w.shake } else { 0.0 }
     write_camera_matrices(mut w, w.cam_x + shx, w.cam_y + shy, w.cam_z, look_x, look_y, look_z, aspect)
 
-    // Sun Direction & Time-of-Day Preset -> uniform_buf[32..36]
+    // Autonomous Beirut Corniche Traffic (Cars 3 & 4 cruise along the coastal boulevard when unoccupied!)
+    for tc in 3u64..5u64 {
+        if w.active_car != tc.to_i32() {
+            let dir = if tc == 3u64 { -1.0 } else { 1.0 }
+            w.cars[tc].speed = 13.5 * dir
+            w.cars[tc].z += w.cars[tc].speed * dt
+            if w.cars[tc].z < -175.0 { w.cars[tc].z = 165.0 }
+            if w.cars[tc].z > 165.0 { w.cars[tc].z = -175.0 }
+            w.cars[tc].x = coast_x_3d(w.cars[tc].z) + (if tc == 3u64 { 31.0 } else { 37.5 })
+            w.cars[tc].y = terrain_h_3d(w.cars[tc].x, w.cars[tc].z)
+            w.cars[tc].heading = if dir < 0.0 { 3.1415926 } else { 0.0 }
+            w.cars[tc].wheel_rot += w.cars[tc].speed * dt * 2.4
+        }
+    }
+
+    // Sun Direction & Time-of-Day Preset
     let (sdx, sdy, sdz): (f32, f32, f32) = match w.time_preset {
-        0u32 => (-0.84, 0.13, -0.52), // Beirut Golden Hour Sunset over Mediterranean Sea!
-        1u32 => (-0.60, 0.35, -0.72), // Beirut Neon Night (Moonlit)
-        2u32 => (0.88, 0.24, 0.40),   // Mediterranean Dawn
+        0u32 => (-0.82, 0.22, -0.52), // Beirut Golden Hour Sunset over Mediterranean Sea!
+        1u32 => (-0.56, 0.42, -0.71), // Beirut Neon Night (Moonlit)
+        2u32 => (0.86, 0.28, 0.42),   // Mediterranean Dawn
         _    => (0.35, 0.86, 0.36),   // High Noon Cedars
     }
-    w.uniform_buf[32u64] = sdx
-    w.uniform_buf[33u64] = sdy
-    w.uniform_buf[34u64] = sdz
-    w.uniform_buf[35u64] = w.time_preset.to_f32()
 
-    // Darak Siren Dynamic Point Light -> uniform_buf[36..40]
-    w.uniform_buf[36u64] = w.cars[1u64].x
-    w.uniform_buf[37u64] = w.cars[1u64].y + 2.8
-    w.uniform_buf[38u64] = w.cars[1u64].z
-    w.uniform_buf[39u64] = std.f32.sin(w.time_s * 14.0)
+    // Compute Texel-Snapped 2048x2048 Directional Shadow Map Matrix IN PURE BLOOD -> uniform_buf[32..48]
+    write_shadow_matrix(mut w, look_x, look_z, sdx, sdy, sdz)
 
-    // Muzzle / RPG Fireball Dynamic Point Light -> uniform_buf[40..44]
-    w.uniform_buf[40u64] = w.muzzle_x
-    w.uniform_buf[41u64] = w.muzzle_y
-    w.uniform_buf[42u64] = w.muzzle_z
-    w.uniform_buf[43u64] = w.muzzle_t * 3.2
+    // Sun Direction & Time Preset -> uniform_buf[48..52]
+    w.uniform_buf[48u64] = sdx
+    w.uniform_buf[49u64] = sdy
+    w.uniform_buf[50u64] = sdz
+    w.uniform_buf[51u64] = w.time_preset.to_f32()
+
+    // Darak Siren Dynamic Point Light -> uniform_buf[52..56]
+    w.uniform_buf[52u64] = w.cars[1u64].x
+    w.uniform_buf[53u64] = w.cars[1u64].y + 2.8
+    w.uniform_buf[54u64] = w.cars[1u64].z
+    w.uniform_buf[55u64] = std.f32.sin(w.time_s * 14.0)
+
+    // Muzzle / RPG Fireball Dynamic Point Light -> uniform_buf[56..60]
+    w.uniform_buf[56u64] = w.muzzle_x
+    w.uniform_buf[57u64] = w.muzzle_y
+    w.uniform_buf[58u64] = w.muzzle_z
+    w.uniform_buf[59u64] = w.muzzle_t * 3.5
+
+    // Active Car / G-Class Dual Xenon Headlight Cone -> uniform_buf[60..64]
+    let hl_ci = if w.active_car >= 0 { w.active_car.to_u64() } else { 0u64 }
+    w.uniform_buf[60u64] = w.cars[hl_ci].x + std.f32.sin(w.cars[hl_ci].heading) * 2.6
+    w.uniform_buf[61u64] = w.cars[hl_ci].y + 1.25
+    w.uniform_buf[62u64] = w.cars[hl_ci].z + std.f32.cos(w.cars[hl_ci].heading) * 2.6
+    w.uniform_buf[63u64] = w.cars[hl_ci].heading
+
+    // Nearest Beirut Corniche Sodium Lamppost + Wetness Factor -> uniform_buf[64..68]
+    let lamp_z = std.f32.floor((w.pz + 25.0) / 50.0) * 50.0 + 7.0
+    let lamp_x = coast_x_3d(lamp_z) + 25.0
+    w.uniform_buf[64u64] = lamp_x
+    w.uniform_buf[65u64] = terrain_h_3d(lamp_x, lamp_z) + 8.3
+    w.uniform_buf[66u64] = lamp_z
+    w.uniform_buf[67u64] = if w.time_preset == 1u32 { 0.85 } else { 0.52 }
+
+    // Viewport / Shadow / Exposure Params -> uniform_buf[68..72]
+    w.uniform_buf[68u64] = 0.5
+    w.uniform_buf[69u64] = 2800.0
+    w.uniform_buf[70u64] = 2048.0
+    w.uniform_buf[71u64] = 1.15
 
     // ── Pack GPU Instance Buffer (Static Lebanon + All Dynamic 3D Entities) ──
     let sc_floats = w.static_count.to_u64() * INST_FLOATS
@@ -1274,14 +1441,58 @@ pub fn step_world3d(
         push_dyn(mut w, w.projs[i].x, w.projs[i].y, w.projs[i].z, yaw, sx, sx, sz, MAT_EMISSIVE, w.projs[i].r, w.projs[i].g, w.projs[i].b, 4.2)
     }
 
-    // Multi-Stage Fireball & Shockwave Explosions
+    // Living Beirut — 20 Ambient Lebanese Pedestrians strolling the Corniche & Ahwet El Oumara!
+    for pi in 0u32..20u32 {
+        let pf = pi.to_f32()
+        let dir = if (pi % 2u32) == 0u32 { 1.0 } else { -1.0 }
+        let raw_z = -125.0 + pf * 14.5 + w.time_s * 2.2 * dir
+        let span = 290.0
+        let cz = raw_z - std.f32.floor((raw_z + 145.0) / span) * span
+        let cx = coast_x_3d(cz) + 14.0 + ((pi * 3u32) % 7u32).to_f32() * 1.1
+        let ddx = cx - w.cam_x
+        let ddz = cz - w.cam_z
+        if ddx * ddx + ddz * ddz < 175.0 * 175.0 {
+            let cy = terrain_h_3d(cx, cz)
+            let cr = 0.22 + ((pi * 17u32) % 7u32).to_f32() * 0.10
+            let cg = 0.20 + ((pi * 29u32) % 7u32).to_f32() * 0.09
+            let cb = 0.24 + ((pi * 43u32) % 7u32).to_f32() * 0.09
+            pack_character_3d(mut w, cx, cy, cz, if dir > 0.0 { 0.0 } else { 3.14159 }, 3.2, pf * 1.3, cr, cg, cb, 0.92, false)
+        }
+    }
+
+    // Multi-Stage Fireball & Shockwave Explosions (Sculpted Spheres + Shockwave Rings -> HDR Bloom!)
     for i in 0u64..MAX_BLASTS_3D {
         if !w.blasts[i].active { continue }
         let u = w.blasts[i].t / 0.65
         let rad = 1.2 + u * w.blasts[i].max_r
-        let emis = (1.0 - u) * 5.0
-        push_dyn(mut w, w.blasts[i].x, w.blasts[i].y + rad * 0.45, w.blasts[i].z, w.time_s * 3.0, rad, rad, rad, MAT_EMISSIVE, 1.0, 0.62 - u * 0.4, 0.14, emis)
-        push_dyn(mut w, w.blasts[i].x, w.blasts[i].y + 0.5, w.blasts[i].z, 0.0, rad * 2.4, 0.35, rad * 2.4, MAT_EMISSIVE, 1.0, 0.22, 0.32, emis * 0.8)
+        let emis = (1.0 - u) * 7.5
+        push_dyn_m(mut w, MESH_CAPSULE, w.blasts[i].x, w.blasts[i].y + rad * 0.45, w.blasts[i].z, w.time_s * 3.0, rad, rad, rad, MAT_EMISSIVE, 1.0, 0.62 - u * 0.4, 0.14, emis)
+        push_dyn_m(mut w, MESH_CAPSULE, w.blasts[i].x, w.blasts[i].y + 0.5, w.blasts[i].z, 0.0, rad * 2.4, 0.35, rad * 2.4, MAT_EMISSIVE, 1.0, 0.22, 0.32, emis * 0.8)
+    }
+
+    // ── O(N) Zero-Alloc Counting Sort by mesh_id (0..7) IN PURE BLOOD! ───────
+    for m in 0u64..NUM_MESHES { w.mesh_counts[m] = 0u32 }
+    let total = w.inst_count.to_u64()
+    for i in 0u64..total {
+        let code = w.inst_buf[i * INST_FLOATS + 7u64]
+        let mid = (code / 16.0).to_u64()
+        let clamped = if mid < NUM_MESHES { mid } else { 0u64 }
+        w.mesh_counts[clamped] += 1u32
+    }
+    let acc = 0u32
+    let cursors: [u32; 8] = [0u32; 8]
+    for m in 0u64..NUM_MESHES {
+        w.mesh_offsets[m] = acc
+        cursors[m] = acc
+        acc += w.mesh_counts[m]
+    }
+    for i in 0u64..total {
+        let code = w.inst_buf[i * INST_FLOATS + 7u64]
+        let mid = (code / 16.0).to_u64()
+        let clamped = if mid < NUM_MESHES { mid } else { 0u64 }
+        let dst = cursors[clamped].to_u64()
+        cursors[clamped] += 1u32
+        w.inst_order[dst] = i.to_u32()
     }
 
     w.inst_count

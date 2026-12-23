@@ -199,10 +199,39 @@ pub fn gm3d_copy_uniforms(handle: u64, mut out: [f32]) -> u32 {
 pub fn gm3d_copy_instances(handle: u64, mut out: [f32]) -> u32 {
     let .Some(w) = std.hot.try_box_take<grand_masquerade.World3D>(handle) else { return 0u32 }
     defer { std.hot.box_put<grand_masquerade.World3D>(handle, move w) }
-    let want = w.inst_count.to_u64() * grand_masquerade.INST_FLOATS
-    let n = if out.len() < want { out.len() } else { want }
-    for i in 0u64..n { out[i] = w.inst_buf[i] }
+    let max_i = out.len() / grand_masquerade.INST_FLOATS
+    let cnt = if w.inst_count.to_u64() < max_i { w.inst_count.to_u64() } else { max_i }
+    for i in 0u64..cnt {
+        let src_i = w.inst_order[i].to_u64() * grand_masquerade.INST_FLOATS
+        let dst_i = i * grand_masquerade.INST_FLOATS
+        for k in 0u64..grand_masquerade.INST_FLOATS {
+            out[dst_i + k] = w.inst_buf[src_i + k]
+        }
+    }
     w.inst_count
+}
+
+@export("gm3d_build_mesh")
+pub fn gm3d_build_mesh(mesh_id: u32, mut v_out: [f32], mut i_out: [u32]) -> u64 {
+    let vl = v_out.len()
+    let il = i_out.len()
+    grand_masquerade.build_mesh_3d(mesh_id, mut v_out[0u64..vl], mut i_out[0u64..il])
+}
+
+@export("gm3d_mesh_offset")
+pub fn gm3d_mesh_offset(handle: u64, mesh_id: u32) -> u32 {
+    let .Some(w) = std.hot.try_box_take<grand_masquerade.World3D>(handle) else { return 0u32 }
+    defer { std.hot.box_put<grand_masquerade.World3D>(handle, move w) }
+    let m = mesh_id.to_u64()
+    if m < grand_masquerade.NUM_MESHES { w.mesh_offsets[m] } else { 0u32 }
+}
+
+@export("gm3d_mesh_count")
+pub fn gm3d_mesh_count(handle: u64, mesh_id: u32) -> u32 {
+    let .Some(w) = std.hot.try_box_take<grand_masquerade.World3D>(handle) else { return 0u32 }
+    defer { std.hot.box_put<grand_masquerade.World3D>(handle, move w) }
+    let m = mesh_id.to_u64()
+    if m < grand_masquerade.NUM_MESHES { w.mesh_counts[m] } else { 0u32 }
 }
 
 @export("gm3d_build_terrain")

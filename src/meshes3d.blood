@@ -1,0 +1,340 @@
+/// Pure-Blood Procedural 3D Multi-Mesh Sculptor for THE GRAND MASQUERADE.
+/// 100% safe Pure Blood (ZERO unsafe, ZERO external JS geometry libs, ZERO Three.js!):
+///   0 = MESH_BEVEL_BOX   (Chamfered architectural block with smooth beveled edges)
+///   1 = MESH_COLUMN      (24-segment fluted Corinthian Roman column + plinth & capital)
+///   2 = MESH_ROCK        (Organic stratified Mediterranean limestone sea-stack / cliff)
+///   3 = MESH_CAR_BODY    (Sculpted multi-section SUV/Sedan/GT aerodynamic car chassis)
+///   4 = MESH_WHEEL       (18-segment sculpted tire tread + recessed 5-spoke alloy rim)
+///   5 = MESH_PALM_CANOPY (Radial 8-frond curved Mediterranean palm / cedar canopy)
+///   6 = MESH_CAPSULE     (Smooth rounded humanoid torso/limb/head capsule)
+///   7 = MESH_ARCH        (True 12-segment curved Roman / Levantine architectural arch)
+namespace grand_masquerade
+
+pub const MESH_BEVEL_BOX: u32   = 0u32
+pub const MESH_COLUMN: u32      = 1u32
+pub const MESH_ROCK: u32        = 2u32
+pub const MESH_CAR_BODY: u32    = 3u32
+pub const MESH_WHEEL: u32       = 4u32
+pub const MESH_PALM_CANOPY: u32 = 5u32
+pub const MESH_CAPSULE: u32     = 6u32
+pub const MESH_ARCH: u32        = 7u32
+pub const NUM_MESHES: u64       = 8u64
+
+const PI_M: f32 = 3.14159265
+const TAU_M: f32 = 6.28318530
+
+@derive(Copy)
+struct MeshCounts {
+    v_cnt: u32
+    i_cnt: u32
+}
+
+fn mb_vert(
+    mut vo: [f32], mut c: MeshCounts,
+    px: f32, py: f32, pz: f32, nx: f32, ny: f32, nz: f32, u: f32, v: f32
+) -> u32 {
+    let base = c.v_cnt.to_u64() * 8u64
+    if base + 8u64 > vo.len() { return if c.v_cnt > 0u32 { c.v_cnt - 1u32 } else { 0u32 } }
+    let idx = c.v_cnt
+    let nl = std.f32.sqrt(nx * nx + ny * ny + nz * nz)
+    let inv = if nl > 0.0001 { 1.0 / nl } else { 1.0 }
+    vo[base + 0u64] = px
+    vo[base + 1u64] = py
+    vo[base + 2u64] = pz
+    vo[base + 3u64] = nx * inv
+    vo[base + 4u64] = ny * inv
+    vo[base + 5u64] = nz * inv
+    vo[base + 6u64] = u
+    vo[base + 7u64] = v
+    c.v_cnt += 1u32
+    idx
+}
+
+fn mb_tri(mut io: [u32], mut c: MeshCounts, a: u32, bb: u32, cc: u32) {
+    let base = c.i_cnt.to_u64()
+    if base + 3u64 > io.len() { return }
+    io[base + 0u64] = a
+    io[base + 1u64] = bb
+    io[base + 2u64] = cc
+    c.i_cnt += 3u32
+}
+
+fn mb_quad(mut io: [u32], mut c: MeshCounts, a: u32, bb: u32, cc: u32, d: u32) {
+    mb_tri(mut io, mut c, a, bb, cc)
+    mb_tri(mut io, mut c, a, cc, d)
+}
+
+fn mb_flat_quad(
+    mut vo: [f32], mut io: [u32], mut c: MeshCounts,
+    x0: f32, y0: f32, z0: f32, u0: f32, v0: f32,
+    x1: f32, y1: f32, z1: f32, u1: f32, v1: f32,
+    x2: f32, y2: f32, z2: f32, u2: f32, v2: f32,
+    x3: f32, y3: f32, z3: f32, u3: f32, v3: f32
+) {
+    let e1x = x1 - x0; let e1y = y1 - y0; let e1z = z1 - z0
+    let e2x = x2 - x0; let e2y = y2 - y0; let e2z = z2 - z0
+    let nx = e1y * e2z - e1z * e2y
+    let ny = e1z * e2x - e1x * e2z
+    let nz = e1x * e2y - e1y * e2x
+    let a = mb_vert(mut vo, mut c, x0, y0, z0, nx, ny, nz, u0, v0)
+    let bb = mb_vert(mut vo, mut c, x1, y1, z1, nx, ny, nz, u1, v1)
+    let cc = mb_vert(mut vo, mut c, x2, y2, z2, nx, ny, nz, u2, v2)
+    let d = mb_vert(mut vo, mut c, x3, y3, z3, nx, ny, nz, u3, v3)
+    mb_quad(mut io, mut c, a, bb, cc, d)
+}
+
+fn mb_add_box_bevel(
+    mut vo: [f32], mut io: [u32], mut c: MeshCounts,
+    cx: f32, cy: f32, cz: f32, sx: f32, sy: f32, sz: f32, bev: f32
+) {
+    let hx = sx * 0.5; let hy = sy * 0.5; let hz = sz * 0.5
+    let bx = if bev < hx * 0.35 { bev } else { hx * 0.2 }
+    let by = if bev < hy * 0.35 { bev } else { hy * 0.2 }
+    let bz = if bev < hz * 0.35 { bev } else { hz * 0.2 }
+    let ix = hx - bx; let iy = hy - by; let iz = hz - bz
+
+    // 6 main flat faces
+    mb_flat_quad(mut vo, mut io, mut c, cx-ix, cy-iy, cz+hz, 0.0,0.0, cx+ix, cy-iy, cz+hz, 1.0,0.0, cx+ix, cy+iy, cz+hz, 1.0,1.0, cx-ix, cy+iy, cz+hz, 0.0,1.0)
+    mb_flat_quad(mut vo, mut io, mut c, cx+ix, cy-iy, cz-hz, 0.0,0.0, cx-ix, cy-iy, cz-hz, 1.0,0.0, cx-ix, cy+iy, cz-hz, 1.0,1.0, cx+ix, cy+iy, cz-hz, 0.0,1.0)
+    mb_flat_quad(mut vo, mut io, mut c, cx+hx, cy-iy, cz+iz, 0.0,0.0, cx+hx, cy-iy, cz-iz, 1.0,0.0, cx+hx, cy+iy, cz-iz, 1.0,1.0, cx+hx, cy+iy, cz+iz, 0.0,1.0)
+    mb_flat_quad(mut vo, mut io, mut c, cx-hx, cy-iy, cz-iz, 0.0,0.0, cx-hx, cy-iy, cz+iz, 1.0,0.0, cx-hx, cy+iy, cz+iz, 1.0,1.0, cx-hx, cy+iy, cz-iz, 0.0,1.0)
+    mb_flat_quad(mut vo, mut io, mut c, cx-ix, cy+hy, cz+iz, 0.0,0.0, cx+ix, cy+hy, cz+iz, 1.0,0.0, cx+ix, cy+hy, cz-iz, 1.0,1.0, cx-ix, cy+hy, cz-iz, 0.0,1.0)
+    mb_flat_quad(mut vo, mut io, mut c, cx-ix, cy-hy, cz-iz, 0.0,0.0, cx+ix, cy-hy, cz-iz, 1.0,0.0, cx+ix, cy-hy, cz+iz, 1.0,1.0, cx-ix, cy-hy, cz+iz, 0.0,1.0)
+
+    // 4 top bevels (catch sunset/sky rim specular!)
+    mb_flat_quad(mut vo, mut io, mut c, cx-ix, cy+iy, cz+hz, 0.0,0.0, cx+ix, cy+iy, cz+hz, 1.0,0.0, cx+ix, cy+hy, cz+iz, 1.0,0.1, cx-ix, cy+hy, cz+iz, 0.0,0.1)
+    mb_flat_quad(mut vo, mut io, mut c, cx+ix, cy+iy, cz-hz, 0.0,0.0, cx-ix, cy+iy, cz-hz, 1.0,0.0, cx-ix, cy+hy, cz-iz, 1.0,0.1, cx+ix, cy+hy, cz-iz, 0.0,0.1)
+    mb_flat_quad(mut vo, mut io, mut c, cx+hx, cy+iy, cz+iz, 0.0,0.0, cx+hx, cy+iy, cz-iz, 1.0,0.0, cx+ix, cy+hy, cz-iz, 1.0,0.1, cx+ix, cy+hy, cz+iz, 0.0,0.1)
+    mb_flat_quad(mut vo, mut io, mut c, cx-hx, cy+iy, cz-iz, 0.0,0.0, cx-hx, cy+iy, cz+iz, 1.0,0.0, cx-ix, cy+hy, cz+iz, 1.0,0.1, cx-ix, cy+hy, cz-iz, 0.0,0.1)
+
+    // 4 vertical corner bevels
+    mb_flat_quad(mut vo, mut io, mut c, cx+ix, cy-iy, cz+hz, 0.0,0.0, cx+hx, cy-iy, cz+iz, 0.1,0.0, cx+hx, cy+iy, cz+iz, 0.1,1.0, cx+ix, cy+iy, cz+hz, 0.0,1.0)
+    mb_flat_quad(mut vo, mut io, mut c, cx+hx, cy-iy, cz-iz, 0.0,0.0, cx+ix, cy-iy, cz-hz, 0.1,0.0, cx+ix, cy+iy, cz-hz, 0.1,1.0, cx+hx, cy+iy, cz-iz, 0.0,1.0)
+    mb_flat_quad(mut vo, mut io, mut c, cx-ix, cy-iy, cz-hz, 0.0,0.0, cx-hx, cy-iy, cz-iz, 0.1,0.0, cx-hx, cy+iy, cz-iz, 0.1,1.0, cx-ix, cy+iy, cz-hz, 0.0,1.0)
+    mb_flat_quad(mut vo, mut io, mut c, cx-hx, cy-iy, cz+iz, 0.0,0.0, cx-ix, cy-iy, cz+hz, 0.1,0.0, cx-ix, cy+iy, cz+hz, 0.1,1.0, cx-hx, cy+iy, cz+iz, 0.0,1.0)
+
+    // 4 bottom bevels
+    mb_flat_quad(mut vo, mut io, mut c, cx-ix, cy-hy, cz+iz, 0.0,0.0, cx+ix, cy-hy, cz+iz, 1.0,0.0, cx+ix, cy-iy, cz+hz, 1.0,0.1, cx-ix, cy-iy, cz+hz, 0.0,0.1)
+    mb_flat_quad(mut vo, mut io, mut c, cx+ix, cy-hy, cz-iz, 0.0,0.0, cx-ix, cy-hy, cz-iz, 1.0,0.0, cx-ix, cy-iy, cz-hz, 1.0,0.1, cx+ix, cy-iy, cz-hz, 0.0,0.1)
+    mb_flat_quad(mut vo, mut io, mut c, cx+ix, cy-hy, cz+iz, 0.0,0.0, cx+ix, cy-hy, cz-iz, 1.0,0.0, cx+hx, cy-iy, cz-iz, 1.0,0.1, cx+hx, cy-iy, cz+iz, 0.0,0.1)
+    mb_flat_quad(mut vo, mut io, mut c, cx-ix, cy-hy, cz-iz, 0.0,0.0, cx-ix, cy-hy, cz+iz, 1.0,0.0, cx-hx, cy-iy, cz+iz, 1.0,0.1, cx-hx, cy-iy, cz-iz, 0.0,0.1)
+}
+
+fn mb_lathe(
+    mut vo: [f32], mut io: [u32], mut c: MeshCounts,
+    ys: [f32; 12], rs: [f32; 12], ring_cnt: u64, segs: u32,
+    flute_amp: f32, flute_freq: f32, axis_x: bool
+) {
+    let base_v = c.v_cnt
+    let stride = segs + 1u32
+    for ri in 0u64..ring_cnt {
+        let y = ys[ri]
+        let r0 = rs[ri]
+        let v_uv = ri.to_f32() / (ring_cnt - 1u64).to_f32()
+        let dy = if ri + 1u64 < ring_cnt { ys[ri + 1u64] - y } else { y - ys[ri - 1u64] }
+        let dr = if ri + 1u64 < ring_cnt { rs[ri + 1u64] - r0 } else { r0 - rs[ri - 1u64] }
+        for si in 0u32..(segs + 1u32) {
+            let u_uv = si.to_f32() / segs.to_f32()
+            let ang = u_uv * TAU_M
+            let flute = if flute_amp > 0.0 && ri >= 2u64 && ri <= ring_cnt - 3u64 {
+                1.0 - flute_amp * (0.5 + 0.5 * std.f32.cos(ang * flute_freq))
+            } else { 1.0 }
+            let r = r0 * flute
+            let ca = std.f32.cos(ang)
+            let sa = std.f32.sin(ang)
+            if axis_x {
+                let _ = mb_vert(mut vo, mut c, y, ca * r, sa * r, -dr, ca * dy, sa * dy, u_uv, v_uv)
+            } else {
+                let _ = mb_vert(mut vo, mut c, ca * r, y, sa * r, ca * dy, -dr, sa * dy, u_uv * 2.0, v_uv * 3.0)
+            }
+        }
+    }
+    for ri in 0u64..(ring_cnt - 1u64) {
+        let r_a = base_v + ri.to_u32() * stride
+        let r_b = base_v + (ri.to_u32() + 1u32) * stride
+        for si in 0u32..segs {
+            if axis_x {
+                mb_quad(mut io, mut c, r_a + si, r_b + si, r_b + si + 1u32, r_a + si + 1u32)
+            } else {
+                mb_quad(mut io, mut c, r_a + si, r_a + si + 1u32, r_b + si + 1u32, r_b + si)
+            }
+        }
+    }
+}
+
+fn build_mesh_bevel_box(mut vo: [f32], mut io: [u32], mut c: MeshCounts) {
+    mb_add_box_bevel(mut vo, mut io, mut c, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.045)
+}
+
+fn build_mesh_column(mut vo: [f32], mut io: [u32], mut c: MeshCounts) {
+    mb_add_box_bevel(mut vo, mut io, mut c, 0.0, -0.465, 0.0, 1.06, 0.07, 1.06, 0.015)
+    mb_add_box_bevel(mut vo, mut io, mut c, 0.0,  0.465, 0.0, 1.12, 0.07, 1.12, 0.015)
+    let ys: [f32; 12] = [-0.43, -0.40, -0.37, -0.33, -0.10, 0.15, 0.34, 0.37, 0.41, 0.435, 0.0, 0.0]
+    let rs: [f32; 12] = [ 0.47,  0.49,  0.44,  0.40,  0.38, 0.36, 0.34, 0.38, 0.48, 0.52,  0.0, 0.0]
+    mb_lathe(mut vo, mut io, mut c, ys, rs, 10u64, 24u32, 0.075, 12.0, false)
+}
+
+fn build_mesh_rock(mut vo: [f32], mut io: [u32], mut c: MeshCounts) {
+    let lat_n = 12u32
+    let lon_n = 18u32
+    let base_v = c.v_cnt
+    let stride = lon_n + 1u32
+    for iy in 0u32..(lat_n + 1u32) {
+        let vf = iy.to_f32() / lat_n.to_f32()
+        let phi = (vf - 0.5) * PI_M
+        let cphi = std.f32.cos(phi)
+        let sphi = std.f32.sin(phi)
+        for ix in 0u32..(lon_n + 1u32) {
+            let uf = ix.to_f32() / lon_n.to_f32()
+            let th = uf * TAU_M
+            let cth = std.f32.cos(th)
+            let sth = std.f32.sin(th)
+            let dx = cphi * cth
+            let dy = sphi
+            let dz = cphi * sth
+            let strata = std.f32.sin(dy * 15.0 + dx * 3.0) * 0.055
+            let crag = std.f32.sin(dx * 5.2 + dz * 4.1) * std.f32.cos(dy * 4.8 - dz * 3.7) * 0.11
+            let ledge = std.f32.cos(th * 3.0 + dy * 2.0) * 0.07
+            let rad = 0.48 + strata + crag + ledge
+            let y_shaped = if dy < -0.3 { dy * 0.46 - 0.04 } else { dy * 0.52 }
+            let nx = dx + std.f32.cos(dx * 5.2 + dz * 4.1) * 0.25
+            let ny = dy + std.f32.cos(dy * 15.0 + dx * 3.0) * 0.35
+            let nz = dz - std.f32.sin(dy * 4.8 - dz * 3.7) * 0.25
+            let _ = mb_vert(mut vo, mut c, dx * rad, y_shaped, dz * rad, nx, ny, nz, uf * 2.0, vf * 2.0)
+        }
+    }
+    for iy in 0u32..lat_n {
+        let r0 = base_v + iy * stride
+        let r1 = base_v + (iy + 1u32) * stride
+        for ix in 0u32..lon_n {
+            mb_quad(mut io, mut c, r0 + ix, r0 + ix + 1u32, r1 + ix + 1u32, r1 + ix)
+        }
+    }
+}
+
+fn build_mesh_car_body(mut vo: [f32], mut io: [u32], mut c: MeshCounts) {
+    let zs: [f32; 10]   = [-0.50, -0.46, -0.34, -0.24, -0.10,  0.08,  0.20,  0.42,  0.48,  0.50]
+    let ybs: [f32; 10]  = [-0.36, -0.44, -0.46, -0.46, -0.46, -0.46, -0.46, -0.44, -0.38, -0.30]
+    let yts: [f32; 10]  = [ 0.04,  0.12,  0.14,  0.46,  0.49,  0.48,  0.14,  0.08, -0.02, -0.14]
+    let wbs: [f32; 10]  = [ 0.44,  0.49,  0.50,  0.50,  0.50,  0.50,  0.50,  0.49,  0.46,  0.40]
+    let wts: [f32; 10]  = [ 0.40,  0.45,  0.46,  0.39,  0.38,  0.39,  0.46,  0.44,  0.41,  0.36]
+
+    for i in 0u64..9u64 {
+        let z0 = zs[i]; let z1 = zs[i + 1u64]
+        let yb0 = ybs[i]; let yb1 = ybs[i + 1u64]
+        let yt0 = yts[i]; let yt1 = yts[i + 1u64]
+        let wb0 = wbs[i]; let wb1 = wbs[i + 1u64]
+        let wt0 = wts[i]; let wt1 = wts[i + 1u64]
+        let ym0 = yb0 + (yt0 - yb0) * 0.58
+        let ym1 = yb1 + (yt1 - yb1) * 0.58
+        let wm0 = wb0 * 1.02
+        let wm1 = wb1 * 1.02
+        let v0 = z0 + 0.5
+        let v1 = z1 + 0.5
+
+        mb_flat_quad(mut vo, mut io, mut c, -wt0, yt0, z0, 0.0, v0,  wt0, yt0, z0, 1.0, v0,  wt1, yt1, z1, 1.0, v1, -wt1, yt1, z1, 0.0, v1)
+        mb_flat_quad(mut vo, mut io, mut c,  wb0, yb0, z0, 0.0, v0, -wb0, yb0, z0, 1.0, v0, -wb1, yb1, z1, 1.0, v1,  wb1, yb1, z1, 0.0, v1)
+        mb_flat_quad(mut vo, mut io, mut c,  wt0, yt0, z0, 0.0, v0,  wm0, ym0, z0, 0.5, v0,  wm1, ym1, z1, 0.5, v1,  wt1, yt1, z1, 0.0, v1)
+        mb_flat_quad(mut vo, mut io, mut c,  wm0, ym0, z0, 0.5, v0,  wb0, yb0, z0, 1.0, v0,  wb1, yb1, z1, 1.0, v1,  wm1, ym1, z1, 0.5, v1)
+        mb_flat_quad(mut vo, mut io, mut c, -wm0, ym0, z0, 0.5, v0, -wt0, yt0, z0, 0.0, v0, -wt1, yt1, z1, 0.0, v1, -wm1, ym1, z1, 0.5, v1)
+        mb_flat_quad(mut vo, mut io, mut c, -wb0, yb0, z0, 1.0, v0, -wm0, ym0, z0, 0.5, v0, -wm1, ym1, z1, 0.5, v1, -wb1, yb1, z1, 1.0, v1)
+    }
+    mb_flat_quad(mut vo, mut io, mut c, -0.40,-0.30, 0.50, 0.0,0.0,  0.40,-0.30, 0.50, 1.0,0.0,  0.36,-0.14, 0.50, 1.0,1.0, -0.36,-0.14, 0.50, 0.0,1.0)
+    mb_flat_quad(mut vo, mut io, mut c,  0.44,-0.36,-0.50, 0.0,0.0, -0.44,-0.36,-0.50, 1.0,0.0, -0.40, 0.04,-0.50, 1.0,1.0,  0.40, 0.04,-0.50, 0.0,1.0)
+    mb_add_box_bevel(mut vo, mut io, mut c,  0.54, 0.20, 0.14, 0.10, 0.07, 0.09, 0.015)
+    mb_add_box_bevel(mut vo, mut io, mut c, -0.54, 0.20, 0.14, 0.10, 0.07, 0.09, 0.015)
+    mb_add_box_bevel(mut vo, mut io, mut c,  0.0, -0.36,  0.50, 0.98, 0.14, 0.06, 0.02)
+    mb_add_box_bevel(mut vo, mut io, mut c,  0.0, -0.36, -0.50, 0.98, 0.14, 0.06, 0.02)
+}
+
+fn build_mesh_wheel(mut vo: [f32], mut io: [u32], mut c: MeshCounts) {
+    let xs: [f32; 12] = [-0.50, -0.44, -0.44, -0.30, -0.28, -0.28, 0.28, 0.28, 0.30, 0.44, 0.44, 0.50]
+    let rs: [f32; 12] = [ 0.05,  0.30,  0.46,  0.50,  0.50,  0.50, 0.50, 0.50, 0.50, 0.46, 0.30, 0.05]
+    mb_lathe(mut vo, mut io, mut c, xs, rs, 12u64, 18u32, 0.0, 0.0, true)
+    for k in 0u32..5u32 {
+        let ang = k.to_f32() * TAU_M / 5.0
+        let cy = std.f32.cos(ang) * 0.17
+        let cz = std.f32.sin(ang) * 0.17
+        mb_add_box_bevel(mut vo, mut io, mut c, 0.0, cy, cz, 0.92, 0.07, 0.07, 0.01)
+    }
+}
+
+fn build_mesh_palm_canopy(mut vo: [f32], mut io: [u32], mut c: MeshCounts) {
+    let fronds = 8u32
+    let ts: [f32; 5] = [0.02, 0.18, 0.34, 0.46, 0.54]
+    let ys: [f32; 5] = [0.08, 0.26, 0.22, 0.04, -0.22]
+    let ws: [f32; 5] = [0.04, 0.13, 0.14, 0.09, 0.02]
+    for fi in 0u32..fronds {
+        let ang = fi.to_f32() * TAU_M / fronds.to_f32()
+        let ca = std.f32.cos(ang); let sa = std.f32.sin(ang)
+        let px = -sa; let pz = ca
+        for s in 0u64..4u64 {
+            let r0 = ts[s]; let r1 = ts[s + 1u64]
+            let y0 = ys[s]; let y1 = ys[s + 1u64]
+            let w0 = ws[s]; let w1 = ws[s + 1u64]
+            let x0 = ca * r0; let z0 = sa * r0
+            let x1 = ca * r1; let z1 = sa * r1
+            let sv0 = s.to_f32() * 0.25; let sv1 = (s + 1u64).to_f32() * 0.25
+            mb_flat_quad(mut vo, mut io, mut c, x0, y0+0.03, z0, 0.5,sv0, x0+px*w0, y0-0.02, z0+pz*w0, 1.0,sv0, x1+px*w1, y1-0.02, z1+pz*w1, 1.0,sv1, x1, y1+0.03, z1, 0.5,sv1)
+            mb_flat_quad(mut vo, mut io, mut c, x0-px*w0, y0-0.02, z0-pz*w0, 0.0,sv0, x0, y0+0.03, z0, 0.5,sv0, x1, y1+0.03, z1, 0.5,sv1, x1-px*w1, y1-0.02, z1-pz*w1, 0.0,sv1)
+            mb_flat_quad(mut vo, mut io, mut c, x0+px*w0, y0-0.02, z0+pz*w0, 1.0,sv0, x0, y0+0.02, z0, 0.5,sv0, x1, y1+0.02, z1, 0.5,sv1, x1+px*w1, y1-0.02, z1+pz*w1, 1.0,sv1)
+            mb_flat_quad(mut vo, mut io, mut c, x0, y0+0.02, z0, 0.5,sv0, x0-px*w0, y0-0.02, z0-pz*w0, 0.0,sv0, x1-px*w1, y1-0.02, z1-pz*w1, 0.0,sv1, x1, y1+0.02, z1, 0.5,sv1)
+        }
+    }
+    for fi in 0u32..4u32 {
+        let ang = (fi.to_f32() + 0.5) * TAU_M / 4.0
+        let ca = std.f32.cos(ang); let sa = std.f32.sin(ang)
+        let px = -sa; let pz = ca
+        mb_flat_quad(mut vo, mut io, mut c, ca*0.02-px*0.07, 0.14, sa*0.02-pz*0.07, 0.0,0.0, ca*0.02+px*0.07, 0.14, sa*0.02+pz*0.07, 1.0,0.0, ca*0.30+px*0.05, 0.42, sa*0.30+pz*0.05, 1.0,1.0, ca*0.30-px*0.05, 0.42, sa*0.30-pz*0.05, 0.0,1.0)
+    }
+}
+
+fn build_mesh_capsule(mut vo: [f32], mut io: [u32], mut c: MeshCounts) {
+    let ys: [f32; 12] = [-0.50, -0.46, -0.36, -0.22, -0.06, 0.06, 0.22, 0.36, 0.46, 0.50, 0.0, 0.0]
+    let rs: [f32; 12] = [ 0.02,  0.26,  0.42,  0.48,  0.50, 0.50, 0.48, 0.42, 0.26, 0.02, 0.0, 0.0]
+    mb_lathe(mut vo, mut io, mut c, ys, rs, 10u64, 14u32, 0.0, 0.0, false)
+}
+
+fn build_mesh_arch(mut vo: [f32], mut io: [u32], mut c: MeshCounts) {
+    mb_add_box_bevel(mut vo, mut io, mut c, -0.41, -0.18, 0.0, 0.18, 0.64, 0.96, 0.015)
+    mb_add_box_bevel(mut vo, mut io, mut c,  0.41, -0.18, 0.0, 0.18, 0.64, 0.96, 0.015)
+    let segs = 12u32
+    let r_in = 0.32
+    let r_out = 0.50
+    let cy = 0.02
+    let hz = 0.48
+    for i in 0u32..segs {
+        let a0 = (i.to_f32() / segs.to_f32()) * PI_M
+        let a1 = ((i + 1u32).to_f32() / segs.to_f32()) * PI_M
+        let c0 = std.f32.cos(a0); let s0 = std.f32.sin(a0)
+        let c1 = std.f32.cos(a1); let s1 = std.f32.sin(a1)
+        let xi0 = c0 * r_in;  let yi0 = cy + s0 * r_in * 0.94
+        let xo0 = c0 * r_out; let yo0 = cy + s0 * r_out * 0.94
+        let xi1 = c1 * r_in;  let yi1 = cy + s1 * r_in * 0.94
+        let xo1 = c1 * r_out; let yo1 = cy + s1 * r_out * 0.94
+        let u0 = i.to_f32() / segs.to_f32()
+        let u1 = (i + 1u32).to_f32() / segs.to_f32()
+        mb_flat_quad(mut vo, mut io, mut c, xi0, yi0, hz, u0,0.0, xo0, yo0, hz, u0,1.0, xo1, yo1, hz, u1,1.0, xi1, yi1, hz, u1,0.0)
+        mb_flat_quad(mut vo, mut io, mut c, xo0, yo0,-hz, u0,1.0, xi0, yi0,-hz, u0,0.0, xi1, yi1,-hz, u1,0.0, xo1, yo1,-hz, u1,1.0)
+        mb_flat_quad(mut vo, mut io, mut c, xo0, yo0, hz, u0,0.0, xo0, yo0,-hz, u0,1.0, xo1, yo1,-hz, u1,1.0, xo1, yo1, hz, u1,0.0)
+        mb_flat_quad(mut vo, mut io, mut c, xi0, yi0,-hz, u0,1.0, xi0, yi0, hz, u0,0.0, xi1, yi1, hz, u1,0.0, xi1, yi1,-hz, u1,1.0)
+    }
+    mb_add_box_bevel(mut vo, mut io, mut c, 0.0, 0.47, 0.0, 1.04, 0.08, 1.04, 0.015)
+}
+
+/// Builds mesh archetype `mesh_id` into caller-provided vertex (`8 f32/vert`) and index (`u32`) slices.
+/// Returns packed u64: `(v_cnt << 32) | i_cnt`.
+pub fn build_mesh_3d(mesh_id: u32, mut v_out: [f32], mut i_out: [u32]) -> u64 {
+    let c = MeshCounts { v_cnt: 0u32, i_cnt: 0u32 }
+    match mesh_id {
+        0u32 => build_mesh_bevel_box(mut v_out, mut i_out, mut c),
+        1u32 => build_mesh_column(mut v_out, mut i_out, mut c),
+        2u32 => build_mesh_rock(mut v_out, mut i_out, mut c),
+        3u32 => build_mesh_car_body(mut v_out, mut i_out, mut c),
+        4u32 => build_mesh_wheel(mut v_out, mut i_out, mut c),
+        5u32 => build_mesh_palm_canopy(mut v_out, mut i_out, mut c),
+        6u32 => build_mesh_capsule(mut v_out, mut i_out, mut c),
+        _    => build_mesh_arch(mut v_out, mut i_out, mut c),
+    }
+    (c.v_cnt.to_u64() << 32u64) | c.i_cnt.to_u64()
+}
