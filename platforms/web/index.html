@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="The Grand Masquerade">
 <meta name="theme-color" content="#05070e">
-<link rel="manifest" href="./manifest.webmanifest?v=25">
+<link rel="manifest" href="./manifest.webmanifest?v=26">
 <link rel="icon" type="image/svg+xml" href="./icon.svg">
 <title>THE GRAND MASQUERADE — Open-World Lebanon Story Thriller (Pure Blood 3D)</title>
 <style>
@@ -207,18 +207,42 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
 
+  /* Live Multi-Turn Character Dialogue & Banter UI */
+  .dlg-prev {
+    font-size: 11px; color: rgba(203, 213, 225, 0.66); margin-bottom: 7px; padding-bottom: 6px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08); text-align: left;
+    display: flex; align-items: baseline; gap: 8px;
+  }
+  .dlg-prev.hidden { display: none; }
+  .dlg-prev-sp { font-size: 9px; font-weight: 900; letter-spacing: 0.14em; flex-shrink: 0; }
+  .dlg-row { display: flex; align-items: flex-start; gap: 12px; text-align: left; }
+  .dlg-avatar {
+    width: 36px; height: 36px; border-radius: 50%; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 900; letter-spacing: 0.06em;
+    border: 2px solid rgba(255, 255, 255, 0.35); color: #fff;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  }
+  .dlg-body { flex: 1; min-width: 0; }
+  .dlg-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 3px; }
+  .dlg-role {
+    font-size: 9px; font-weight: 800; letter-spacing: 0.12em; color: #94a3b8;
+    padding: 1px 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.07);
+  }
+  .dlg-turn { margin-left: auto; font-size: 9px; font-weight: 800; letter-spacing: 0.14em; color: #fbbf24; }
+
   /* Live Drive-and-Talk Bottom Cinema Subtitle Strip (Non-Blocking!) */
   #sub-bar {
     position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom));
     transform: translateX(-50%) translateY(12px); opacity: 0; pointer-events: none; z-index: 19;
-    width: min(680px, 84vw); padding: 10px 18px; border-radius: 12px;
-    background: rgba(4, 7, 15, 0.78); backdrop-filter: blur(12px);
-    border: 1px solid rgba(255, 255, 255, 0.14); text-align: center;
+    width: min(720px, 88vw); padding: 11px 16px; border-radius: 14px;
+    background: rgba(4, 7, 15, 0.84); backdrop-filter: blur(14px);
+    border: 1px solid rgba(251, 191, 36, 0.24);
     transition: opacity 0.22s, transform 0.22s;
   }
   #sub-bar.show { opacity: 1; transform: translateX(-50%) translateY(0); }
-  #sub-speaker { font-size: 10px; font-weight: 900; letter-spacing: 0.18em; margin-bottom: 3px; }
-  #sub-text { font-size: clamp(12px, 1.3vw, 15px); line-height: 1.4; color: #f8fafc; font-weight: 500; }
+  #sub-speaker { font-size: 11px; font-weight: 900; letter-spacing: 0.16em; }
+  #sub-text { font-size: clamp(12px, 1.3vw, 15px); line-height: 1.42; color: #f8fafc; font-weight: 500; }
 
   /* Context [E] Story Interact Pill above Subtitles */
   #interact-pill {
@@ -320,7 +344,7 @@
   }
   .m-chip.active { border-color: #fbbf24; background: rgba(245, 158, 11, 0.22); color: #fde68a; }
 </style>
-  <link rel="preload" href="./surface.wasm?v=25" as="fetch" crossorigin>
+  <link rel="preload" href="./surface.wasm?v=26" as="fetch" crossorigin>
   <link rel="preload" href="./assets/pbr/sky_sunset.jpg" as="fetch" crossorigin>
 </head>
 <body>
@@ -342,8 +366,8 @@
       <div class="eyebrow">BEIRUT • JOUNIEH • BAALBEK • SIDON — OPEN-WORLD THRILLER</div>
       <h1 class="game-title">THE GRAND<br>MASQUERADE</h1>
       <p class="tagline">
-        Three nights ago, <strong>Container 44-B</strong> vanished off Beirut Port using an override code retired in <strong>1998</strong> —
-        the year <strong>Sami Khoury’s</strong> father died on Pier 4. Follow seven clues across Lebanon to unmask who owns the port.
+        <strong>Tony Khoury &amp; Ali Haddad</strong> grew up inseparable on Beirut’s Corniche. Over sunset coffee at Café Al-Manara —
+        courtesy of local financier <strong>Eliya Goldratt</strong> — a missing <strong>1998 Pier 4</strong> manifest pulls both brothers into a conspiracy spanning all of Lebanon.
       </p>
       <div class="cta-row">
         <button id="btn-play-story" class="btn-primary">▶ PLAY STORY MODE</button>
@@ -353,6 +377,7 @@
     <div class="title-footer">
       <span>WASD / STICK DRIVE &amp; MOVE</span><span>•</span>
       <span>[E] TALK / INSPECT / CAR</span><span>•</span>
+      <span>[TAB] SWAP TONY ↔ ALI</span><span>•</span>
       <span>[J] CASE DOSSIER</span><span>•</span>
       <span>[M] LEBANON MAP</span>
     </div>
@@ -364,10 +389,22 @@
       <span id="cs-shot-badge" style="font-size:10px;letter-spacing:0.18em;color:#94a3b8;font-weight:800;">IN-ENGINE 3D CINEMATIC • SHOT 1/3</span>
     </div>
     <div class="cs-caption">
-      <div id="cs-act" class="cs-act">ACT I</div>
-      <div id="cs-title" class="cs-title">CARDAMOM &amp; SALT</div>
-      <div id="cs-speaker" class="cs-speaker">NADIA HADDAD</div>
-      <div id="cs-line" class="cs-line"></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:4px;">
+        <div id="cs-act" class="cs-act" style="margin:0;">ACT I</div>
+        <span id="cs-turn" class="dlg-turn">LINE 1/3</span>
+      </div>
+      <div id="cs-title" class="cs-title" style="margin-bottom:8px;">TONY &amp; ALI AT SUNSET</div>
+      <div id="cs-prev" class="dlg-prev hidden"><span id="cs-prev-sp" class="dlg-prev-sp"></span><span id="cs-prev-txt"></span></div>
+      <div class="dlg-row">
+        <div id="cs-avatar" class="dlg-avatar" style="background:#14532d;">AH</div>
+        <div class="dlg-body">
+          <div class="dlg-head">
+            <div id="cs-speaker" class="cs-speaker" style="margin:0;">ALI HADDAD</div>
+            <span id="cs-role" class="dlg-role">TONY’S PARTNER</span>
+          </div>
+          <div id="cs-line" class="cs-line"></div>
+        </div>
+      </div>
     </div>
     <div class="letterbox-bot">
       <span style="font-size:10px;letter-spacing:0.16em;color:#94a3b8;font-weight:800;">SPACE / ENTER ADVANCE</span>
@@ -405,7 +442,7 @@
           </div>
           <div class="hp-wrap"><div id="hud-hp-fill"></div></div>
           <div class="weapon-readout">
-            <span id="hud-op" style="color:#fbbf24;">SAMI</span>
+            <span id="hud-op" style="color:#fbbf24;">TONY • ALI</span>
             <span>•</span>
             <span id="hud-weapon">9MM</span>
           </div>
@@ -416,6 +453,7 @@
     </div>
 
     <div id="quick-drawer" class="hidden">
+      <button id="btn-q-swap" class="q-item">SWAP TONY ↔ ALI [TAB]</button>
       <button id="btn-q-dossier" class="q-item">CASE DOSSIER &amp; STORY [J]</button>
       <button id="btn-q-map" class="q-item">LEBANON MAP [M]</button>
       <button id="btn-q-armory" class="q-item">10 WEAPONS [B]</button>
@@ -433,8 +471,17 @@
 
     <!-- Non-Blocking Live Drive-and-Talk Cinema Subtitles -->
     <div id="sub-bar">
-      <div id="sub-speaker">SAMI KHOURY</div>
-      <div id="sub-text"></div>
+      <div id="sub-prev" class="dlg-prev hidden"><span id="sub-prev-sp" class="dlg-prev-sp"></span><span id="sub-prev-txt"></span></div>
+      <div class="dlg-row">
+        <div id="sub-avatar" class="dlg-avatar" style="background:#1e3a5f;">TK</div>
+        <div class="dlg-body">
+          <div class="dlg-head">
+            <div id="sub-speaker">TONY KHOURY</div>
+            <span id="sub-role" class="dlg-role">BEIRUT DRIVER</span>
+          </div>
+          <div id="sub-text"></div>
+        </div>
+      </div>
     </div>
 
     <div class="pubg-actions">
@@ -492,6 +539,6 @@
     </div>
   </div>
 
-  <script type="module" src="./webgpu/gpu_host.js?v=25"></script>
+  <script type="module" src="./webgpu/gpu_host.js?v=26"></script>
 </body>
 </html>
