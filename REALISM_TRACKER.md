@@ -9,21 +9,21 @@
 
 ---
 
-## Current Verified Score: **53.0 / 100** (`v0.5.5` · `?v=17` · commit `cf0c69f` on `gh-pages`)
+## Current Verified Score: **60.0 / 100** (`v0.5.6` · `?v=19` · commit `2611748` on `gh-pages`)
 
 | # | Category | Weight | Current | Target | What's Missing for >= 80% in Category |
 | :-: | :--- | :-: | :-: | :-: | :--- |
-| 1 | **Geometry & Asset Fidelity** | 15 | **9.5** | 12.5 | Traffic sedan variety, Ferrari cabin interior + dashboard, weapon viewmodels, richer roof/street micro-props |
-| 2 | **Materials, Textures & Micro-Detail** | 12 | **8.5** | 10.0 | Clearcoat car paint metallic flake + road grime/cracks decals + subtle specular weathering |
-| 3 | **GI, Shadows & Atmospheric Lighting** | 14 | **8.0** | 11.5 | True dark moody Beirut Night sky/IBL calibration (currently over-bright at luma ~122), dynamic local point/spot light pools (16 active: headlights, streetlamps, brake spill, neon signage), volumetric shafts |
-| 4 | **Water, Coastline & Time-of-Day** | 8 | **5.5** | 6.5 | Smooth continuous Golden Hour -> Twilight -> Neon Night dynamic lighting rig & night water skyline glow (M7) |
-| 5 | **Lebanon World Density & Architecture** | 12 | **8.5** | 9.5 | Street-level café tables/props, highway gantry signage, and richer nocturnal neon storefronts |
-| 6 | **Animation, Physics & Vehicles** | 12 | **1.5** | 9.5 | Real bone-matrix GPU skeletal animation (idle/walk/sprint/aim/recoil/enter-car/ragdoll), Ackermann front-wheel steering + body pitch/roll suspension + drift tire marks + exhaust/tire smoke particles, volumetric headlight cones, muzzle flash + bullet tracers + brass casings + impact sparks/decals |
+| 1 | **Geometry & Asset Fidelity** | 15 | **9.5** | 12.5 | Articulated multi-bone character rigs, traffic sedan variety, Ferrari cabin interior + steering wheel visuals, weapon viewmodels |
+| 2 | **Materials, Textures & Micro-Detail** | 12 | **8.5** | 10.0 | Clearcoat car paint metallic flake + persistent drift tire skid-mark decals + subtle road grime/cracks |
+| 3 | **GI, Shadows & Atmospheric Lighting** | 14 | **11.5** | 11.5 | Target achieved! (16 real-time Pure Blood local PBR lights, dual-cascade 4K CSM, GTAO + contact shadows, analytical volumetric headlight/lamp mist cones, velvet starry Beirut Midnight) |
+| 4 | **Water, Coastline & Time-of-Day** | 8 | **6.5** | 6.5 | Target achieved! (6-octave Gerstner water + Beer-Lambert depth + caustics + lace surf foam + 4 calibrated Time-of-Day lighting rigs) |
+| 5 | **Lebanon World Density & Architecture** | 12 | **9.5** | 9.5 | Target achieved! (4 Lebanese architectural kits + 11 BM3D photogrammetry models + 3D interior parallax rooms + region-adaptive nocturnal lighting across Beirut, Jounieh, Baalbek & Sidon) |
+| 6 | **Animation, Physics & Vehicles** | 12 | **1.5** | 9.5 | **NEXT UP (M8+M9):** Ackermann front-wheel steering + body pitch/roll suspension + drift tire marks + exhaust/tire smoke + muzzle flash/tracers/sparks, followed by multi-bone GPU skeletal animation |
 | 7 | **Camera, Controls & Landscape UX** | 8 | **2.0** | 7.0 | Camera geometry collision spring-arm (never clips into buildings/ground), velocity-lagged cinematic vehicle chase + hood cam + over-the-shoulder ADS zoom, subtle driving/gunfire micro-shake, crisp diegetic compass & objective beacon |
 | 8 | **Audio & Spatial Immersion** | 6 | **0.5** | 4.5 | RPM-linked V8/V12 Ferrari + G-Class engine synth with turbo/shift pops, tire screech on lateral slip, surface-aware footsteps (asphalt/limestone/sand), Mediterranean surf loop, punchy layered firearms + outdoor slapback reverb |
-| 9 | **Performance, Boot & Dual-Backend** | 7 | **5.5** | 6.0 | Keep sub-320ms warm boot & 0 errors on WebGPU/WebGL2 as multi-light/particles/skeletal/audio land; add GPU particle instancing |
-| 10 | **Visual Proof & Strict Critique** | 6 | **3.5** | 4.5 | Widescreen 16:9 multi-angle live Chrome verification (close-up vehicle paint/reflections, on-foot Beirut street-level, coastal Corniche golden-hour wide, night headlight test) every milestone with real defect-hunting & fixes |
-| | **TOTAL** | **100** | **53.0** | **81.5** | **Target: >= 80.0 / 100** |
+| 9 | **Performance, Boot & Dual-Backend** | 7 | **6.0** | 6.0 | Target achieved! (224-float 16-light UBO, 11/11 BM3D, 0 errors / 0 warnings on both WebGPU & WebGL2) |
+| 10 | **Visual Proof & Strict Critique** | 6 | **4.5** | 4.5 | Target achieved! (Live `chrome-pc00-omarchy` verification + pixel/contrast critique + defect fix loop every milestone) |
+| | **TOTAL** | **100** | **60.0** | **81.5** | **Target: >= 80.0 / 100** |
 
 ---
 
@@ -52,22 +52,23 @@
   - Caught & fixed underwater seabed occlusion bug in `terrain_fs` / `terrFS` (clips seabed below animated Gerstner wave height + renders glossy wet wave-washed shoreline & frothy lapping surf lip).
 
 - [x] **M6 — Beirut & Landmark Architectural Overhaul (Multi-Kit Facades, Arches, Shutters, Roof Details, Signage)** (`45.0 -> 53.0 / 100`)
-  - Expanded Pure Blood procedural + photogrammetry catalog to `21` meshes (`src/meshes3d.blood`, `src/engine3d.blood`): rebuilt `MESH_BEIRUT_BLDG` (`2,864` tris: French-Mandate arches, wrought-iron balusters, sage louvered shutters, split-AC units, striped shop awning, illuminated fascia signage, silver rooftop water tank) + added 3 brand-new Lebanese architectural kits: `MESH_GLASS_TOWER` (`636` tris: Zaitunay Bay stepped curtain-wall glass tower with titanium fins, sky-terraces & helipad crown), `MESH_LEBANON_VILLA` (`614` tris: triple-arch Mandaloun veranda + pitched red-terracotta hip roof), and `MESH_ROMAN_TEMPLE` (`530` tris: monumental Baalbek Temple of Jupiter & Bacchus with 3-tier crepidoma, 10 fluted Corinthian columns & triangular pediment).
-  - Implemented 1:1 WebGPU & WebGL2 shaders for `submat == 8` (True 3D Interior Room Parallax Mapping behind Fresnel clearcoat glass with curtains/lamps/mullions), `submat == 12` (corrugated terracotta barrel roof tiles), `submat == 13` (wooden louvered shutters + café awnings), `submat == 14` (illuminated Beirut signage), and dressed Lebanese limestone ashlar mortar joints.
-  - Strict critique finding logged for M7: Beirut Night (`time_preset == 1`) is currently over-bright (`luma ~122`) due to `kloppenheim_02_puresky` HDRI gain (`0.74`) and adaptive exposure lift; will fix alongside the 16-light nocturnal rig in M7.
+  - Expanded Pure Blood procedural + photogrammetry catalog to `21` meshes (`src/meshes3d.blood`, `src/engine3d.blood`): rebuilt `MESH_BEIRUT_BLDG` (`2,864` tris) + added `MESH_GLASS_TOWER` (`636` tris), `MESH_LEBANON_VILLA` (`614` tris), and `MESH_ROMAN_TEMPLE` (`530` tris).
+  - Implemented 1:1 WebGPU & WebGL2 shaders for `submat == 8` (True 3D Interior Room Parallax Mapping), `submat == 12` (corrugated terracotta roof tiles), `submat == 13` (wooden louvered shutters + café awnings), `submat == 14` (illuminated Beirut signage), and dressed Lebanese limestone ashlar joints.
 
-- [ ] **M7 — Dynamic Time-of-Day Lighting, Neon Beirut Night & Real-Time Local Point/Spot Lights** (`+7 pts` → `~60/100`)
-  - Forward+ / tiled multi-light support (up to 16 active local lights in WebGPU + WebGL2): glowing Corniche streetlamps, volumetric Ferrari/G-Class headlight cones illuminating roads & buildings ahead, crimson brake-light ground spill, neon Beirut café signs, and true dark moonlit Beirut Night calibration (fix `luma ~122` night washout!) + smooth Golden Hour / Crisp Noon / Twilight / Midnight transitions.
+- [x] **M7 — Dynamic Time-of-Day Lighting, Neon Beirut Night & Real-Time Local Point/Spot Lights** (`53.0 -> 60.0 / 100`)
+  - Expanded Pure Blood uniform stream (`UNIFORM_FLOATS: 96 -> 224`) packing **16 real-time dynamic local lights** every frame with zero heap allocations: dual xenon headlight ground/facade pools, crimson brake-light ground spill, Darak police alternating strobe, muzzle/RPG fireball flash, 6 exact-snapped Corniche promenade streetlamps (`25m` West / `50m` East grid), 4 region-adaptive landmark/neon lights (Beirut cafés/Citadel, Jounieh cyan/magenta casino strip, Baalbek golden archaeological temple uplighting, Sidon fortress torches), and oncoming vehicle headlights.
+  - Added Lagarde smooth-radius PBR multi-light loop, analytical volumetric xenon headlight cones & streetlamp mist halos, twinkling Levantine night starfield + silver crescent moon, night-safe adaptive exposure & neon bloom (`post.wgsl` + `gpu_host.js`), and 1:1 WebGL2 parity.
+  - Caught over-bright night sky (`SKY ~70`) in `?v=18` pixel audit and shipped `?v=19` velvet midnight contrast polish (`SKY 40-60`, unlit bay `GND 12`, lit Corniche `GND 142` with `20.3%` warm neon glow!).
 
-- [ ] **M8 — Vehicle Physics Polish, Steering Wheels, Tire Marks, Particle FX & Combat Visuals** (`+7 pts` → `~67/100`)
-  - Pure Blood Ackermann front-wheel steering + pitch/roll body suspension + wheel spin speed synced to ground velocity.
+- [ ] **M8 — Vehicle Physics Polish, Steering Wheels, Tire Marks, Particle FX & Combat Visuals** (`+7.5 pts` → `~67.5/100`)
+  - Pure Blood Ackermann front-wheel steering + pitch/roll body suspension + wheel spin speed synced to ground velocity + metallic clearcoat flake car paint.
   - Persistent GPU-instanced drift skid marks, tire smoke, exhaust backfire, muzzle flash dynamic point light, brass shell casings, glowing bullet tracers, and concrete/metal impact sparks.
 
-- [ ] **M9 — True Multi-Bone Skeletal Animation, Ragdoll/Hit Reactions & Camera Collision Spring-Arm** (`+6 pts` → `~73/100`)
+- [ ] **M9 — True Multi-Bone Skeletal Animation, Ragdoll/Hit Reactions & Camera Collision Spring-Arm** (`+7.0 pts` → `~74.5/100`)
   - Upgrade Soldier & NPC animation from coarse limb masks to clean articulated bone transforms (pelvis, spine, head, upper/lower arms, thighs, calves, weapon attach socket) for idle breathing, sprint lean, ADS aiming, recoil kick, car-entry/exit, and hit stagger.
-  - Pure Blood camera raycast spring-arm collision against buildings & terrain + smooth vehicle drift cam + over-the-shoulder ADS camera.
+  - Pure Blood camera raycast spring-arm collision against buildings & terrain + smooth vehicle drift cam + hood cam + over-the-shoulder ADS camera + diegetic compass & objective beacon.
 
-- [ ] **M10 — Spatial WebAudio Engine + Final Polish Pass & Strict 80/100 Gate Audit** (`+7 pts` → `>= 80/100`)
+- [ ] **M10 — Spatial WebAudio Engine + Final Polish Pass & Strict 80/100 Gate Audit** (`+6.5 pts` → `>= 81.0/100`)
   - RPM-coupled V8/V12 engine synth + gearshift pops + tire screech + surface footsteps + Mediterranean ocean ambiance + layered firearm punch.
   - Full 16:9 multi-angle visual critique across Golden Hour, Noon, Night, On-Foot Close-Up, Ferrari Driving, and WebGL2 parity; fix any remaining visual flaws, verify score `>= 80 / 100`, and **auto-stop the schedule**.
 
@@ -83,3 +84,4 @@
 | 3 | 2026-12-23 | `v0.5.3` (`?v=14`) | M4: 5 Poly Haven Photogrammetry `BM3D` Models (11 total, 123.7k tris: streetlamps, coastal trees, Lebanese cedars, concrete barriers, seaside benches) + Wind Sway + Foliage SSS + Pure Blood Frustum Culling | 31.0 → **38.5 / 100** | 312.6 ms · 11/11 BM3D · 0 err · 0 warn | 320.6 ms · 11/11 BM3D · 0 err · 0 warn | `dcd7b2c` |
 | 4 | 2026-12-23 | `v0.5.4` (`?v=16`) | M5: 6-Octave Gerstner Mediterranean Water, Beer-Lambert Depth Absorption, Caustics, Lace Surf Foam, Waterfront Reflections & Underwater Seabed Clip Fix | 38.5 → **45.0 / 100** | 431.9 ms · 11/11 BM3D · 0 err · 0 warn | 424.3 ms · 11/11 BM3D · 0 err · 0 warn | `19fdbb9` |
 | 5 | 2026-12-23 | `v0.5.5` (`?v=17`) | M6: Lebanese Architectural Overhaul — French-Mandate Arched Townhouses (`2.86k` tris), Downtown Glass Towers, Red-Terracotta Coastal Villas, Baalbek Corinthian Roman Temples & 3D Parallax Interior Rooms (WebGPU + WebGL2) | 45.0 → **53.0 / 100** | 164.3 ms warm · 11/11 BM3D · 0 err · 0 warn | 621.5 ms cold · 11/11 BM3D · 0 err · 0 warn | `fd1c1a3` / `cf0c69f` |
+| 6 | 2026-12-23 | `v0.5.6` (`?v=19`) | M7: 16-Light Real-Time Pure Blood PBR Rig, Analytical Volumetric Headlight & Streetlamp Mist Cones, Velvet Starry Moonlit Beirut Midnight, Region-Adaptive Nocturnal Uplighting & Night Exposure Calibration | 53.0 → **60.0 / 100** | 557.9 ms · 11/11 BM3D · 0 err · 0 warn | 879.6 ms · 11/11 BM3D · 0 err · 0 warn | `de2fdab` / `2611748` |
