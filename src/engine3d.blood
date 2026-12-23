@@ -1374,6 +1374,28 @@ fn fire_weapon_3d(mut w: World3D, ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, d
     }
 }
 
+/// Walkable deck & causeway height (Café Al-Manara raised limestone terrace, Courthouse podium,
+/// and Sidon Sea Castle Crusader stone causeway & offshore island quay!)
+pub fn surface_h_3d(x: f32, z: f32) -> f32 {
+    let th = terrain_h_3d(x, z)
+    let h = th
+    if x >= -140.0 && x <= -112.0 && z >= 34.0 && z <= 70.0 {
+        let ch = terrain_h_3d(-126.0, 52.0) + 1.28
+        if ch > h { h = ch }
+    }
+    if x >= -71.0 && x <= -29.0 && z >= 66.0 && z <= 98.0 {
+        let jh = terrain_h_3d(-50.0, 82.0) + 2.15
+        if jh > h { h = jh }
+    }
+    if x >= -192.0 && x <= -134.0 && z >= 370.2 && z <= 379.8 {
+        if 3.80 > h { h = 3.80 }
+    }
+    if x >= -227.0 && x <= -175.0 && z >= 349.0 && z <= 401.0 {
+        if 3.00 > h { h = 3.00 }
+    }
+    h
+}
+
 fn clamp_world_pos(x: f32, z: f32) -> (f32, f32) {
     let min_x = coast_x_3d(z) - (if std.f32.abs(z - 375.0) < 28.0 { 95.0 } else { 2.5 })
     let cx = if x < min_x { min_x } else if x > 660.0 { 660.0 } else { x }
@@ -1519,7 +1541,7 @@ fn spawn_story_combat_wave(mut w: World3D, cx: f32, cz: f32, count: u32, with_bo
         let is_heavy = (i + 1u32) == total && total >= 6u32
         let hp = if is_heavy { 145.0 } else { 78.0 }
         w.enemies[idx] = Enemy3D {
-            x: ex, y: terrain_h_3d(ex, ez), z: ez, home_x: ex, home_z: ez, yaw: ang + 3.14159,
+            x: ex, y: surface_h_3d(ex, ez), z: ez, home_x: ex, home_z: ez, yaw: ang + 3.14159,
             hp, max_hp: hp, region_id: w.region_id, alive: true,
             is_boss: false, is_heavy, respawn_t: 9999.0, fire_cd: 1.1 + i.to_f32() * 0.25,
             hit_t: 0.0, aim_t: 0.0, move_spd: 0.0,
@@ -1576,7 +1598,7 @@ fn start_story_mission(mut w: World3D, mission: u32, play_cine: bool) {
     w.core.hp = w.core.max_hp
     // Place Sami cleanly on open ground near mission start with a ready car!
     let (sx, sz, syaw, car_x, car_z): (f32, f32, f32, f32, f32) = match mission {
-        0u32 => (-118.0, 52.0, -1.57, -104.0, 44.0),  // Cafe Al-Manara seaside veranda
+        0u32 => (-133.0, 52.0,  1.57, -109.0, 44.0),  // Cafe Al-Manara open sunlit seaside veranda
         1u32 => (-104.0, 44.0, 1.57,  -98.0,  40.0),  // Beirut Corniche -> Courthouse
         2u32 => (-102.0, 32.0, 3.14,  -96.0,  26.0),  // Beirut Corniche -> Darak Night
         3u32 => (-58.0, -215.0, 1.57, -64.0, -206.0), // Jounieh Bay Neon Strip
@@ -1589,17 +1611,20 @@ fn start_story_mission(mut w: World3D, mission: u32, play_cine: bool) {
     }
     if mission == 0u32 || play_cine {
         w.active_car = -1
-        w.px = sx
-        w.pz = sz
-        w.py = terrain_h_3d(sx, sz)
+        let (rsx, rsz, _snx, _snz, _sp) = resolve_circle_obb(w, sx, sz, 0.85)
+        w.px = rsx
+        w.pz = rsz
+        w.py = surface_h_3d(rsx, rsz)
         w.pyaw = syaw
         w.cam_yaw = syaw + 3.1415926
-        w.wx = sx + 2.8
-        w.wz = sz + 2.2
-        w.wy = terrain_h_3d(w.wx, w.wz)
-        w.cars[0u64].x = car_x
-        w.cars[0u64].z = car_z
-        w.cars[0u64].y = terrain_h_3d(car_x, car_z)
+        let (rwx, rwz, _wnx, _wnz, _wp) = resolve_circle_obb(w, rsx - 1.8, rsz + 2.2, 0.85)
+        w.wx = rwx
+        w.wz = rwz
+        w.wy = surface_h_3d(w.wx, w.wz)
+        let (rcx, rcz, _cnx, _cnz, _cp) = resolve_circle_obb(w, car_x, car_z, 2.25)
+        w.cars[0u64].x = rcx
+        w.cars[0u64].z = rcz
+        w.cars[0u64].y = terrain_h_3d(rcx, rcz)
         w.cars[0u64].vx = 0.0
         w.cars[0u64].vz = 0.0
         w.cars[0u64].speed = 0.0
@@ -2063,7 +2088,7 @@ pub fn step_world3d(
             } else {
                 w.walk_speed = 0.0
             }
-            w.py = terrain_h_3d(w.px, w.pz)
+            w.py = surface_h_3d(w.px, w.pz)
 
             // AI Wingman follows player smoothly
             let tx_w = w.px + std.f32.cos(w.pyaw) * 3.4
@@ -2077,7 +2102,7 @@ pub fn step_world3d(
                 w.wz += (wdz / wd) * step
                 w.wyaw = std.f32.atan2(wdx, wdz)
             }
-            w.wy = terrain_h_3d(w.wx, w.wz)
+            w.wy = surface_h_3d(w.wx, w.wz)
 
             // Player Firing with Soft Auto-Aim Assist
             if w.fire_cd > 0.0 { w.fire_cd = if w.fire_cd > dt { w.fire_cd - dt } else { 0.0 } }
@@ -2646,12 +2671,12 @@ pub fn step_world3d(
 
     // Live 3D Story Cast Actors positioned at verified Lebanese landmarks (visible in cinematics & gameplay!)
     let cafe_y = terrain_h_3d(-126.0, 52.0) + 1.25
-    // Uncle Fadi (crisp white cafe apron) & Nadia Haddad (burgundy blazer) at Cafe Al-Manara!
-    pack_character_3d(mut w, -124.5, cafe_y, 50.8, -1.57, 0.0, 0.4, 0.92, 0.90, 0.86, 0.97, false, 0.0, 0.0)
-    pack_character_3d(mut w, -126.2, cafe_y, 53.6, -1.95, 0.0, 1.2, 0.62, 0.14, 0.24, 0.96, false, 0.0, 0.0)
+    // Uncle Fadi (crisp white cafe apron) & Nadia Haddad (burgundy blazer) on the sunlit Cafe Al-Manara veranda!
+    pack_character_3d(mut w, -130.5, cafe_y, 50.8, -1.57, 0.0, 0.4, 0.92, 0.90, 0.86, 0.97, false, 0.0, 0.0)
+    pack_character_3d(mut w, -131.2, cafe_y, 53.6, -1.95, 0.0, 1.2, 0.62, 0.14, 0.24, 0.96, false, 0.0, 0.0)
     // In M01 / Opening Cafe Cinematic: Mr. Goldratt casually in warm cream linen (ZERO villain aura!)
     if w.story_active && w.story_mission == 0u32 {
-        pack_character_3d(mut w, -129.8, cafe_y, 48.2, 0.65, 0.0, 2.0, 0.92, 0.86, 0.72, 1.02, false, 0.0, 0.0)
+        pack_character_3d(mut w, -133.2, cafe_y, 48.2, 0.70, 0.0, 2.0, 0.92, 0.86, 0.72, 1.02, false, 0.0, 0.0)
     }
     // Captain Tariq Mansour (pressed Darak navy uniform) at Beirut North Darak Checkpoint & Sidon Souk!
     pack_character_3d(mut w, -82.0, terrain_h_3d(-82.0, -110.0), -110.0, 0.0, 0.0, 0.8, 0.12, 0.20, 0.36, 1.02, false, 0.0, 0.0)
@@ -3074,19 +3099,25 @@ pub fn apply_world3d_action(mut w: World3D, cmd: u32, arg: i32) -> i32 {
         15u32 => {
             if w.story_active && w.story_mission < 10u32 {
                 let sp = story_stage_spec(w.story_mission, w.story_stage)
-                let (tx, tz, _nx, _nz, _p) = resolve_circle_obb(w, sp.x + 3.0, sp.z + 3.0, 1.5)
-                let ty = terrain_h_3d(tx, tz)
+                let (tx, tz, _nx, _nz, _p) = resolve_circle_obb(w, sp.x - 1.5, sp.z + 2.0, 1.5)
+                let ty = surface_h_3d(tx, tz)
                 w.px = tx
                 w.py = ty
                 w.pz = tz
+                w.wx = tx - 2.2
+                w.wz = tz + 1.8
+                w.wy = surface_h_3d(w.wx, w.wz)
                 if w.active_car >= 0 {
                     let ci = w.active_car.to_u64()
                     w.cars[ci].x = tx
-                    w.cars[ci].y = ty
+                    w.cars[ci].y = terrain_h_3d(tx, tz)
                     w.cars[ci].z = tz
                     w.cars[ci].vx = 0.0
                     w.cars[ci].vz = 0.0
                     w.cars[ci].speed = 0.0
+                }
+                if sp.kind == OBJ_TALK || sp.kind == OBJ_INVESTIGATE {
+                    w.interact_prompt = if sp.prompt_kind > 0u32 { sp.prompt_kind } else { 1u32 }
                 }
                 1
             } else {

@@ -52,7 +52,7 @@ pub fn story_stage_spec(mission: u32, stage: u32) -> StoryStageSpec {
     match key {
         // ── ACT I: THE MISSING MANIFEST (BEIRUT) ────────────────────────────
         // M01 — Cardamom & Salt (0 gunfire, pure atmosphere & zero-spoiler cast intro)
-        0u32  => StoryStageSpec { kind: OBJ_TALK,        x: -124.0, z: 52.0,   radius: 12.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 0u32, tod: 0u32, prompt_kind: 1u32 },
+        0u32  => StoryStageSpec { kind: OBJ_TALK,        x: -131.5, z: 52.0,   radius: 12.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 0u32, tod: 0u32, prompt_kind: 1u32 },
         1u32  => StoryStageSpec { kind: OBJ_DRIVE_TO,    x: -134.0, z: 12.0,   radius: 18.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 0u32, tod: 0u32, prompt_kind: 0u32 },
         2u32  => StoryStageSpec { kind: OBJ_INVESTIGATE, x: -82.0,  z: -35.0,  radius: 12.0, enemy_count: 0u32, spawn_boss: false, clue_bit: 1u32, tod: 0u32, prompt_kind: 2u32 },
 
@@ -142,12 +142,12 @@ pub fn cine_camera_pose(scene_id: u32, shot: u32, t: f32) -> (f32, f32, f32, f32
     let key = scene_id * 10u32 + shot
     match key {
         // ── SCENE 0: M01 CAFE AL-MANARA OPENING (ZERO SPOILERS!) ────────────
-        // Shot 0: Golden-hour aerial crane from Raouche Pigeon Rocks sea-arch into Cafe Al-Manara terrace
-        0u32  => (-188.0 + 44.0 * s, 21.0 - 11.5 * s, 24.0 + 20.0 * s, -126.0, 5.4, 52.0, 0u32),
+        // Shot 0: Golden-hour aerial crane from Raouche Pigeon Rocks sea-arch into Cafe Al-Manara open veranda
+        0u32  => (-188.0 + 42.0 * s, 20.5 - 10.5 * s, 24.0 + 20.0 * s, -131.5, 4.8, 51.5, 0u32),
         // Shot 1: Intimate medium veranda shot — Mr. Goldratt (cream linen) greeting Uncle Fadi, Nadia & Sami!
-        1u32  => (-136.5 + 3.5 * s,  5.2 + 0.5 * s,  44.5 + 5.0 * s,  -126.5, 4.1, 51.5, 0u32),
-        // Shot 2: Seamless dolly fly-in behind Sami's shoulders looking out onto the Beirut Corniche & parked sedan!
-        2u32  => (-126.0 + 18.0 * s, 6.8 - 2.0 * s,  63.0 - 5.5 * s,  -108.0, 3.4, 48.0, 0u32),
+        1u32  => (-139.5 + 3.0 * s,  5.1 + 0.4 * s,  44.5 + 4.8 * s,  -131.5, 4.1, 51.2, 0u32),
+        // Shot 2: Seamless dolly fly-in behind Sami's shoulders on the sunlit veranda overlooking Beirut & the sea!
+        2u32  => (-138.0 + 2.8 * s,  6.2 - 1.5 * s,  56.5 - 3.5 * s,  -128.0, 3.8, 50.5, 0u32),
 
         // ── SCENE 1: M04 JOUNIEH NEON STRIP & THE BENEFACTOR ────────────────
         // Shot 0: Wet neon crane sweeping over Jounieh Bay Casino Strip & Teleferique
