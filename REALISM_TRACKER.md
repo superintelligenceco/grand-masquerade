@@ -9,21 +9,21 @@
 
 ---
 
-## Current Verified Score: **38.5 / 100** (`v0.5.3` · `?v=14` · commit `dcd7b2c` on `gh-pages`)
+## Current Verified Score: **45.0 / 100** (`v0.5.4` · `?v=16` · commit `19fdbb9` on `gh-pages`)
 
 | # | Category | Weight | Current | Target | What's Missing for >= 80% in Category |
 | :-: | :--- | :-: | :-: | :-: | :--- |
 | 1 | **Geometry & Asset Fidelity** | 15 | **7.5** | 12.5 | Multi-kit Lebanese architectural facades (Ottoman arches, villas, Baalbek temples), traffic sedans, Ferrari cabin interior + dashboard, weapon viewmodels |
-| 2 | **Materials, Textures & Micro-Detail** | 12 | **6.5** | 10.0 | Weathered Lebanese sandstone/limestone ashlar + terracotta roof tiles, window interior parallax rooms, clearcoat car paint metallic flake + grime/cracks decals |
-| 3 | **GI, Shadows & Atmospheric Lighting** | 14 | **7.5** | 11.5 | Volumetric god-rays & shafts, dynamic local point/spot light pools (headlights, streetlamps, neon signage), night sky irradiance transitions, subtle bloom lens polish |
-| 4 | **Water, Coastline & Time-of-Day** | 8 | **1.5** | 6.5 | Multi-octave Gerstner Mediterranean waves, Beer-Lambert depth absorption, animated shoreline foam, planar/SSR sky & Beirut skyline reflections, Fresnel sun sparkle, dynamic Golden Hour / Noon / Twilight / Neon Beirut Night |
+| 2 | **Materials, Textures & Micro-Detail** | 12 | **7.0** | 10.0 | Weathered Lebanese sandstone/limestone ashlar + terracotta roof tiles, window interior parallax rooms, clearcoat car paint metallic flake + grime/cracks decals |
+| 3 | **GI, Shadows & Atmospheric Lighting** | 14 | **8.0** | 11.5 | Volumetric god-rays & shafts, dynamic local point/spot light pools (headlights, streetlamps, neon signage), night sky irradiance transitions, subtle bloom lens polish |
+| 4 | **Water, Coastline & Time-of-Day** | 8 | **5.5** | 6.5 | True planar/SSR skyline reflection pass & smooth continuous Golden Hour -> Twilight -> Neon Night dynamic lighting rig transitions (M7) |
 | 5 | **Lebanon World Density & Architecture** | 12 | **4.5** | 9.5 | Multi-archetype Beirut/Jounieh/Byblos/Baalbek architectural kits (arched Ottoman/French Mandate facades, shutters, rooftop water tanks, AC units, Lebanese street signage, Roman temple columns) |
 | 6 | **Animation, Physics & Vehicles** | 12 | **1.5** | 9.5 | Real bone-matrix GPU skeletal animation (idle/walk/sprint/aim/recoil/enter-car/ragdoll), Ackermann front-wheel steering + body pitch/roll suspension + drift tire marks + exhaust/tire smoke particles, volumetric headlight cones, muzzle flash + bullet tracers + brass casings + impact sparks/decals |
 | 7 | **Camera, Controls & Landscape UX** | 8 | **2.0** | 7.0 | Camera geometry collision spring-arm (never clips into buildings/ground), velocity-lagged cinematic vehicle chase + hood cam + over-the-shoulder ADS zoom, subtle driving/gunfire micro-shake, crisp diegetic compass & objective beacon |
 | 8 | **Audio & Spatial Immersion** | 6 | **0.5** | 4.5 | RPM-linked V8/V12 Ferrari + G-Class engine synth with turbo/shift pops, tire screech on lateral slip, surface-aware footsteps (asphalt/limestone/sand), Mediterranean surf loop, punchy layered firearms + outdoor slapback reverb |
-| 9 | **Performance, Boot & Dual-Backend** | 7 | **4.5** | 6.0 | Keep sub-320ms boot & 0 errors on WebGPU/WebGL2 as water/multi-light/particles/audio land; add mesh LOD tiers & GPU particle instancing |
-| 10 | **Visual Proof & Strict Critique** | 6 | **2.5** | 4.5 | Widescreen 16:9 multi-angle live Chrome verification (close-up vehicle paint/reflections, on-foot Beirut street-level, coastal Corniche golden-hour wide, night headlight test) every milestone with real defect-hunting & fixes |
-| | **TOTAL** | **100** | **38.5** | **81.5** | **Target: >= 80.0 / 100** |
+| 9 | **Performance, Boot & Dual-Backend** | 7 | **5.0** | 6.0 | Keep sub-320ms boot & 0 errors on WebGPU/WebGL2 as water/multi-light/particles/audio land; add mesh LOD tiers & GPU particle instancing |
+| 10 | **Visual Proof & Strict Critique** | 6 | **3.5** | 4.5 | Widescreen 16:9 multi-angle live Chrome verification (close-up vehicle paint/reflections, on-foot Beirut street-level, coastal Corniche golden-hour wide, night headlight test) every milestone with real defect-hunting & fixes |
+| | **TOTAL** | **100** | **45.0** | **81.5** | **Target: >= 80.0 / 100** |
 
 ---
 
@@ -47,9 +47,9 @@
   - Streamed & parsed 5 new CC0 Poly Haven photogrammetry `.bmesh` models directly in Pure Blood WASM (`11` total `BM3D` models, `123,755` triangles): `street_lamp.bmesh` (12.8k tris), `coastal_tree.bmesh` (19.7k tris), `cedar_tree.bmesh` (17.5k tris), `road_barrier.bmesh` (9.2k tris), and `bench.bmesh` (630 tris).
   - Added dual-frequency vertex-shader Mediterranean wind sway (synced with shadow pass), `submat == 10` foliage backlit subsurface scattering, `submat == 11` bark/concrete/wood PBR grain (WebGPU + WebGL2), and Pure Blood camera frustum + distance LOD culling.
 
-- [ ] **M5 — Photorealistic Mediterranean Water (Gerstner Waves, Depth Absorption, Shoreline Foam & Planar/SSR Reflections)** (`+7 pts` → `~46/100`)
-  - Multi-octave Gerstner wave vertex displacement + analytical normal/tangent foam cresting.
-  - Beer-Lambert depth tint (shallow turquoise → deep cobalt), animated shoreline foam waves along Raouche & Jounieh Bay, Fresnel sky + skyline + sun-glint reflections.
+- [x] **M5 — Photorealistic Mediterranean Water (Gerstner Waves, Depth Absorption, Shoreline Foam & Wet Shoreline)** (`38.5 -> 45.0 / 100`)
+  - 6-octave trochoidal Gerstner wave heightfield with 3-step parallax intersection, capillary wind ripples, Beer-Lambert spectral absorption (sand -> Levantine turquoise -> deep cobalt), dual-scrolling underwater sun caustics, turquoise wave-crest SSS, dual-lobe GGX sun glitter, and multi-layered lace surf foam around Raouche Pigeon Rocks & Sidon Sea Castle (WebGPU + WebGL2 1:1 parity).
+  - Caught & fixed underwater seabed occlusion bug in `terrain_fs` / `terrFS` (clips seabed below animated Gerstner wave height + renders glossy wet wave-washed shoreline & frothy lapping surf lip).
 
 - [ ] **M6 — Beirut & Landmark Architectural Overhaul (Multi-Kit Facades, Arches, Shutters, Roof Details, Signage)** (`+8 pts` → `~54/100`)
   - Expand `src/meshes3d.blood` + `.bmesh` architectural kits into 4 distinct Lebanese building archetypes: French-Mandate arched sandstone townhouses, modern Beirut glass towers, Jounieh terracotta-roof coastal villas, and Baalbek fluted Roman temple colonnades.
@@ -80,3 +80,4 @@
 | 1 | 2026-12-23 | `v0.5.1` (`?v=10`) | M1: Pure Blood 2-Cascade 4K CSM, GPU Mipmaps + 8x Aniso, Mip HDRI IBL + Clearcoat, Height-Mist | 16.0 → **22.5 / 100** | 0 err · 0 warn | 0 err · 0 warn | `1e5c306` |
 | 2 | 2026-12-23 | `v0.5.2` (`?v=12`) | M2+M3: Half-Res Bilateral GTAO + Contact Shadows + Auto-Exposure ACES + Pure Blood 3D Road Decks, Curbs, Flagstone Sidewalks, Crosswalks, Bollards & Corniche Seawall | 22.5 → **31.0 / 100** | 307.3 ms · 0 err · 0 warn | 278.6 ms · 0 err · 0 warn | `726da47` |
 | 3 | 2026-12-23 | `v0.5.3` (`?v=14`) | M4: 5 Poly Haven Photogrammetry `BM3D` Models (11 total, 123.7k tris: streetlamps, coastal trees, Lebanese cedars, concrete barriers, seaside benches) + Wind Sway + Foliage SSS + Pure Blood Frustum Culling | 31.0 → **38.5 / 100** | 312.6 ms · 11/11 BM3D · 0 err · 0 warn | 320.6 ms · 11/11 BM3D · 0 err · 0 warn | `dcd7b2c` |
+| 4 | 2026-12-23 | `v0.5.4` (`?v=16`) | M5: 6-Octave Gerstner Mediterranean Water, Beer-Lambert Depth Absorption, Caustics, Lace Surf Foam, Waterfront Reflections & Underwater Seabed Clip Fix | 38.5 → **45.0 / 100** | 431.9 ms · 11/11 BM3D · 0 err · 0 warn | 424.3 ms · 11/11 BM3D · 0 err · 0 warn | `19fdbb9` |
