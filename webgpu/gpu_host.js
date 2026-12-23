@@ -3,8 +3,9 @@
 // Blood WASM runs 100% of the 3D Open-World Lebanon simulation, parses high-poly BM3D meshes
 // (Ferrari 458, 11K-tri Soldier, G-Class SUV, Poly Haven Cliffs & Cafe), and packs GPU buffers directly!
 
-import { CinemaAudio } from './audio.js?v=22';
-import { createWebGL2Backend } from './webgl2_backend.js?v=22';
+import { CinemaAudio } from './audio.js?v=23';
+import { createWebGL2Backend } from './webgl2_backend.js?v=23';
+import { SPEAKERS, CLUES, STORY_CINEMATICS, STORY_MISSIONS } from './story_data.js?v=23';
 
 const NUM_MESHES = 21;
 
@@ -56,17 +57,17 @@ const CUTSCENES = [
 ];
 
 const BMESH_STREAMS = [
-  { meshId: 3, url: './assets/meshes/ferrari_body.bmesh?v=22' },
-  { meshId: 4, url: './assets/meshes/ferrari_wheel.bmesh?v=22' },
-  { meshId: 8, url: './assets/meshes/soldier.bmesh?v=22' },
-  { meshId: 9, url: './assets/meshes/suv_body.bmesh?v=22' },
-  { meshId: 2, url: './assets/meshes/cliff.bmesh?v=22' },
-  { meshId: 11, url: './assets/meshes/cafe.bmesh?v=22' },
-  { meshId: 13, url: './assets/meshes/street_lamp.bmesh?v=22' },
-  { meshId: 14, url: './assets/meshes/coastal_tree.bmesh?v=22' },
-  { meshId: 15, url: './assets/meshes/cedar_tree.bmesh?v=22' },
-  { meshId: 16, url: './assets/meshes/road_barrier.bmesh?v=22' },
-  { meshId: 17, url: './assets/meshes/bench.bmesh?v=22' },
+  { meshId: 3, url: './assets/meshes/ferrari_body.bmesh?v=23' },
+  { meshId: 4, url: './assets/meshes/ferrari_wheel.bmesh?v=23' },
+  { meshId: 8, url: './assets/meshes/soldier.bmesh?v=23' },
+  { meshId: 9, url: './assets/meshes/suv_body.bmesh?v=23' },
+  { meshId: 2, url: './assets/meshes/cliff.bmesh?v=23' },
+  { meshId: 11, url: './assets/meshes/cafe.bmesh?v=23' },
+  { meshId: 13, url: './assets/meshes/street_lamp.bmesh?v=23' },
+  { meshId: 14, url: './assets/meshes/coastal_tree.bmesh?v=23' },
+  { meshId: 15, url: './assets/meshes/cedar_tree.bmesh?v=23' },
+  { meshId: 16, url: './assets/meshes/road_barrier.bmesh?v=23' },
+  { meshId: 17, url: './assets/meshes/bench.bmesh?v=23' },
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -157,7 +158,7 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
 
     const wave1 = [
       uploadOne('./assets/pbr/sky_sunset.jpg', skyArrTex, 0, 2048, 1024),
-      uploadOne('./assets/pbr/mat6_diff.jpg?v=22', diffArrTex, 6, 512, 512),
+      uploadOne('./assets/pbr/mat6_diff.jpg?v=23', diffArrTex, 6, 512, 512),
       ...[0, 1, 3, 4].flatMap((k) => [
         uploadOne(`./assets/pbr/mat${k}_diff.jpg`, diffArrTex, k, 512, 512),
         uploadOne(`./assets/pbr/mat${k}_nor.jpg`, norArrTex, k, 512, 512),
@@ -544,9 +545,9 @@ async function boot() {
   const forceGL = new URLSearchParams(location.search).get('backend') === 'webgl2';
 
   // 1. ZERO-WATERFALL PARALLEL BOOT
-  const wasmResP = fetch('./surface.wasm?v=22');
+  const wasmResP = fetch('./surface.wasm?v=23');
   const wasmModP = WebAssembly.compileStreaming
-    ? WebAssembly.compileStreaming(wasmResP).catch(() => fetch('./surface.wasm?v=22').then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b)))
+    ? WebAssembly.compileStreaming(wasmResP).catch(() => fetch('./surface.wasm?v=23').then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b)))
     : wasmResP.then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b));
 
   const tryWebGPUDevice = async () => {
@@ -566,8 +567,8 @@ async function boot() {
   const [mod, device, wgslCode, postCode] = await Promise.all([
     wasmModP,
     tryWebGPUDevice(),
-    !forceGL && navigator.gpu ? fetch('./webgpu/shaders.wgsl?v=22').then((r) => r.text()) : Promise.resolve(''),
-    !forceGL && navigator.gpu ? fetch('./webgpu/post.wgsl?v=22').then((r) => r.text()) : Promise.resolve(''),
+    !forceGL && navigator.gpu ? fetch('./webgpu/shaders.wgsl?v=23').then((r) => r.text()) : Promise.resolve(''),
+    !forceGL && navigator.gpu ? fetch('./webgpu/post.wgsl?v=23').then((r) => r.text()) : Promise.resolve(''),
   ]);
 
   const imports = {};
@@ -696,9 +697,37 @@ async function boot() {
     showBanner._t = setTimeout(() => b.classList.remove('show'), 2800);
   }
 
+  // Live Drive-and-Talk Subtitle Queue
+  let subQueue = [];
+  let subTimer = null;
+  let lastStorySeq = -1;
+  let lastCineKey = '';
+
+  function pushSubtitles(lines) {
+    if (!lines || !lines.length) return;
+    subQueue = lines.slice();
+    clearTimeout(subTimer);
+    playNextSubtitle();
+  }
+  function playNextSubtitle() {
+    const bar = $('sub-bar');
+    if (!subQueue.length) { bar.classList.remove('show'); return; }
+    const item = subQueue.shift();
+    const sp = SPEAKERS[item.sp] || { label: item.sp, color: '#fde68a' };
+    $('sub-speaker').textContent = sp.label;
+    $('sub-speaker').style.color = sp.color;
+    $('sub-text').textContent = item.text;
+    bar.classList.add('show');
+    if (item.sp === 'BENEFACTOR' || item.sp === 'TARIQ') audio.playRadioBeep();
+    subTimer = setTimeout(playNextSubtitle, 4800);
+  }
+
+  function countBits(n) { let c = 0; for (let i = 0; i < 7; i++) if ((n >> i) & 1) c++; return c; }
+
   function closeModals() {
     $('map-modal').classList.add('hidden');
     $('armory-modal').classList.add('hidden');
+    $('dossier-modal').classList.add('hidden');
     $('quick-drawer').classList.add('hidden');
   }
 
@@ -708,12 +737,79 @@ async function boot() {
     $('cutscene-ui').classList.toggle('hidden', m !== 1);
     $('hud').classList.toggle('hidden', m !== 2);
     if (m === 1) {
-      const idx = stat(14);
-      const cs = CUTSCENES[idx] || CUTSCENES[0];
-      $('cs-act').textContent = `${cs[0]} (${idx + 1}/7)`;
-      $('cs-title').textContent = cs[1];
-      $('cs-speaker').textContent = cs[2];
-      $('cs-line').textContent = cs[3];
+      if (stat(30) === 1) {
+        const scId = stat(37);
+        const shot = stat(38);
+        const shots = STORY_CINEMATICS[scId] || STORY_CINEMATICS[0];
+        const s = shots[shot] || shots[0];
+        const sp = SPEAKERS[s.speaker] || { label: s.speaker, color: '#38bdf8' };
+        $('cs-shot-badge').textContent = `IN-ENGINE 3D CINEMATIC • SHOT ${shot + 1}/${shots.length}`;
+        $('cs-act').textContent = s.act;
+        $('cs-title').textContent = s.title;
+        $('cs-speaker').textContent = sp.label;
+        $('cs-speaker').style.color = sp.color;
+        $('cs-line').textContent = s.line;
+        $('btn-cs-next').textContent = shot + 1 < shots.length ? 'NEXT SHOT ▶' : 'BEGIN MISSION ▶';
+      } else {
+        const idx = stat(14);
+        const cs = CUTSCENES[idx] || CUTSCENES[0];
+        $('cs-shot-badge').textContent = `STORY ARCHIVE • SHOT ${idx + 1}/7`;
+        $('cs-act').textContent = `${cs[0]} (${idx + 1}/7)`;
+        $('cs-title').textContent = cs[1];
+        $('cs-speaker').textContent = cs[2];
+        $('cs-speaker').style.color = '#38bdf8';
+        $('cs-line').textContent = cs[3];
+        $('btn-cs-next').textContent = 'NEXT ▶';
+      }
+    }
+  }
+
+  function renderDossierModal() {
+    const storyOn = stat(30) === 1;
+    const mid = stat(31);
+    const sid = stat(32);
+    const mask = stat(33);
+    const unlockedCount = countBits(mask);
+    const truthRevealed = ((mask >> 6) & 1) !== 0;
+
+    const actEl = $('dossier-active');
+    if (storyOn && mid < STORY_MISSIONS.length) {
+      const m = STORY_MISSIONS[mid];
+      const st = m.stages[sid] || m.stages[0];
+      actEl.innerHTML = `<div><div style="font-size:10px;font-weight:900;letter-spacing:0.14em;color:#f59e0b;">${m.act} • MISSION ${String(mid + 1).padStart(2, '0')} — ${m.title}</div><div style="font-size:13px;font-weight:800;color:#f8fafc;margin-top:2px;">${st.obj}</div></div><div style="font-size:11px;font-weight:900;color:#fde68a;">CLUES: ${unlockedCount}/7</div>`;
+      $('btn-fast-wp').classList.remove('hidden');
+    } else {
+      actEl.innerHTML = `<div><div style="font-size:10px;font-weight:900;letter-spacing:0.14em;color:#38bdf8;">FREE ROAM LEBANON</div><div style="font-size:13px;font-weight:800;color:#f8fafc;margin-top:2px;">Select any chapter below to jump into Story Mode &amp; Cinematics</div></div><div style="font-size:11px;font-weight:900;color:#fde68a;">CLUES: ${unlockedCount}/7</div>`;
+      $('btn-fast-wp').classList.add('hidden');
+    }
+
+    const grid = $('clue-grid');
+    grid.innerHTML = '';
+    for (const c of CLUES) {
+      const unl = ((mask >> (c.bit - 1)) & 1) !== 0;
+      const card = document.createElement('div');
+      card.className = `clue-card ${unl ? (truthRevealed ? 'truth' : 'unlocked') : ''}`;
+      if (unl) {
+        card.innerHTML = `<div class="clue-code">${c.code} • ${c.mission}</div><div class="clue-name">${c.name}</div><div class="clue-body">${truthRevealed ? `<strong style="color:#fda4af;">UNMASKED:</strong> ${c.truth}` : c.surface}</div>`;
+      } else {
+        card.innerHTML = `<div class="clue-code">${c.code} • CLASSIFIED</div><div class="clue-name" style="color:#64748b;">[ REDACTED EVIDENCE ]</div><div class="clue-body" style="color:#64748b;">Continue the investigation to recover this exhibit.</div>`;
+      }
+      grid.appendChild(card);
+    }
+
+    const strip = $('mission-strip');
+    strip.innerHTML = '';
+    for (const m of STORY_MISSIONS) {
+      const btn = document.createElement('button');
+      btn.className = `m-chip ${storyOn && mid === m.id ? 'active' : ''}`;
+      btn.textContent = `M${String(m.id + 1).padStart(2, '0')} ${m.title}`;
+      btn.onclick = () => {
+        closeModals();
+        act(11, m.id);
+        syncModeUI();
+        refreshHud();
+      };
+      strip.appendChild(btn);
     }
   }
 
@@ -726,15 +822,36 @@ async function boot() {
     const inCar = stat(9) === 1;
     const speedKmh = stat(11);
     const op = stat(12);
-    const carProx = stat(21); // 0=none, 1=near car, 2=inside car
+    const carProx = stat(21);
+    const storyOn = stat(30) === 1;
+    const mid = stat(31);
+    const sid = stat(32);
+    const clues = countBits(stat(33));
+    const interact = stat(34);
 
     $('hud-cash').textContent = `$${cash.toLocaleString()}`;
     $('hud-stars').textContent = '★'.repeat(wanted) + '☆'.repeat(5 - wanted);
     $('hud-hp-fill').style.width = `${Math.max(0, Math.min(100, (hp / 120) * 100))}%`;
-    $('hud-op').textContent = op === 0 ? 'TONY' : 'ALI';
-    $('hud-weapon').textContent = WEAPONS[wid]?.short || 'MP5';
+    $('hud-op').textContent = storyOn ? 'SAMI' : (op === 0 ? 'TONY' : 'ALI');
+    $('hud-weapon').textContent = WEAPONS[wid]?.short || '9MM';
     const reg = REGIONS[rid] || REGIONS[0];
     $('hud-region').textContent = inCar ? `${reg.name} • ${speedKmh} KM/H • G${audio.gear}` : reg.name;
+
+    // Brass Clues Dossier Pill
+    $('clue-pill').textContent = storyOn && mid < 10
+      ? `◆ ${clues}/7 CLUES • M${String(mid + 1).padStart(2, '0')}`
+      : `◆ ${clues}/7 CLUES • FREE ROAM`;
+
+    // Context [E] Story Interact Pill!
+    const iPill = $('interact-pill');
+    if (storyOn && interact > 0 && mid < STORY_MISSIONS.length) {
+      const st = STORY_MISSIONS[mid].stages[sid];
+      const lbl = st?.prompt || (interact === 2 ? 'INSPECT EVIDENCE' : interact === 3 ? 'UPLOAD ARCHIVE' : 'SPEAK');
+      iPill.textContent = `[E] ${lbl}`;
+      iPill.classList.remove('hidden');
+    } else {
+      iPill.classList.add('hidden');
+    }
 
     // Crosshair hidden while driving & tightens cleanly during Over-The-Shoulder ADS!
     const ch = $('crosshair');
@@ -789,28 +906,54 @@ async function boot() {
       el.classList.remove('hidden');
       if (id === 'map-modal') renderMapModal();
       if (id === 'armory-modal') renderArmoryModal();
+      if (id === 'dossier-modal') renderDossierModal();
     }
   };
 
   const toggleVehicle = () => {
     const res = act(4, 0);
-    showBanner(res > 0 ? CAR_NAMES[res - 1] : 'ON FOOT', res > 0 ? 'LEFT THUMB STEER • NITRO BOOST' : 'COMBAT READY', '#38bdf8');
+    showBanner(res > 0 ? CAR_NAMES[res - 1] : 'ON FOOT', res > 0 ? 'WASD / STICK DRIVE • SHIFT NITRO • SOLID COLLISION' : 'ON FOOT READY', '#38bdf8');
+    refreshHud();
+  };
+
+  const doContextInteract = () => {
+    if (act(12, 0) === 1) {
+      refreshHud();
+      return;
+    }
+    toggleVehicle();
+  };
+
+  const advanceCinematic = () => {
+    if (stat(30) === 1) act(13, 0);
+    else act(3, 0);
+    syncModeUI();
+    refreshHud();
+  };
+
+  const skipCinematic = () => {
+    if (stat(30) === 1) act(14, 0);
+    else act(1, 0);
+    syncModeUI();
     refreshHud();
   };
 
   $('btn-force-landscape').onclick = () => tryLockLandscape(true);
-  $('btn-play-story').onclick = () => { audio.unlock(); tryLockLandscape(false); act(2, 0); syncModeUI(); };
+  $('btn-play-story').onclick = () => { audio.unlock(); tryLockLandscape(false); act(11, 0); syncModeUI(); refreshHud(); };
   $('btn-free-roam').onclick = () => { audio.unlock(); tryLockLandscape(false); act(1, 0); syncModeUI(); refreshHud(); };
-  $('btn-cs-next').onclick = () => { act(3, 0); syncModeUI(); refreshHud(); };
-  $('btn-cs-skip').onclick = () => { act(1, 0); syncModeUI(); refreshHud(); };
+  $('btn-cs-next').onclick = () => { audio.unlock(); advanceCinematic(); };
+  $('btn-cs-skip').onclick = () => { audio.unlock(); skipCinematic(); };
 
   $('radar-tap').onclick = () => toggleModal('map-modal');
   $('weapon-tap').onclick = () => toggleModal('armory-modal');
+  $('clue-pill').onclick = () => toggleModal('dossier-modal');
+  $('interact-pill').onclick = (ev) => { ev.stopPropagation(); audio.unlock(); act(12, 0); refreshHud(); };
+  $('btn-fast-wp').onclick = () => { closeModals(); act(15, 0); showBanner('ARRIVED NEAR OBJECTIVE', 'FOLLOW GOLDEN BEACON', '#fbbf24'); refreshHud(); };
   $('btn-quick-menu').onclick = (ev) => { ev.stopPropagation(); $('quick-drawer').classList.toggle('hidden'); };
+  $('btn-q-dossier').onclick = () => toggleModal('dossier-modal');
   $('btn-q-map').onclick = () => toggleModal('map-modal');
   $('btn-q-armory').onclick = () => toggleModal('armory-modal');
   $('btn-q-time').onclick = () => { closeModals(); const p = act(8, 0); showBanner(TIME_NAMES[p] || 'SUNSET', 'ATMOSPHERE UPDATED', '#fbbf24'); };
-  $('btn-q-op').onclick = () => { closeModals(); const op = act(9, 0); showBanner(op === 0 ? 'TONY' : 'ALI', op === 0 ? 'ARMOR & RPG SPECIALIST' : 'AGILE MARKSMAN', '#fbbf24'); refreshHud(); };
   $('btn-q-cam').onclick = () => {
     closeModals();
     const cm = act(10, 0);
@@ -818,11 +961,13 @@ async function boot() {
     const names = inCar ? ['CINEMA DRIFT CHASE', 'TACTICAL WIDE CHASE', 'DRIVER HOOD CAM'] : ['3RD-PERSON CINEMA', 'OVER-THE-SHOULDER ADS', 'CLOSE ACTION CAM'];
     showBanner(names[cm] || 'CAMERA UPDATED', 'PRESS [V] TO CYCLE • RIGHT-CLICK ADS', '#38bdf8');
   };
-  $('btn-q-story').onclick = () => { closeModals(); act(2, 0); syncModeUI(); };
+  $('btn-q-story').onclick = () => { closeModals(); act(11, 0); syncModeUI(); refreshHud(); };
+  $('btn-q-freeroam').onclick = () => { closeModals(); act(1, 0); syncModeUI(); refreshHud(); };
   $('btn-q-audio').onclick = () => { audio.unlock(); $('btn-q-audio').textContent = audio.toggleMute() ? 'AUDIO: OFF' : 'AUDIO: ON'; };
   $('btn-unlock-all').onclick = () => { act(7, 0); renderArmoryModal(); refreshHud(); showBanner('ALL 10 WEAPONS UNLOCKED', 'RPG-7 EQUIPPED', '#4ade80'); };
   $('btn-close-map').onclick = closeModals;
   $('btn-close-armory').onclick = closeModals;
+  $('btn-close-dossier').onclick = closeModals;
   $('btn-car-ctx').onclick = (ev) => { ev.stopPropagation(); audio.unlock(); toggleVehicle(); };
 
   // Keyboard (Desktop)
@@ -831,15 +976,15 @@ async function boot() {
     keys[k] = true;
     audio.unlock();
     const m = stat(8);
-    if (m === 1 && (k === ' ' || k === 'enter')) { act(3, 0); syncModeUI(); refreshHud(); return; }
+    if (m === 1 && (k === ' ' || k === 'enter')) { advanceCinematic(); return; }
+    if (m === 1 && k === 'escape') { skipCinematic(); return; }
     if (m !== 2) return;
-    if (k === 'e') toggleVehicle();
+    if (k === 'e') doContextInteract();
+    else if (k === 'j') toggleModal('dossier-modal');
     else if (k === 'm') toggleModal('map-modal');
     else if (k === 'b') toggleModal('armory-modal');
     else if (k === 't') $('btn-q-time').click();
-    else if (k === 'c') $('btn-q-story').click();
     else if (k === 'v') $('btn-q-cam').click();
-    else if (k === 'tab') { ev.preventDefault(); $('btn-q-op').click(); }
     else if (k >= '1' && k <= '9') { act(6, parseInt(k, 10) - 1); refreshHud(); }
     else if (k === '0') { act(6, 9); refreshHud(); }
   });
@@ -1020,8 +1165,20 @@ async function boot() {
     cctx.closePath(); cctx.fill();
     cctx.fillStyle = '#ffffff';
     cctx.fillRect(w * 0.5 - 0.75, 0, 1.5, 6);
-    const reg = REGIONS[stat(7)] || REGIONS[0];
-    $('hud-obj').textContent = `◆ ${dist}M • ${reg.name}`;
+    const storyOn = stat(30) === 1;
+    const mid = stat(31);
+    const sid = stat(32);
+    if (storyOn && mid < STORY_MISSIONS.length) {
+      const m = STORY_MISSIONS[mid];
+      const st = m.stages[sid] || m.stages[0];
+      const objKind = stat(36);
+      const left = stat(35);
+      const tag = objKind === 3 ? `${left} HOSTILES LEFT` : `${dist}M`;
+      $('hud-obj').textContent = `◆ M${String(mid + 1).padStart(2, '0')} (${tag}) • ${st.obj.toUpperCase()}`;
+    } else {
+      const reg = REGIONS[stat(7)] || REGIONS[0];
+      $('hud-obj').textContent = `◆ ${dist}M • ${reg.name}`;
+    }
   }
 
   // ── 60/120+ FPS Pure Blood WASM + Raw Native GPU Loop ─────────────────────
@@ -1070,7 +1227,44 @@ async function boot() {
       if (sfx & 8192) audio.playCutsceneSting();
       if (sfx & 16384) audio.playHitConfirm();
       if (sfx & 32768) audio.playCarDoor();
+      if (sfx & 65536) audio.playCrash(0.95);
+      if (sfx & 131072) audio.playClueUnlock();
+      if (sfx & 262144) audio.playRadioBeep();
       if (sfx & 31) audio.playWeapon(stat(4));
+    }
+
+    // Live Story Mode Event Sync (Cinematic auto-cuts, Stage Subtitles, Clue Popups & MISSION PASSED!)
+    const curMode = stat(8);
+    if (curMode === 1) {
+      const ck = `${stat(30)}:${stat(37)}:${stat(38)}:${stat(14)}`;
+      if (ck !== lastCineKey) { lastCineKey = ck; syncModeUI(); }
+    } else if (lastCineKey) {
+      lastCineKey = '';
+      syncModeUI();
+      refreshHud();
+    }
+
+    const clueBit = stat(40);
+    if (clueBit >= 1 && clueBit <= 7) {
+      const cl = CLUES[clueBit - 1];
+      showBanner(`◆ CLUE ${clueBit}/7 UNLOCKED: ${cl.name.toUpperCase()}`, clueBit === 7 ? 'CONSPIRACY SOLVED — OPEN CASE DOSSIER [J]!' : 'ADDED TO CONTAINER 44-B CASE DOSSIER [J]', clueBit === 7 ? '#f43f5e' : '#fbbf24');
+    }
+    const passedM = stat(41);
+    if (passedM >= 1 && passedM <= 10) {
+      const pm = STORY_MISSIONS[passedM - 1];
+      showBanner(`MISSION ${String(passedM).padStart(2, '0')} PASSED — ${pm.title}`, `${pm.rewardText} • ${pm.hook}`, '#4ade80');
+    }
+    const sSeq = stat(39);
+    if (sSeq !== lastStorySeq) {
+      lastStorySeq = sSeq;
+      if (stat(30) === 1 && curMode === 2) {
+        const mid = stat(31);
+        const sid = stat(32);
+        const m = STORY_MISSIONS[mid];
+        const st = m?.stages[sid];
+        if (st && st.lines) pushSubtitles(st.lines);
+        refreshHud();
+      }
     }
     const envCode = stat(29);
     audio.updateSpatial(
