@@ -24,6 +24,8 @@ layout(std140) uniform UBlock {
   vec4 u_pad0;
   vec4 u_pad1;
   mat4 u_light_vp_near;
+  vec4 u_lights_pos[16];
+  vec4 u_lights_col[16];
 };
 
 const float PI = 3.14159265;
@@ -50,19 +52,23 @@ vec3 sample_hdri_sky_lod(vec3 dir_in, float lod) {
   float layer = 0.0;
   float gain = 1.68;
   vec3 tint = vec3(1.08, 0.95, 0.88);
-  if (preset == 1) { layer = 2.0; gain = 0.74; tint = vec3(0.65, 0.78, 1.15); }
-  else if (preset == 2) { layer = 0.0; gain = 1.52; tint = vec3(1.12, 0.86, 0.96); }
+  if (preset == 1) { layer = 2.0; gain = 0.135; tint = vec3(0.32, 0.48, 0.95); }
+  else if (preset == 2) { layer = 0.0; gain = 1.48; tint = vec3(1.14, 0.84, 0.96); }
   else if (preset == 3) { layer = 1.0; gain = 1.88; tint = vec3(1.00, 1.02, 1.05); }
   vec3 srgb = textureLod(u_sky_tex, vec3(u_eq, v_eq, layer), lod).rgb;
   vec3 lin = pow(max(srgb, vec3(0.0005)), vec3(2.2));
-  float hb = mix(2.35, 0.75, clamp(lod / 6.0, 0.0, 1.0));
-  return lin * gain * tint * (1.0 + pow(max(lin.r, max(lin.g, lin.b)), 2.3) * hb);
+  float hb = mix(preset == 1 ? 0.25 : 2.35, preset == 1 ? 0.12 : 0.75, clamp(lod / 6.0, 0.0, 1.0));
+  vec3 out_sky = lin * gain * tint * (1.0 + pow(max(lin.r, max(lin.g, lin.b)), 2.3) * hb);
+  if (preset == 1) {
+    out_sky += vec3(0.45, 0.28, 0.18) * (exp(-max(d.y, 0.0) * 9.5) * 0.065);
+  }
+  return out_sky;
 }
 vec3 sample_hdri_sky(vec3 dir_in) { return sample_hdri_sky_lod(dir_in, 0.0); }
 
 vec3 sun_color_hdr() {
   int p = int(u_sun_dir.w + 0.5);
-  if (p == 1) return vec3(0.45, 0.62, 1.05) * 1.1;
+  if (p == 1) return vec3(0.32, 0.48, 0.92) * 0.44;
   if (p == 2) return vec3(1.00, 0.68, 0.52) * 3.8;
   if (p == 3) return vec3(1.00, 0.97, 0.90) * 4.4;
   return vec3(1.00, 0.62, 0.30) * 4.2;
@@ -70,7 +76,7 @@ vec3 sun_color_hdr() {
 
 vec3 fog_color_hdr() {
   int p = int(u_sun_dir.w + 0.5);
-  if (p == 1) return vec3(0.03, 0.05, 0.11);
+  if (p == 1) return vec3(0.014, 0.024, 0.058);
   if (p == 2) return vec3(0.58, 0.36, 0.42);
   if (p == 3) return vec3(0.52, 0.68, 0.86);
   return vec3(0.68, 0.36, 0.24);
@@ -166,54 +172,68 @@ vec3 apply_pbr_lighting(vec3 wp, vec3 N_in, vec3 albedo, float rough_in, float m
     col += cc_env * cc_fres * 0.95;
   }
 
-  // 1. Darak Red/Blue Strobe
-  vec3 sd = u_siren_pos.xyz - wp;
-  float sdist2 = dot(sd, sd);
-  if (sdist2 < 2400.0) {
-    vec3 sdir = normalize(sd);
-    float satt = 1.0 / (1.0 + sdist2 * 0.012);
-    vec3 sc = u_siren_pos.w > 0.0 ? vec3(1.0, 0.12, 0.22) : vec3(0.12, 0.55, 1.0);
-    col += sc * (albedo * max(dot(N, sdir), 0.15) + vec3(0.35) * pow(max(dot(N, normalize(sdir + V)), 0.0), 24.0)) * satt * 5.2;
+  // M7: 16 Real-Time Local Point/Spot Lights (1:1 WebGPU Parity!)
+  bool is_night = int(u_sun_dir.w + 0.5) == 1;
+  float gloss_exp = mix(10.0, 64.0, (1.0 - rough) * (1.0 - rough));
+  float spec_sc = 0.14 + 0.72 * (1.0 - rough);
+  for (int li = 0; li < 16; li++) {
+    vec4 lp = u_lights_pos[li];
+    vec4 lc = u_lights_col[li];
+    float rad = lp.w;
+    if (rad > 0.5) {
+      vec3 dv = lp.xyz - wp;
+      float d2 = dot(dv, dv);
+      float r2 = rad * rad;
+      if (d2 < r2) {
+        float win = max(1.0 - d2 / r2, 0.0);
+        float att = (win * win) / (1.0 + d2 * 0.016);
+        vec3 ldir = dv * inversesqrt(max(d2, 0.001));
+        float ndl_l = max(dot(N, ldir), 0.06);
+        float spec_l = pow(max(dot(N, normalize(ldir + V)), 0.0), gloss_exp) * spec_sc * lc.w;
+        col += lc.rgb * (kd * albedo * ndl_l + vec3(spec_l)) * att;
+      }
+    }
   }
-  // 2. Xenon Headlights
+  // Sharp Directional Dual Xenon Headlight Spot Cone
   vec3 hd = wp - u_headlight_pos.xyz;
   float hdist2 = dot(hd, hd);
-  if (hdist2 < 3600.0 && hdist2 > 0.2) {
-    vec3 hdir = normalize(hd);
+  if (hdist2 < 5200.0 && hdist2 > 0.25) {
+    vec3 hdir = hd * inversesqrt(hdist2);
     float hyaw = u_headlight_pos.w;
-    vec3 cfwd = normalize(vec3(sin(hyaw), -0.08, cos(hyaw)));
-    float cone = smoothstep(0.68, 0.96, dot(hdir, cfwd));
-    float hatt = cone / (1.0 + hdist2 * 0.0045);
-    float hl_boost = int(u_sun_dir.w + 0.5) == 1 ? 4.2 : 1.4;
-    col += vec3(1.0, 0.96, 0.86) * (albedo * max(dot(N, -hdir), 0.2) + vec3(0.5) * (1.0 - rough)) * hatt * hl_boost;
-  }
-  // 3. Corniche Sodium Lamppost
-  vec3 ld = u_lamp_pos.xyz - wp;
-  float ldist2 = dot(ld, ld);
-  if (ldist2 < 1400.0) {
-    vec3 ldir = normalize(ld);
-    float latt = 1.0 / (1.0 + ldist2 * 0.014);
-    float nb = int(u_sun_dir.w + 0.5) == 1 ? 3.2 : 0.9;
-    col += vec3(1.0, 0.68, 0.28) * (albedo * max(dot(N, ldir), 0.15) + vec3(0.25) * (1.0 - rough)) * latt * nb;
-  }
-  // 4. Muzzle / RPG Fireball
-  if (u_muzzle_pos.w > 0.01) {
-    vec3 md = u_muzzle_pos.xyz - wp;
-    float mdist2 = dot(md, md);
-    if (mdist2 < 4500.0) {
-      col += vec3(1.0, 0.55, 0.16) * albedo * (u_muzzle_pos.w / (1.0 + mdist2 * 0.008)) * 5.0;
-    }
+    vec3 cfwd = normalize(vec3(sin(hyaw), -0.09, cos(hyaw)));
+    float cone = smoothstep(0.72, 0.96, dot(hdir, cfwd));
+    float hatt = cone / (1.0 + hdist2 * 0.0032);
+    float hl_boost = is_night ? 6.2 : 1.3;
+    float hl_spec = pow(max(dot(N, normalize(-hdir + V)), 0.0), gloss_exp) * spec_sc;
+    col += vec3(0.96, 0.97, 1.0) * (kd * albedo * max(dot(N, -hdir), 0.18) + vec3(hl_spec * 1.4)) * hatt * hl_boost;
   }
 
   col += emissive;
   float dist = length(u_cam_pos.xyz - wp);
-  float fog_d = int(u_sun_dir.w + 0.5) == 1 ? 0.00090 : 0.00048;
+  float fog_d = is_night ? 0.00090 : 0.00048;
   float hmist = exp(-max(wp.y, 0.0) * 0.022) * 0.42 + 0.58;
   float fog = 1.0 - exp(-pow(dist * fog_d * hmist, 1.28));
   float mie = pow(max(dot(-V, L), 0.0), 6.0);
   vec3 hsky = sample_hdri_sky_lod(normalize(vec3(-V.x, max(-V.y, 0.04), -V.z)), 4.2);
-  vec3 fog_c = mix(mix(fog_color_hdr(), hsky * 0.72, 0.45), sun_c * 0.34, mie * 0.52);
-  return mix(col, fog_c, clamp(fog, 0.0, 0.90));
+  vec3 fog_c = mix(mix(fog_color_hdr(), hsky * (is_night ? 0.38 : 0.72), 0.45), sun_c * (is_night ? 0.16 : 0.34), mie * 0.52);
+  col = mix(col, fog_c, clamp(fog, 0.0, 0.90));
+
+  // Analytical Volumetric Headlight Cone & Corniche Streetlamp Mist Halos!
+  float vol_k = is_night ? 1.0 : 0.14;
+  vec3 rd_v = -V;
+  float hyaw_v = u_headlight_pos.w;
+  vec3 h_mid = u_headlight_pos.xyz + vec3(sin(hyaw_v) * 12.0, -0.5, cos(hyaw_v) * 12.0);
+  float th = clamp(dot(h_mid - u_cam_pos.xyz, rd_v), 0.0, min(dist, 95.0));
+  float d_beam = length(u_cam_pos.xyz + rd_v * th - h_mid);
+  col += vec3(0.86, 0.93, 1.0) * (exp(-d_beam * 0.13) * smoothstep(2.0, 12.0, dist) * 0.22 * vol_k);
+  for (int si = 5; si < 9; si++) {
+    vec3 sp = u_lights_pos[si].xyz;
+    float ts = clamp(dot(sp - u_cam_pos.xyz, rd_v), 0.0, min(dist, 140.0));
+    vec3 cs_p = u_cam_pos.xyz + rd_v * ts;
+    float ds2 = dot(cs_p - sp, cs_p - sp);
+    col += u_lights_col[si].rgb * ((1.0 / (1.0 + ds2 * 0.24)) * smoothstep(1.5, 8.0, dist) * 0.048 * vol_k);
+  }
+  return col;
 }
 `;
 
@@ -362,7 +382,19 @@ void main() {
   vec3 col = sample_hdri_sky(rd);
   float sun_dot = max(dot(rd, L), 0.0);
   vec3 sun_c = sun_color_hdr();
-  col += sun_c * (pow(sun_dot, 18.0) * 0.25 + smoothstep(0.9985, 0.9996, sun_dot) * 4.5);
+  if (int(u_sun_dir.w + 0.5) == 1) {
+    col += vec3(0.75, 0.86, 1.0) * (pow(sun_dot, 22.0) * 0.24 + smoothstep(0.9988, 0.9995, sun_dot) * 3.4);
+    if (rd.y > 0.03) {
+      vec2 suv = floor(vec2(atan(rd.z, rd.x) * 145.0, asin(clamp(rd.y, 0.0, 1.0)) * 220.0));
+      float sh = fract(sin(dot(suv, vec2(127.1, 311.7))) * 43758.5453);
+      if (sh > 0.992) {
+        float tw = 0.65 + 0.35 * sin(u_cam_pos.w * 2.4 + sh * 628.0);
+        col += mix(vec3(0.82, 0.90, 1.0), vec3(1.0, 0.92, 0.78), fract(sh * 91.3)) * (smoothstep(0.992, 0.9995, sh) * smoothstep(0.03, 0.28, rd.y) * tw * 1.15);
+      }
+    }
+  } else {
+    col += sun_c * (pow(sun_dot, 18.0) * 0.25 + smoothstep(0.9985, 0.9996, sun_dot) * 4.5);
+  }
 
   if (rd.y < -0.0004 && u_cam_pos.y > 0.05) {
     float t = -u_cam_pos.y / rd.y;
@@ -773,7 +805,7 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
 
   const ubo = gl.createBuffer();
   gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, ubo);
-  gl.bufferData(gl.UNIFORM_BUFFER, 96 * 4, gl.DYNAMIC_DRAW);
+  gl.bufferData(gl.UNIFORM_BUFFER, 224 * 4, gl.DYNAMIC_DRAW);
 
   const SH_RES = 1024;
   const shadowTex = gl.createTexture();
@@ -938,7 +970,7 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
     }
   };
 
-  const uCopy = new Float32Array(96);
+  const uCopy = new Float32Array(224);
   const render = (uniformView, instView, instCount, meshOff, meshCnt) => {
     uCopy.set(uniformView);
     uCopy[70] = SH_RES;
