@@ -18,7 +18,7 @@ done
 printf 'Workspace { members: ["std", "pkg/verify", "pkg/abi", "pkg/ui", "pkg/ui/tokens", "pkg/ui/authority", "pkg/ui/doc", "pkg/ui/handoff", "pkg/ui/render_plan", "pkg/ui/web", "pkg/grand_masquerade_web"] }\n' > "$stage/workspace.blood"
 
 cp "$here/package.blood" "$here/frame.blood" "$stage/pkg/grand_masquerade_web/"
-cp "$game_root/src/model.blood" "$game_root/src/sim.blood" "$game_root/src/render.blood" "$stage/pkg/grand_masquerade_web/"
+cp "$game_root/src/model.blood" "$game_root/src/sim.blood" "$game_root/src/render.blood" "$game_root/src/engine3d.blood" "$stage/pkg/grand_masquerade_web/"
 
 if [[ "${SKIP_WASM_COMPILE:-0}" != "1" || ! -f "$stage/surface.wasm" ]]; then
 (
@@ -32,8 +32,8 @@ fi
 cp "$blood_repo/pkg/ui/web/js/"{abi.js,trap.js,host.js,window.js,render.js,editor.js} "$stage/surface.wasm" "$out/"
 cp "$stage/pkg/ui/linux/shaders.wgsl.inc" "$out/ui.wgsl"
 cp "$here/index.html" "$here/manifest.webmanifest" "$here/icon.svg" "$out/"
-rsync -ac --delete "$here/vendor/" "$out/vendor/"
-rsync -ac --delete "$here/engine/" "$out/engine/"
+rm -rf "$out/vendor" "$out/engine"
+rsync -ac --delete "$here/webgpu/" "$out/webgpu/"
 
 # Inject THE GRAND MASQUERADE SFX, WebGPU atmospheric mood, and GMSQ localStorage snapshot hooks.
 python3 - "$out/window.js" <<'PY'

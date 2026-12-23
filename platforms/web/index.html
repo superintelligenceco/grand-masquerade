@@ -10,14 +10,7 @@
 <meta name="theme-color" content="#05070e">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/svg+xml" href="./icon.svg">
-<title>THE GRAND MASQUERADE — 3D Open-World Lebanon Crime Thriller (Pure Blood)</title>
-<script type="importmap">
-{
-  "imports": {
-    "three": "./vendor/three.module.min.js"
-  }
-}
-</script>
+<title>THE GRAND MASQUERADE — Pure Blood + Native WebGPU 3D Open-World Lebanon</title>
 <style>
   * { box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
   html, body {
@@ -25,83 +18,78 @@
     background: #05070e; color: #f8fafc;
     font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   }
-  #viewport {
-    position: fixed; inset: 0; width: 100vw; height: 100dvh; display: block;
-    cursor: crosshair; touch-action: none;
-  }
+  #viewport { position: fixed; inset: 0; width: 100vw; height: 100dvh; display: block; cursor: crosshair; touch-action: none; }
   .hidden { display: none !important; }
-
-  /* Subtle Cinematic Film Vignette */
   .vignette {
     position: fixed; inset: 0; pointer-events: none; z-index: 4;
-    background: radial-gradient(ellipse at center, transparent 56%, rgba(4, 6, 14, 0.62) 100%);
+    background: radial-gradient(ellipse at center, transparent 58%, rgba(4, 6, 14, 0.54) 100%);
   }
 
-  /* ── AAA LIVE-3D TITLE SCREEN ── */
+  /* LIVE REAL-TIME FPS & BLOOD WASM TELEMETRY BAR (Always visible!) */
+  #fps-bar {
+    position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 50;
+    display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px;
+    background: rgba(6, 10, 20, 0.78); border: 1px solid rgba(34, 197, 94, 0.55);
+    backdrop-filter: blur(10px); font-size: 11px; font-weight: 900; letter-spacing: 0.1em;
+    color: #4ade80; pointer-events: none; font-variant-numeric: tabular-nums;
+  }
+  #fps-bar .dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 10px #22c55e; }
+
+  /* ── LIVE-3D TITLE SCREEN ── */
   #title-screen {
     position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column;
     justify-content: space-between; padding: clamp(22px, 4vw, 48px);
-    background: linear-gradient(90deg, rgba(6, 8, 18, 0.84) 0%, rgba(6, 8, 18, 0.44) 48%, rgba(6, 8, 18, 0.14) 100%);
+    background: linear-gradient(90deg, rgba(6, 8, 18, 0.80) 0%, rgba(6, 8, 18, 0.36) 46%, rgba(6, 8, 18, 0.08) 100%);
   }
   .title-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .pill {
     display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 999px;
-    background: rgba(12, 16, 28, 0.72); border: 1px solid rgba(251, 191, 36, 0.36);
-    backdrop-filter: blur(12px); font-size: 11px; font-weight: 800; letter-spacing: 0.14em; color: #fde68a;
+    background: rgba(12, 16, 28, 0.74); border: 1px solid rgba(251, 191, 36, 0.38);
+    backdrop-filter: blur(10px); font-size: 11px; font-weight: 800; letter-spacing: 0.12em; color: #fde68a;
   }
-  .pill .dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 12px #22c55e; }
   .title-hero { max-width: 640px; margin: auto 0; }
-  .eyebrow {
-    font-size: 12px; font-weight: 800; letter-spacing: 0.28em; color: #f59e0b;
-    text-transform: uppercase; margin-bottom: 10px; text-shadow: 0 2px 14px rgba(245, 158, 11, 0.45);
-  }
+  .eyebrow { font-size: 12px; font-weight: 800; letter-spacing: 0.28em; color: #f59e0b; margin-bottom: 10px; }
   h1.game-title {
     margin: 0; font-size: clamp(40px, 6.8vw, 84px); font-weight: 900; line-height: 0.94;
     letter-spacing: -0.02em; text-transform: uppercase;
     background: linear-gradient(180deg, #ffffff 15%, #fde68a 65%, #f59e0b 100%);
     -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-    filter: drop-shadow(0 12px 32px rgba(0, 0, 0, 0.72));
+    filter: drop-shadow(0 12px 32px rgba(0, 0, 0, 0.75));
   }
   .tagline {
     margin: 18px 0 28px; font-size: clamp(14px, 1.5vw, 18px); line-height: 1.55;
-    color: rgba(241, 245, 249, 0.90); max-width: 540px;
-    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.85);
+    color: rgba(241, 245, 249, 0.92); max-width: 540px; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.85);
   }
   .cta-row { display: flex; flex-wrap: wrap; gap: 14px; }
   .btn-primary {
     padding: 16px 32px; border-radius: 10px; border: 1px solid rgba(254, 215, 170, 0.65);
     background: linear-gradient(135deg, #e11d48 0%, #b91c1c 50%, #d97706 100%);
     color: #fff; font-size: 14px; font-weight: 900; letter-spacing: 0.14em; cursor: pointer;
-    box-shadow: 0 14px 36px rgba(225, 29, 72, 0.45); transition: transform 0.15s, box-shadow 0.15s;
+    box-shadow: 0 14px 36px rgba(225, 29, 72, 0.45);
   }
-  .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 18px 44px rgba(245, 158, 11, 0.52); }
   .btn-glass {
     padding: 16px 26px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.28);
-    background: rgba(15, 23, 42, 0.66); backdrop-filter: blur(14px);
+    background: rgba(15, 23, 42, 0.68); backdrop-filter: blur(12px);
     color: #f8fafc; font-size: 13px; font-weight: 800; letter-spacing: 0.12em; cursor: pointer;
-    transition: background 0.15s, border-color 0.15s;
   }
-  .btn-glass:hover { background: rgba(30, 41, 59, 0.85); border-color: #fbbf24; }
   .title-footer {
-    display: flex; flex-wrap: wrap; gap: 18px; font-size: 11px; letter-spacing: 0.12em;
-    color: rgba(226, 232, 240, 0.72); text-transform: uppercase;
+    display: flex; flex-wrap: wrap; gap: 16px; font-size: 11px; letter-spacing: 0.12em;
+    color: rgba(226, 232, 240, 0.75); text-transform: uppercase;
   }
 
-  /* ── 2.39:1 ANAMORPHIC CINEMATIC CUTSCENE OVERLAY ── */
+  /* ── 2.39:1 ANAMORPHIC CUTSCENE OVERLAY ── */
   #cutscene-ui { position: fixed; inset: 0; z-index: 25; pointer-events: none; }
-  .letterbox-top, .letterbox-bot {
-    position: fixed; left: 0; right: 0; height: 11.5vh; background: #020308; z-index: 26;
-  }
-  .letterbox-top { top: 0; border-bottom: 1px solid rgba(251, 191, 36, 0.18); }
+  .letterbox-top, .letterbox-bot { position: fixed; left: 0; right: 0; height: 11vh; background: #020308; z-index: 26; }
+  .letterbox-top { top: 0; border-bottom: 1px solid rgba(251, 191, 36, 0.2); }
   .letterbox-bot {
     bottom: 0; border-top: 1px solid rgba(251, 191, 36, 0.25);
     display: flex; align-items: center; justify-content: space-between;
     padding: 0 clamp(18px, 4vw, 56px); pointer-events: auto;
   }
   .cs-caption {
-    position: fixed; left: 50%; bottom: 14.5vh; transform: translateX(-50%);
+    position: fixed; left: 50%; bottom: 14vh; transform: translateX(-50%);
     width: min(860px, 92vw); padding: 18px 26px; border-radius: 12px;
-    background: rgba(6, 9, 18, 0.78); backdrop-filter: blur(16px);
+    background: rgba(6, 9, 18, 0.78); backdrop-filter: blur(14px);
     border: 1px solid rgba(251, 191, 36, 0.34); text-align: center;
   }
   .cs-act { font-size: 11px; font-weight: 800; letter-spacing: 0.22em; color: #f59e0b; }
@@ -110,139 +98,89 @@
   .cs-line { font-size: clamp(13px, 1.4vw, 17px); line-height: 1.5; color: #f1f5f9; }
   .cs-actions { display: flex; gap: 12px; margin-left: auto; }
 
-  /* ── AAA MINIMAL GAMEPLAY HUD (GTA VI / CYBERPUNK STYLE) ── */
+  /* ── GAMEPLAY HUD ── */
   #hud { position: fixed; inset: 0; z-index: 12; pointer-events: none; }
-  .hud-top-left {
-    position: fixed; top: 16px; left: 18px; pointer-events: auto;
-    display: flex; flex-direction: column; gap: 6px;
-  }
+  .hud-top-left { position: fixed; top: 16px; left: 18px; pointer-events: auto; }
   .region-badge {
-    padding: 10px 16px; border-radius: 10px; background: rgba(7, 11, 22, 0.68);
-    backdrop-filter: blur(14px); border-left: 3px solid #f59e0b;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    padding: 10px 16px; border-radius: 10px; background: rgba(7, 11, 22, 0.70);
+    backdrop-filter: blur(12px); border-left: 3px solid #f59e0b;
   }
-  .region-name { font-size: 15px; font-weight: 900; letter-spacing: 0.14em; color: #fff; }
-  .region-sub { font-size: 11px; color: #cbd5e1; letter-spacing: 0.06em; margin-top: 2px; }
+  .region-name { font-size: 15px; font-weight: 900; letter-spacing: 0.14em; }
+  .region-sub { font-size: 11px; color: #cbd5e1; margin-top: 2px; }
 
-  .hud-top-right {
-    position: fixed; top: 16px; right: 18px; pointer-events: auto;
-    display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
-  }
+  .hud-top-right { position: fixed; top: 16px; right: 18px; pointer-events: auto; }
   .stat-panel {
     padding: 10px 16px; border-radius: 10px; background: rgba(7, 11, 22, 0.72);
-    backdrop-filter: blur(14px); border: 1px solid rgba(255, 255, 255, 0.12);
+    backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.12);
     min-width: 225px; text-align: right;
   }
-  .stars { font-size: 16px; letter-spacing: 3px; color: #fbbf24; text-shadow: 0 0 12px rgba(251, 191, 36, 0.7); }
+  .stars { font-size: 16px; letter-spacing: 3px; color: #fbbf24; }
   .cash { font-size: 20px; font-weight: 900; color: #4ade80; font-variant-numeric: tabular-nums; }
   .respect-row {
     display: flex; justify-content: space-between; align-items: center; gap: 12px;
     margin-top: 4px; padding-top: 5px; border-top: 1px solid rgba(255, 255, 255, 0.1);
-    font-size: 11px; font-weight: 800; letter-spacing: 0.1em; color: #fde68a;
+    font-size: 11px; font-weight: 800; color: #fde68a;
   }
   .hp-wrap { width: 100%; height: 6px; border-radius: 99px; background: rgba(255, 255, 255, 0.14); margin-top: 7px; overflow: hidden; }
-  #hud-hp-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #ef4444, #f59e0b, #22c55e); transition: width 0.12s; }
-  .weapon-readout {
-    display: flex; align-items: center; gap: 10px; margin-top: 6px; justify-content: flex-end;
-    font-size: 12px; font-weight: 900; letter-spacing: 0.1em; color: #38bdf8;
-  }
+  #hud-hp-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #ef4444, #f59e0b, #22c55e); }
+  .weapon-readout { display: flex; align-items: center; gap: 10px; margin-top: 6px; justify-content: flex-end; font-size: 12px; font-weight: 900; color: #38bdf8; }
 
-  /* Crosshair */
-  .crosshair {
-    position: fixed; left: 50%; top: 50%; width: 18px; height: 18px;
-    transform: translate(-50%, -50%); pointer-events: none; opacity: 0.72;
-  }
-  .crosshair::before, .crosshair::after {
-    content: ''; position: absolute; background: #fff; box-shadow: 0 0 6px #000;
-  }
+  .crosshair { position: fixed; left: 50%; top: 50%; width: 18px; height: 18px; transform: translate(-50%, -50%); pointer-events: none; opacity: 0.72; }
+  .crosshair::before, .crosshair::after { content: ''; position: absolute; background: #fff; box-shadow: 0 0 6px #000; }
   .crosshair::before { left: 8px; top: 0; width: 2px; height: 18px; }
   .crosshair::after { top: 8px; left: 0; height: 2px; width: 18px; }
 
-  /* GTA-Style Bottom-Left Rotating GPS Radar */
   .radar-box {
-    position: fixed; left: 18px; bottom: 18px; width: 168px; height: 168px;
-    border-radius: 50%; overflow: hidden; pointer-events: auto;
-    border: 2.5px solid rgba(251, 191, 36, 0.65);
-    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.72), inset 0 0 24px rgba(0, 0, 0, 0.65);
-    background: #071b2e;
+    position: fixed; left: 18px; bottom: 18px; width: 164px; height: 164px;
+    border-radius: 50%; overflow: hidden; border: 2.5px solid rgba(251, 191, 36, 0.65);
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.72); background: #071b2e;
   }
   #minimap { width: 100%; height: 100%; display: block; }
   .speed-pill {
-    position: fixed; left: 200px; bottom: 26px; padding: 6px 12px; border-radius: 8px;
+    position: fixed; left: 196px; bottom: 26px; padding: 6px 12px; border-radius: 8px;
     background: rgba(7, 11, 22, 0.75); border: 1px solid rgba(56, 189, 248, 0.4);
-    font-size: 12px; font-weight: 900; letter-spacing: 0.1em; color: #7dd3fc;
+    font-size: 12px; font-weight: 900; color: #7dd3fc;
   }
 
-  /* Bottom Action Bar & 10-Weapon Quick-Bar */
   .hud-bottom {
     position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
     display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: auto;
-    max-width: calc(100vw - 400px);
+    max-width: calc(100vw - 390px);
   }
   .action-strip { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
   .hud-btn {
-    padding: 8px 13px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.18);
-    background: rgba(9, 13, 25, 0.76); backdrop-filter: blur(12px);
-    color: #f8fafc; font-size: 11px; font-weight: 800; letter-spacing: 0.08em; cursor: pointer;
-    transition: border-color 0.12s, background 0.12s;
+    padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(9, 13, 25, 0.76); backdrop-filter: blur(10px);
+    color: #f8fafc; font-size: 11px; font-weight: 800; cursor: pointer;
   }
-  .hud-btn:hover { border-color: #fbbf24; background: rgba(30, 41, 59, 0.92); }
+  .hud-btn:hover { border-color: #fbbf24; }
   .hud-btn.accent { border-color: rgba(245, 158, 11, 0.65); color: #fde68a; }
   #weapon-hotbar { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
-  .hot-slot {
-    padding: 5px 8px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.14);
-    background: rgba(9, 13, 25, 0.68); color: #cbd5e1; font-size: 10px; font-weight: 800; cursor: pointer;
-  }
+  .hot-slot { padding: 5px 8px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(9, 13, 25, 0.68); color: #cbd5e1; font-size: 10px; font-weight: 800; cursor: pointer; }
   .hot-slot.active { border-color: #fbbf24; background: rgba(245, 158, 11, 0.25); color: #fff; }
   .hot-slot.locked { opacity: 0.36; }
 
-  /* Cinematic Region / Event Banner */
   #cinema-banner {
-    position: fixed; top: 86px; left: 50%; transform: translateX(-50%) translateY(-14px);
+    position: fixed; top: 56px; left: 50%; transform: translateX(-50%) translateY(-12px);
     opacity: 0; pointer-events: none; z-index: 22; text-align: center;
-    padding: 12px 28px; border-radius: 10px; background: rgba(6, 9, 18, 0.82);
-    backdrop-filter: blur(14px); border: 1px solid rgba(251, 191, 36, 0.42);
-    transition: opacity 0.28s, transform 0.28s;
+    padding: 10px 26px; border-radius: 10px; background: rgba(6, 9, 18, 0.84);
+    border: 1px solid rgba(251, 191, 36, 0.42); transition: opacity 0.25s, transform 0.25s;
   }
   #cinema-banner.show { opacity: 1; transform: translateX(-50%) translateY(0); }
-  #banner-title { font-size: 20px; font-weight: 900; letter-spacing: 0.14em; }
-  #banner-sub { font-size: 11px; letter-spacing: 0.12em; color: #e2e8f0; margin-top: 3px; }
+  #banner-title { font-size: 19px; font-weight: 900; letter-spacing: 0.14em; }
+  #banner-sub { font-size: 11px; letter-spacing: 0.12em; color: #e2e8f0; margin-top: 2px; }
 
-  /* ── INTERACTIVE SATELLITE MAP OF ALL LEBANON & 10-WEAPON ARMORY MODALS ── */
-  .modal {
-    position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
-    background: rgba(4, 7, 15, 0.78); backdrop-filter: blur(16px); padding: 20px;
-  }
-  .modal-card {
-    width: min(860px, 96vw); max-height: 90dvh; overflow: auto;
-    background: rgba(10, 15, 28, 0.96); border: 1px solid rgba(251, 191, 36, 0.42);
-    border-radius: 16px; padding: 22px; box-shadow: 0 28px 80px rgba(0, 0, 0, 0.85);
-  }
+  .modal { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; background: rgba(4, 7, 15, 0.78); backdrop-filter: blur(14px); padding: 20px; }
+  .modal-card { width: min(860px, 96vw); max-height: 90dvh; overflow: auto; background: rgba(10, 15, 28, 0.96); border: 1px solid rgba(251, 191, 36, 0.42); border-radius: 16px; padding: 22px; }
   .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; gap: 12px; }
-  .modal-head h2 { margin: 0; font-size: 20px; font-weight: 900; letter-spacing: 0.12em; color: #fde68a; }
-  .lebanon-map-canvas {
-    position: relative; width: 100%; height: min(560px, 64dvh); border-radius: 12px; overflow: hidden;
-    background: radial-gradient(circle at 22% 48%, #0a3454 0%, #071e36 42%, #1d2922 44%, #3d3528 74%, #29201a 100%);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-  }
-  .map-pin {
-    position: absolute; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 6px;
-    padding: 6px 10px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.25);
-    background: rgba(7, 11, 22, 0.86); color: #fff; font-size: 11px; font-weight: 800; cursor: pointer;
-    white-space: nowrap; transition: transform 0.12s, border-color 0.12s;
-  }
-  .map-pin:hover, .map-pin.active { transform: translate(-50%, -50%) scale(1.08); border-color: #fbbf24; }
+  .modal-head h2 { margin: 0; font-size: 19px; font-weight: 900; letter-spacing: 0.12em; color: #fde68a; }
+  .lebanon-map-canvas { position: relative; width: 100%; height: min(560px, 64dvh); border-radius: 12px; overflow: hidden; background: radial-gradient(circle at 22% 48%, #0a3454 0%, #071e36 42%, #1d2922 44%, #3d3528 74%, #29201a 100%); border: 1px solid rgba(255, 255, 255, 0.14); }
+  .map-pin { position: absolute; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.25); background: rgba(7, 11, 22, 0.88); color: #fff; font-size: 11px; font-weight: 800; cursor: pointer; white-space: nowrap; }
+  .map-pin.active, .map-pin:hover { border-color: #fbbf24; }
   .map-pin.cleared { border-color: #22c55e; }
   .pin-dot { width: 9px; height: 9px; border-radius: 50%; }
-
-  #armory-grid {
-    display: grid; grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 10px;
-  }
-  .armory-card {
-    text-align: left; padding: 14px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.16);
-    background: rgba(15, 23, 42, 0.85); color: #f8fafc; cursor: pointer; transition: border-color 0.12s;
-  }
-  .armory-card:hover { border-color: #fbbf24; }
+  #armory-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 10px; }
+  .armory-card { text-align: left; padding: 14px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(15, 23, 42, 0.85); color: #f8fafc; cursor: pointer; }
   .armory-card.equipped { border-color: #4ade80; background: rgba(20, 83, 45, 0.42); }
   .armory-card.locked { opacity: 0.45; }
   .w-num { font-size: 10px; color: #f59e0b; font-weight: 800; }
@@ -250,7 +188,6 @@
   .w-stats { font-size: 10px; color: #94a3b8; }
   .w-status { font-size: 10px; font-weight: 800; color: #38bdf8; margin-top: 8px; }
 
-  /* Mobile Touch Controls (auto-shown on coarse pointers / narrow viewports) */
   .touch-controls { display: none; }
   @media (max-width: 820px), (pointer: coarse) {
     .radar-box { width: 112px; height: 112px; left: 10px; bottom: 130px; }
@@ -258,17 +195,9 @@
     .hud-bottom { bottom: 10px; max-width: 96vw; }
     #weapon-hotbar { display: none; }
     .touch-controls { display: block; }
-    #touch-joy {
-      position: fixed; left: 18px; bottom: 18px; width: 98px; height: 98px; border-radius: 50%;
-      background: rgba(15, 23, 42, 0.55); border: 2px solid rgba(255, 255, 255, 0.25);
-      display: flex; align-items: center; justify-content: center; pointer-events: auto; z-index: 18;
-    }
+    #touch-joy { position: fixed; left: 18px; bottom: 18px; width: 98px; height: 98px; border-radius: 50%; background: rgba(15, 23, 42, 0.55); border: 2px solid rgba(255, 255, 255, 0.25); display: flex; align-items: center; justify-content: center; pointer-events: auto; z-index: 18; }
     #touch-knob { width: 42px; height: 42px; border-radius: 50%; background: rgba(251, 191, 36, 0.85); }
-    #btn-touch-fire {
-      position: fixed; right: 18px; bottom: 26px; width: 82px; height: 82px; border-radius: 50%;
-      border: 2px solid #fbbf24; background: rgba(225, 29, 72, 0.82); color: #fff;
-      font-weight: 900; font-size: 13px; letter-spacing: 0.1em; pointer-events: auto; z-index: 18;
-    }
+    #btn-touch-fire { position: fixed; right: 18px; bottom: 26px; width: 82px; height: 82px; border-radius: 50%; border: 2px solid #fbbf24; background: rgba(225, 29, 72, 0.82); color: #fff; font-weight: 900; font-size: 13px; pointer-events: auto; z-index: 18; }
   }
 </style>
 </head>
@@ -276,42 +205,35 @@
   <canvas id="viewport"></canvas>
   <div class="vignette"></div>
 
-  <!-- ── LIVE-3D CINEMATIC TITLE SCREEN ── -->
+  <div id="fps-bar"><span class="dot"></span><span id="fps-counter">BOOTING PURE BLOOD WASM + WEBGPU...</span></div>
+
   <section id="title-screen">
     <div class="title-top">
-      <div class="pill"><span class="dot"></span><span id="blood-badge">BLOOD WASM ENGINE • FORMALLY VERIFIED</span></div>
-      <div class="pill">LEBANON OPEN WORLD • 3D PBR + BLOOM</div>
+      <div class="pill"><span id="blood-badge">LOADING PURE BLOOD WASM...</span></div>
+      <div class="pill">0 JS FRAMEWORKS • NATIVE WEBGPU WGSL</div>
     </div>
-
     <div class="title-hero">
-      <div class="eyebrow">A LEBANON OPEN-WORLD CRIME THRILLER</div>
+      <div class="eyebrow">A LEBANON OPEN-WORLD CRIME THRILLER IN PURE BLOOD</div>
       <h1 class="game-title">THE GRAND<br>MASQUERADE</h1>
       <p class="tagline">
-        Framed by an anonymous tip. Bailed out by fixer <strong>Eliya Goldratt</strong>.
-        Drive, infiltrate, and fight as <strong>Tony &amp; Ali</strong> across a seamless 3D Lebanon —
-        from <strong>Beirut Corniche &amp; Raouche Rocks</strong> to <strong>Baalbek’s Roman Temples</strong>,
-        <strong>Sidon Sea Castle</strong>, and all three borders.
+        Zero-allocation <strong>Blood WASM</strong> 3D open-world engine + <strong>3-draw-call native WebGPU</strong>.
+        Framed by an anonymous tip, bailed out by <strong>Eliya Goldratt</strong> — drive and fight as
+        <strong>Tony &amp; Ali</strong> across all 11 regions of Lebanon at full native FPS.
       </p>
       <div class="cta-row">
-        <button id="btn-play-story" class="btn-primary">▶ PLAY CAMPAIGN (CINEMATIC ACT I)</button>
-        <button id="btn-free-roam" class="btn-glass">FREE ROAM LEBANON NOW</button>
+        <button id="btn-play-story" class="btn-primary">▶ PLAY CAMPAIGN (ACT I)</button>
+        <button id="btn-free-roam" class="btn-glass">FREE ROAM LEBANON</button>
       </div>
     </div>
-
     <div class="title-footer">
-      <span>WASD / TOUCH DRIVE &amp; MOVE</span>
-      <span>•</span>
-      <span>[E] ENTER / EXIT VEHICLES</span>
-      <span>•</span>
-      <span>[1–0] ALL 10 WEAPONS</span>
-      <span>•</span>
-      <span>[M] ALL 11 LEBANON REGIONS</span>
-      <span>•</span>
-      <span>[T] SUNSET / NEON NIGHT</span>
+      <span>WASD DRIVE &amp; MOVE</span><span>•</span>
+      <span>[E] ENTER / EXIT CAR</span><span>•</span>
+      <span>[1–0] 10 WEAPONS</span><span>•</span>
+      <span>[M] ALL 11 REGIONS</span><span>•</span>
+      <span>[T] SUNSET / NIGHT</span>
     </div>
   </section>
 
-  <!-- ── 2.39:1 REAL-TIME 3D CUTSCENE OVERLAY ── -->
   <section id="cutscene-ui" class="hidden">
     <div class="letterbox-top"></div>
     <div class="cs-caption">
@@ -321,7 +243,7 @@
       <div id="cs-line" class="cs-line"></div>
     </div>
     <div class="letterbox-bot">
-      <span style="font-size:11px;letter-spacing:0.18em;color:#94a3b8;font-weight:800;">IN-ENGINE 3D CINEMATIC • PRESS SPACE FOR NEXT SHOT</span>
+      <span style="font-size:11px;letter-spacing:0.18em;color:#94a3b8;font-weight:800;">PURE BLOOD IN-ENGINE 3D CUTSCENE • SPACE FOR NEXT</span>
       <div class="cs-actions">
         <button id="btn-cs-next" class="btn-primary" style="padding:10px 22px;font-size:12px;">NEXT SHOT ▶</button>
         <button id="btn-cs-skip" class="btn-glass" style="padding:10px 18px;font-size:12px;">ENTER OPEN WORLD</button>
@@ -329,7 +251,6 @@
     </div>
   </section>
 
-  <!-- ── AAA GAMEPLAY HUD ── -->
   <section id="hud" class="hidden">
     <div class="hud-top-left">
       <div class="region-badge">
@@ -337,29 +258,18 @@
         <div id="hud-region-sub" class="region-sub">Corniche • Raouche • Palace of Justice</div>
       </div>
     </div>
-
     <div class="hud-top-right">
       <div class="stat-panel">
         <div id="hud-stars" class="stars">★☆☆☆☆</div>
         <div id="hud-cash" class="cash">$1,200</div>
-        <div class="respect-row">
-          <span id="hud-rank">FRAMED OUTCAST</span>
-          <span>RESPECT <strong id="hud-respect">100</strong></span>
-        </div>
+        <div class="respect-row"><span id="hud-rank">FRAMED OUTCAST</span><span>RESPECT <strong id="hud-respect">100</strong></span></div>
         <div class="hp-wrap"><div id="hud-hp-fill"></div></div>
-        <div class="weapon-readout">
-          <span id="hud-op" style="color:#fbbf24;">TONY</span>
-          <span>•</span>
-          <span id="hud-weapon">MP5 SMG</span>
-        </div>
+        <div class="weapon-readout"><span id="hud-op" style="color:#fbbf24;">TONY</span><span>•</span><span id="hud-weapon">MP5 SMG</span></div>
       </div>
     </div>
-
     <div class="crosshair"></div>
-
     <div class="radar-box"><canvas id="minimap" width="180" height="180"></canvas></div>
     <div id="hud-speed" class="speed-pill">ON FOOT</div>
-
     <div class="hud-bottom">
       <div class="action-strip">
         <button id="btn-car" class="hud-btn accent">DRIVE CAR [E]</button>
@@ -372,33 +282,21 @@
       </div>
       <div id="weapon-hotbar"></div>
     </div>
-
     <div class="touch-controls">
       <div id="touch-joy"><div id="touch-knob"></div></div>
       <button id="btn-touch-fire">FIRE</button>
     </div>
   </section>
 
-  <!-- ── CINEMA TOAST BANNER ── -->
-  <div id="cinema-banner">
-    <div id="banner-title">BEIRUT</div>
-    <div id="banner-sub">OPEN WORLD</div>
-  </div>
+  <div id="cinema-banner"><div id="banner-title">BEIRUT</div><div id="banner-sub">OPEN WORLD</div></div>
 
-  <!-- ── SATELLITE MAP OF ALL 11 LEBANESE REGIONS & BORDERS ── -->
   <div id="map-modal" class="modal hidden">
     <div class="modal-card">
-      <div class="modal-head">
-        <h2>ALL OF LEBANON — GPS FAST TRAVEL (11 REGIONS)</h2>
-        <button id="btn-close-map" class="hud-btn">CLOSE [ESC]</button>
-      </div>
-      <div class="lebanon-map-canvas">
-        <div id="map-pins"></div>
-      </div>
+      <div class="modal-head"><h2>ALL OF LEBANON — GPS FAST TRAVEL (11 REGIONS)</h2><button id="btn-close-map" class="hud-btn">CLOSE</button></div>
+      <div class="lebanon-map-canvas"><div id="map-pins"></div></div>
     </div>
   </div>
 
-  <!-- ── 10-WEAPON ARMORY LOCKER ── -->
   <div id="armory-modal" class="modal hidden">
     <div class="modal-card">
       <div class="modal-head">
@@ -412,6 +310,6 @@
     </div>
   </div>
 
-  <script type="module" src="./engine/main.js"></script>
+  <script type="module" src="./webgpu/gpu_host.js"></script>
 </body>
 </html>
