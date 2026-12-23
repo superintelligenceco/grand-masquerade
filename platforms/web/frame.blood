@@ -166,3 +166,95 @@ pub fn read_surface_surfaces(handle: u64, mut out: [ui.web.SurfaceWire]) -> u32 
     let len = out.len()
     s.surface.copy_surfaces(mut out[0u64..len])
 }
+
+// ── 3D Open-World AAA Host Bridge (Authoritative Blood Engine Exports) ──────
+
+@export("gm3d_open")
+pub fn gm3d_open() -> u64 {
+    let g = grand_masquerade.Game.new()
+    std.hot.box_new<WebState>(WebState {
+        game: move g,
+        surface: ui.web.Surface.open_with_capacity<grand_masquerade.Msg>(64u64, 1280.0, 720.0, false),
+    })
+}
+
+@export("gm3d_kill")
+pub fn gm3d_kill(handle: u64, gain: u32) -> u32 {
+    let .Some(s) = std.hot.try_box_take<WebState>(handle) else { return 0u32 }
+    defer { std.hot.box_put<WebState>(handle, move s) }
+    s.game.total_kills += 1u32
+    grand_masquerade.apply_respect_gain(mut s.game, gain)
+    // Unlock milestone weapons as Respect climbs
+    if s.game.respect >= 220u32 { s.game.unlocked_weapons |= (1u32 << 2u32) }
+    if s.game.respect >= 380u32 { s.game.unlocked_weapons |= (1u32 << 3u32) }
+    if s.game.respect >= 600u32 { s.game.unlocked_weapons |= (1u32 << 5u32) }
+    if s.game.respect >= 850u32 { s.game.unlocked_weapons |= (1u32 << 6u32) }
+    if s.game.respect >= 1150u32 { s.game.unlocked_weapons |= (1u32 << 7u32) }
+    if s.game.respect >= 1500u32 { s.game.unlocked_weapons |= (1u32 << 8u32) }
+    if s.game.respect >= 1900u32 { s.game.unlocked_weapons |= (1u32 << 9u32) }
+    s.game.dirty_snapshot = true
+    s.game.respect
+}
+
+@export("gm3d_clear_region")
+pub fn gm3d_clear_region(handle: u64, region_id: u32) -> u32 {
+    let .Some(s) = std.hot.try_box_take<WebState>(handle) else { return 0u32 }
+    defer { std.hot.box_put<WebState>(handle, move s) }
+    let rid = if region_id < grand_masquerade.REGION_COUNT { region_id } else { 0u32 }
+    let meta = grand_masquerade.region_meta(rid)
+    s.game.cleared_mask |= (1u32 << rid)
+    s.game.unlocked_weapons |= (1u32 << meta.unlock_weapon)
+    grand_masquerade.apply_respect_gain(mut s.game, meta.respect_reward)
+    s.game.dirty_snapshot = true
+    s.game.respect
+}
+
+@export("gm3d_death")
+pub fn gm3d_death(handle: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<WebState>(handle) else { return 0u32 }
+    defer { std.hot.box_put<WebState>(handle, move s) }
+    grand_masquerade.apply_death_respect_loss(mut s.game)
+    s.game.dirty_snapshot = true
+    s.game.respect
+}
+
+@export("gm3d_unlock_all")
+pub fn gm3d_unlock_all(handle: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<WebState>(handle) else { return 0u32 }
+    defer { std.hot.box_put<WebState>(handle, move s) }
+    s.game.sandbox_armory = true
+    s.game.unlocked_weapons = 0x3FFu32
+    s.game.dirty_snapshot = true
+    s.game.unlocked_weapons
+}
+
+@export("gm3d_toggle_operator")
+pub fn gm3d_toggle_operator(handle: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<WebState>(handle) else { return 0u32 }
+    defer { std.hot.box_put<WebState>(handle, move s) }
+    s.game.operator = match s.game.operator {
+        .Tony => .Ali
+        .Ali => .Tony
+    }
+    match s.game.operator {
+        .Tony => 0u32
+        .Ali => 1u32
+    }
+}
+
+@export("gm3d_read")
+pub fn gm3d_read(handle: u64, field: u32) -> u32 {
+    let .Some(s) = std.hot.try_box_take<WebState>(handle) else { return 0u32 }
+    defer { std.hot.box_put<WebState>(handle, move s) }
+    match field {
+        0u32 => s.game.respect
+        1u32 => s.game.best_respect
+        2u32 => if s.game.sandbox_armory { 0x3FFu32 } else { s.game.unlocked_weapons }
+        3u32 => s.game.cleared_mask
+        4u32 => s.game.total_kills
+        5u32 => s.game.total_deaths
+        6u32 => match s.game.operator { .Tony => 0u32, .Ali => 1u32 }
+        7u32 => s.game.story_beat
+        _    => s.game.pack_mood()
+    }
+}

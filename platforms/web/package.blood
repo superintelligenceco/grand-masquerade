@@ -15,6 +15,7 @@ Package {
             "save_surface_snapshot",
             "load_surface_snapshot",
             "read_surface_*",
+            "gm3d_*",
         ]
     }
     batches: [Batch { name: "grand_masquerade_web", include: ["pkg/grand_masquerade_web/*.blood"] }]

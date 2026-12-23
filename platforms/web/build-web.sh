@@ -32,6 +32,8 @@ fi
 cp "$blood_repo/pkg/ui/web/js/"{abi.js,trap.js,host.js,window.js,render.js,editor.js} "$stage/surface.wasm" "$out/"
 cp "$stage/pkg/ui/linux/shaders.wgsl.inc" "$out/ui.wgsl"
 cp "$here/index.html" "$here/manifest.webmanifest" "$here/icon.svg" "$out/"
+rsync -ac --delete "$here/vendor/" "$out/vendor/"
+rsync -ac --delete "$here/engine/" "$out/engine/"
 
 # Inject THE GRAND MASQUERADE SFX, WebGPU atmospheric mood, and GMSQ localStorage snapshot hooks.
 python3 - "$out/window.js" <<'PY'
