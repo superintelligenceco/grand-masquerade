@@ -1,0 +1,18 @@
+Package {
+    name: "grand_masquerade_ios"
+    deps: [
+        Dep { name: "ui", source: .Path { path: "../ui" }, allow_ffi: true },
+        Dep { name: "ui.tokens", source: .Path { path: "../ui/tokens" } },
+    ]
+    ffi: Ffi {
+        symbols: [
+            "blood_ios_open",
+            "blood_ios_close",
+            "blood_ios_event",
+            "blood_ios_snapshot",
+            "blood_ios_take_sfx",
+            "blood_ios_mood",
+        ]
+    }
+    batches: [Batch { name: "grand_masquerade_ios", include: ["pkg/grand_masquerade_ios/*.blood"] }]
+}

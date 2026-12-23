@@ -1,0 +1,1131 @@
+/// THE GRAND MASQUERADE — Zero-allocation 60fps tactical combat & Lebanon campaign simulation.
+///
+/// Every hot-loop simulation function runs under `@budget(max_heap_allocs: 0)` with zero FFI.
+/// Core invariant (formally model-checked via `pkg/verify` in `grand_masquerade_tests.blood`):
+///   RESPECT NEVER DECREASES EXCEPT WHEN THE PLAYER DIES (`hp <= 0`).
+namespace grand_masquerade
+
+@budget(max_heap_allocs: 0)
+priv fn next_rng(mut g: Game) -> u64 {
+    let x = g.rng
+    let y = x ^ (x << 13u64)
+    let z = y ^ (y >> 7u64)
+    let w = z ^ (z << 17u64)
+    g.rng = if w == 0u64 { 0x9E3779B97F4A7C15u64 } else { w }
+    g.rng
+}
+
+@budget(max_heap_allocs: 0)
+priv fn rand_unit(mut g: Game) -> f32 {
+    ((next_rng(mut g) >> 40u64) & 0xFFFFFFu64).to_f32() / 16777216.0
+}
+
+@budget(max_heap_allocs: 0)
+priv fn rand_range(mut g: Game, lo: f32, hi: f32) -> f32 {
+    lo + (hi - lo) * rand_unit(mut g)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn clampf(v: f32, lo: f32, hi: f32) -> f32 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+/// Core Respect rule: gain on missions/VIPs; NEVER decreases except when player dies.
+@budget(max_heap_allocs: 0)
+pub fn apply_respect_gain(mut g: Game, delta: u32) {
+    g.respect += delta
+    if g.respect > g.best_respect {
+        g.best_respect = g.respect
+    }
+    g.last_respect_delta = delta.to_i32()
+    g.dirty_snapshot = true
+}
+
+@budget(max_heap_allocs: 0)
+pub fn apply_death_respect_loss(mut g: Game) {
+    let penalty: u32 = (g.respect * 15u32) / 100u32
+    let drop: u32 = if penalty < 25u32 && g.respect > 0u32 {
+        if g.respect < 25u32 { g.respect } else { 25u32 }
+    } else {
+        penalty
+    }
+    g.respect = if drop >= g.respect { 0u32 } else { g.respect - drop }
+    g.last_respect_delta = -(drop.to_i32())
+    g.total_deaths += 1u32
+    g.dirty_snapshot = true
+}
+
+@budget(max_heap_allocs: 0)
+priv fn spawn_particle(mut g: Game, x: f32, y: f32, vx: f32, vy: f32, size: f32, life: f32, hex: u32) {
+    for i in 0u64..MAX_PARTICLES {
+        if !g.particles[i].active {
+            g.particles[i] = Particle {
+                active: true, x, y, vx, vy, size, life, max_life: life, color_hex: hex,
+            }
+            return
+        }
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn spawn_burst(mut g: Game, x: f32, y: f32, count: u32, speed: f32, hex: u32) {
+    for _ in 0u32..count {
+        let ang = rand_range(mut g, 0.0, 6.283185)
+        let spd = rand_range(mut g, speed * 0.35, speed)
+        spawn_particle(
+            mut g, x, y,
+            std.f32.cos(ang) * spd, std.f32.sin(ang) * spd,
+            rand_range(mut g, 2.5, 6.0),
+            rand_range(mut g, 0.22, 0.55),
+            hex,
+        )
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn spawn_float(mut g: Game, x: f32, y: f32, amount: i32, is_respect: bool) {
+    for i in 0u64..MAX_FLOATS {
+        if !g.floats[i].active {
+            g.floats[i] = FloatTag { active: true, x, y, age: 0.0, amount, is_respect }
+            return
+        }
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn spawn_explosion(mut g: Game, x: f32, y: f32, max_r: f32, hex: u32) {
+    for i in 0u64..MAX_EXPLOSIONS {
+        if !g.explosions[i].active {
+            g.explosions[i] = Explosion { active: true, x, y, max_r, age: 0.0, duration: 0.42, color_hex: hex }
+            return
+        }
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn spawn_pickup(mut g: Game, x: f32, y: f32, kind: PickupKind) {
+    for i in 0u64..MAX_PICKUPS {
+        if !g.pickups[i].active {
+            g.pickups[i] = Pickup { active: true, x, y, kind, age: 0.0 }
+            return
+        }
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn add_obstacle(mut g: Game, slot: u64, x: f32, y: f32, w: f32, h: f32, kind: ObstacleKind) {
+    if slot >= MAX_OBSTACLES { return }
+    g.obstacles[slot] = Obstacle { active: true, x, y, w, h, kind }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn layout_region_cover(mut g: Game, region_id: u32) {
+    for i in 0u64..MAX_OBSTACLES {
+        g.obstacles[i] = empty_obstacle()
+    }
+    let w = g.arena_w
+    let h = g.arena_h
+    let meta = region_meta(region_id)
+
+    if region_id == 5u32 {
+        add_obstacle(mut g, 0u64, w * 0.24, h * 0.28, 34.0, 34.0, .RomanColumn)
+        add_obstacle(mut g, 1u64, w * 0.76, h * 0.28, 34.0, 34.0, .RomanColumn)
+        add_obstacle(mut g, 2u64, w * 0.24, h * 0.54, 34.0, 34.0, .RomanColumn)
+        add_obstacle(mut g, 3u64, w * 0.76, h * 0.54, 34.0, 34.0, .RomanColumn)
+        add_obstacle(mut g, 4u64, w * 0.50, h * 0.41, 72.0, 26.0, .StoneWall)
+        add_obstacle(mut g, 5u64, w * 0.50, h * 0.70, 56.0, 22.0, .StoneWall)
+    } else if meta.is_border {
+        add_obstacle(mut g, 0u64, w * 0.28, h * 0.30, 86.0, 22.0, .BorderBarrier)
+        add_obstacle(mut g, 1u64, w * 0.72, h * 0.30, 86.0, 22.0, .BorderBarrier)
+        add_obstacle(mut g, 2u64, w * 0.50, h * 0.48, 92.0, 24.0, .BorderBarrier)
+        add_obstacle(mut g, 3u64, w * 0.22, h * 0.64, 54.0, 28.0, .Sedan)
+        add_obstacle(mut g, 4u64, w * 0.78, h * 0.64, 54.0, 28.0, .Sedan)
+    } else if meta.is_coastal && region_id != 0u32 && region_id != 10u32 {
+        add_obstacle(mut g, 0u64, w * 0.32, h * 0.28, 76.0, 30.0, .CargoCrate)
+        add_obstacle(mut g, 1u64, w * 0.72, h * 0.34, 64.0, 30.0, .CargoCrate)
+        add_obstacle(mut g, 2u64, w * 0.46, h * 0.52, 74.0, 24.0, .StoneWall)
+        add_obstacle(mut g, 3u64, w * 0.26, h * 0.68, 56.0, 28.0, .Sedan)
+        add_obstacle(mut g, 4u64, w * 0.74, h * 0.66, 48.0, 28.0, .CargoCrate)
+    } else if region_id == 10u32 {
+        add_obstacle(mut g, 0u64, w * 0.22, h * 0.34, 32.0, 32.0, .RomanColumn)
+        add_obstacle(mut g, 1u64, w * 0.78, h * 0.34, 32.0, 32.0, .RomanColumn)
+        add_obstacle(mut g, 2u64, w * 0.24, h * 0.66, 62.0, 26.0, .Sedan)
+        add_obstacle(mut g, 3u64, w * 0.76, h * 0.66, 62.0, 26.0, .Sedan)
+        add_obstacle(mut g, 4u64, w * 0.50, h * 0.52, 68.0, 20.0, .StoneWall)
+    } else {
+        add_obstacle(mut g, 0u64, w * 0.26, h * 0.32, 42.0, 42.0, .CafeTable)
+        add_obstacle(mut g, 1u64, w * 0.74, h * 0.32, 42.0, 42.0, .CafeTable)
+        add_obstacle(mut g, 2u64, w * 0.50, h * 0.46, 84.0, 24.0, .StoneWall)
+        add_obstacle(mut g, 3u64, w * 0.24, h * 0.64, 58.0, 28.0, .Sedan)
+        add_obstacle(mut g, 4u64, w * 0.76, h * 0.64, 58.0, 28.0, .Sedan)
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn point_in_obstacle(obs: Obstacle, x: f32, y: f32, pad: f32) -> bool {
+    if !obs.active { return false }
+    let hw = obs.w * 0.5 + pad
+    let hh = obs.h * 0.5 + pad
+    x >= obs.x - hw && x <= obs.x + hw && y >= obs.y - hh && y <= obs.y + hh
+}
+
+@budget(max_heap_allocs: 0)
+priv fn resolve_obstacles(g: Game, x: f32, y: f32, radius: f32) -> (f32, f32) {
+    let rx = x
+    let ry = y
+    for i in 0u64..MAX_OBSTACLES {
+        let obs = g.obstacles[i]
+        if obs.active {
+            let hw = obs.w * 0.5 + radius
+            let hh = obs.h * 0.5 + radius
+            let dx = rx - obs.x
+            let dy = ry - obs.y
+            let ox = hw - std.f32.abs(dx)
+            let oy = hh - std.f32.abs(dy)
+            if ox > 0.0 && oy > 0.0 {
+                if ox < oy {
+                    rx += if dx >= 0.0 { ox } else { -ox }
+                } else {
+                    ry += if dy >= 0.0 { oy } else { -oy }
+                }
+            }
+        }
+    }
+    let left_margin: f32 = if region_meta(g.active_region).is_coastal { 30.0 } else { 18.0 }
+    rx = clampf(rx, left_margin, g.arena_w - 18.0)
+    ry = clampf(ry, 28.0, g.arena_h - 22.0)
+    (rx, ry)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn spawn_enemy(mut g: Game, kind: EnemyKind) {
+    for i in 0u64..MAX_ENEMIES {
+        if !g.enemies[i].active {
+            let region_scale: f32 = 1.0 + g.active_region.to_f32() * 0.08
+            let sx = rand_range(mut g, 42.0, g.arena_w - 42.0)
+            let sy = if kind is .EliyaBoss { 84.0 } else { rand_range(mut g, 26.0, 96.0) }
+            let base_hp: f32 = match kind {
+                .Enforcer  => 46.0,
+                .Rifleman  => 64.0,
+                .Sniper    => 52.0,
+                .Heavy     => 135.0,
+                .Technical => 210.0,
+                .Broker    => 190.0,
+                .EliyaBoss => 780.0,
+            }
+            let rad: f32 = match kind {
+                .Technical => 24.0,
+                .EliyaBoss => 22.0,
+                .Heavy | .Broker => 17.0,
+                _ => 13.5,
+            }
+            let hp = base_hp * region_scale
+            g.enemies[i] = Enemy {
+                active: true,
+                x: sx,
+                y: sy,
+                vx: 0.0,
+                vy: 0.0,
+                hp,
+                max_hp: hp,
+                radius: rad,
+                kind,
+                fire_cd: rand_range(mut g, 0.55, 1.35),
+                aim_timer: 0.0,
+                aim_x: g.px,
+                aim_y: g.py,
+                hit_flash: 0.0,
+                strafe_dir: if rand_unit(mut g) > 0.5 { 1.0 } else { -1.0 },
+            }
+            return
+        }
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn pick_wave_enemy_kind(mut g: Game) -> EnemyKind {
+    let r = rand_unit(mut g)
+    let reg = g.active_region
+    if reg == 10u32 {
+        if r < 0.28 { return .Heavy }
+        if r < 0.58 { return .Sniper }
+        return .Rifleman
+    }
+    if region_meta(reg).is_border {
+        if r < 0.22 { return .Technical }
+        if r < 0.45 { return .Sniper }
+        if r < 0.72 { return .Heavy }
+        return .Rifleman
+    }
+    if reg >= 4u32 {
+        if r < 0.24 { return .Sniper }
+        if r < 0.48 { return .Heavy }
+        if r < 0.78 { return .Rifleman }
+        return .Enforcer
+    }
+    if r < 0.22 && reg >= 1u32 { return .Sniper }
+    if r < 0.58 { return .Rifleman }
+    .Enforcer
+}
+
+@budget(max_heap_allocs: 0)
+pub fn start_mission(mut g: Game, region_id: u32) {
+    let rid = if region_id < REGION_COUNT { region_id } else { 0u32 }
+    let meta = region_meta(rid)
+    g.active_region = rid
+    g.selected_region = rid
+    g.phase = .Playing
+
+    let base_hp: f32 = if g.operator is .Tony { 125.0 } else { 105.0 }
+    g.max_hp = base_hp
+    g.hp = base_hp
+    g.invuln = 0.8
+    g.px = g.arena_w * 0.5
+    g.py = g.arena_h - 74.0
+    g.pvx = 0.0
+    g.pvy = 0.0
+    g.target_x = g.px
+    g.target_y = g.py
+    g.aim_dx = 0.0
+    g.aim_dy = -1.0
+    g.dash_cd = 0.0
+    g.dash_timer = 0.0
+    g.fire_cd = 0.15
+    g.heavy_cd = 0.0
+    g.heavy_ammo = 6u32
+    g.muzzle_flash = 0.0
+    g.dragging = false
+    g.key_impulse_t = 0.0
+
+    g.wx = g.px - 44.0
+    g.wy = g.py + 12.0
+    g.w_fire_cd = 0.35
+    g.w_muzzle = 0.0
+
+    g.wave = 1u32
+    g.max_waves = meta.waves
+    g.wave_kills = 0u32
+    g.mission_kills = 0u32
+    g.spawn_pending = 5u32 + rid / 2u32
+    g.spawn_cd = 0.25
+    g.boss_spawned = false
+    g.shake = 0.0
+    g.flash = 0.0
+    g.hit_stop = 0.0
+    g.last_unlocked_weapon = -1
+
+    for i in 0u64..MAX_ENEMIES { g.enemies[i] = empty_enemy() }
+    for i in 0u64..MAX_BULLETS { g.bullets[i] = empty_bullet() }
+    for i in 0u64..MAX_EXPLOSIONS { g.explosions[i] = empty_explosion() }
+    for i in 0u64..MAX_PARTICLES { g.particles[i] = empty_particle() }
+    for i in 0u64..MAX_PICKUPS { g.pickups[i] = empty_pickup() }
+    for i in 0u64..MAX_FLOATS { g.floats[i] = empty_float() }
+
+    layout_region_cover(mut g, rid)
+
+    if !g.is_weapon_unlocked(g.weapon_id) {
+        g.weapon_id = 1u32
+    }
+
+    spawn_enemy(mut g, .Enforcer)
+    spawn_enemy(mut g, .Rifleman)
+    if rid == 10u32 {
+        spawn_enemy(mut g, .Heavy)
+    } else {
+        spawn_enemy(mut g, .Enforcer)
+    }
+    g.sfx_bits |= SFX_SIREN
+}
+
+@budget(max_heap_allocs: 0)
+priv fn fire_bullet(
+    mut g: Game,
+    from_player: bool,
+    x: f32,
+    y: f32,
+    dx: f32,
+    dy: f32,
+    speed: f32,
+    damage: f32,
+    radius: f32,
+    blast_radius: f32,
+    pierce: u32,
+    color_hex: u32,
+    is_rocket: bool,
+) {
+    for i in 0u64..MAX_BULLETS {
+        if !g.bullets[i].active {
+            g.bullets[i] = Bullet {
+                active: true,
+                from_player,
+                x,
+                y,
+                vx: dx * speed,
+                vy: dy * speed,
+                damage,
+                radius,
+                life: if is_rocket { 1.8 } else if blast_radius > 0.0 { 1.15 } else { 1.6 },
+                blast_radius,
+                pierce,
+                color_hex,
+                is_rocket,
+            }
+            return
+        }
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn fire_player_weapon(mut g: Game, wid: u32, dx: f32, dy: f32) {
+    let spec = weapon_spec(wid)
+    let base_ang = std.f32.atan2(dy, dx)
+    let op_dmg_mult: f32 = if g.operator is .Tony && (wid == 2u32 || wid == 6u32 || wid == 9u32) {
+        1.18
+    } else if g.operator is .Ali && (wid == 1u32 || wid == 5u32) {
+        1.18
+    } else {
+        1.0
+    }
+    for _ in 0u32..spec.pellets {
+        let jitter = rand_range(mut g, -spec.spread, spec.spread)
+        let ang = base_ang + jitter
+        let bx = std.f32.cos(ang)
+        let by = std.f32.sin(ang)
+        let brad: f32 = if spec.blast_r > 0.0 { 6.5 } else if wid == 5u32 { 5.0 } else { 3.8 }
+        fire_bullet(
+            mut g,
+            true,
+            g.px + bx * 14.0,
+            g.py + by * 14.0,
+            bx,
+            by,
+            spec.speed,
+            spec.damage * op_dmg_mult,
+            brad,
+            spec.blast_r,
+            spec.pierce,
+            spec.color_hex,
+            wid == 9u32,
+        )
+    }
+    g.muzzle_flash = 0.09
+    g.sfx_bits |= spec.sfx_bit
+    if spec.blast_r > 0.0 || wid == 2u32 || wid == 5u32 || wid == 6u32 {
+        g.shake = clampf(g.shake + (if wid == 9u32 { 6.5 } else { 2.6 }), 0.0, 14.0)
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn detonate_blast(mut g: Game, x: f32, y: f32, radius: f32, damage: f32, color_hex: u32) {
+    spawn_explosion(mut g, x, y, radius, color_hex)
+    spawn_burst(mut g, x, y, 14u32, 220.0, 0xFF9F1Cu32)
+    spawn_burst(mut g, x, y, 8u32, 130.0, 0xFFE38Eu32)
+    g.shake = clampf(g.shake + 8.5, 0.0, 16.0)
+    g.flash = clampf(g.flash + 0.45, 0.0, 1.0)
+    g.sfx_bits |= SFX_EXPLODE
+    let r2 = radius * radius
+    for i in 0u64..MAX_ENEMIES {
+        if g.enemies[i].active {
+            let ex = g.enemies[i].x - x
+            let ey = g.enemies[i].y - y
+            let d2 = ex * ex + ey * ey
+            if d2 <= r2 {
+                let d = std.f32.sqrt(d2)
+                let falloff = clampf(1.0 - (d / (radius * 1.15)), 0.35, 1.0)
+                damage_enemy(mut g, i, damage * falloff)
+            }
+        }
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn damage_enemy(mut g: Game, ix: u64, dmg: f32) {
+    if !g.enemies[ix].active { return }
+    g.enemies[ix].hp -= dmg
+    g.enemies[ix].hit_flash = 0.12
+    g.sfx_bits |= SFX_HIT
+    if g.enemies[ix].hp <= 0.0 {
+        let ex = g.enemies[ix].x
+        let ey = g.enemies[ix].y
+        let kind = g.enemies[ix].kind
+        g.enemies[ix].active = false
+        g.wave_kills += 1u32
+        g.mission_kills += 1u32
+        g.total_kills += 1u32
+
+        if kind is .Technical || kind is .EliyaBoss {
+            spawn_explosion(mut g, ex, ey, if kind is .EliyaBoss { 130.0 } else { 88.0 }, 0xFF3355u32)
+            spawn_burst(mut g, ex, ey, 18u32, 250.0, 0xFFB800u32)
+            g.shake = 14.0
+            g.hit_stop = 0.06
+            g.sfx_bits |= SFX_EXPLODE
+        } else {
+            spawn_burst(mut g, ex, ey, 9u32, 160.0, 0xFF476Cu32)
+        }
+
+        let kill_rep: u32 = match kind {
+            .EliyaBoss => 250u32,
+            .Broker    => 60u32,
+            .Technical => 40u32,
+            .Heavy     => 20u32,
+            _          => 10u32,
+        }
+        apply_respect_gain(mut g, kill_rep)
+        spawn_float(mut g, ex, ey - 10.0, kill_rep.to_i32(), true)
+
+        let drop_roll = rand_unit(mut g)
+        if drop_roll < 0.24 {
+            spawn_pickup(mut g, ex, ey, .Medkit)
+        } else if drop_roll < 0.44 {
+            spawn_pickup(mut g, ex, ey, .HeavyAmmo)
+        } else if kind is .Broker {
+            spawn_pickup(mut g, ex, ey, .IntelCase)
+        }
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn complete_mission(mut g: Game) {
+    let rid = g.active_region
+    let meta = region_meta(rid)
+    let first_clear = !g.is_region_cleared(rid)
+    g.cleared_mask |= (1u32 << rid)
+
+    let reward = if first_clear { meta.respect_reward } else { meta.respect_reward / 2u32 }
+    apply_respect_gain(mut g, reward)
+
+    let uw = meta.unlock_weapon
+    if uw < WEAPON_COUNT && (g.unlocked_weapons & (1u32 << uw)) == 0u32 {
+        g.unlocked_weapons |= (1u32 << uw)
+        g.last_unlocked_weapon = uw.to_i32()
+        if !weapon_spec(uw).is_heavy {
+            g.weapon_id = uw
+        }
+    } else {
+        g.last_unlocked_weapon = -1
+    }
+
+    let cleared = g.cleared_count()
+    if rid == 8u32 && g.story_progress < 3u32 {
+        g.story_progress = 3u32
+    } else if cleared >= 3u32 && g.story_progress < 2u32 {
+        g.story_progress = 2u32
+    }
+    if rid == 9u32 && g.story_progress < 4u32 {
+        g.story_progress = 4u32
+    }
+
+    g.sfx_bits |= SFX_CLEAR
+    g.dirty_snapshot = true
+
+    if rid == 10u32 {
+        g.phase = .Victory
+    } else {
+        g.phase = .MissionClear
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn find_nearest_enemy(g: Game, from_x: f32, from_y: f32) -> (bool, f32, f32) {
+    let found = false
+    let best_d2: f32 = 1_000_000_000.0
+    let tx: f32 = from_x
+    let ty: f32 = from_y - 100.0
+    for i in 0u64..MAX_ENEMIES {
+        if g.enemies[i].active {
+            let dx = g.enemies[i].x - from_x
+            let dy = g.enemies[i].y - from_y
+            let d2 = dx * dx + dy * dy
+            if d2 < best_d2 {
+                best_d2 = d2
+                tx = g.enemies[i].x
+                ty = g.enemies[i].y
+                found = true
+            }
+        }
+    }
+    (found, tx, ty)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn best_heavy_weapon(g: Game) -> u32 {
+    if g.is_weapon_unlocked(9u32) { return 9u32 }
+    if g.is_weapon_unlocked(8u32) { return 8u32 }
+    4u32
+}
+
+@budget(max_heap_allocs: 0)
+pub fn trigger_heavy_ordnance(mut g: Game) {
+    if !(g.phase is .Playing) { return }
+    if g.heavy_cd > 0.0 || g.heavy_ammo == 0u32 { return }
+    let hw = best_heavy_weapon(g)
+    let (found, tx, ty) = find_nearest_enemy(g, g.px, g.py)
+    let dx = if found { tx - g.px } else { g.aim_dx }
+    let dy = if found { ty - g.py } else { g.aim_dy }
+    let d = std.f32.sqrt(dx * dx + dy * dy)
+    let ndx = if d > 1.0 { dx / d } else { 0.0 }
+    let ndy = if d > 1.0 { dy / d } else { -1.0 }
+    fire_player_weapon(mut g, hw, ndx, ndy)
+    g.heavy_ammo -= 1u32
+    g.heavy_cd = 0.85
+}
+
+@budget(max_heap_allocs: 0)
+pub fn trigger_dash(mut g: Game) {
+    if !(g.phase is .Playing) { return }
+    if g.dash_cd > 0.0 { return }
+    let dx = g.pvx
+    let dy = g.pvy
+    let len = std.f32.sqrt(dx * dx + dy * dy)
+    if len > 10.0 {
+        g.dash_dx = dx / len
+        g.dash_dy = dy / len
+    } else {
+        g.dash_dx = g.aim_dx
+        g.dash_dy = g.aim_dy
+    }
+    g.dash_timer = 0.16
+    g.dash_cd = 1.15
+    g.invuln = if g.invuln < 0.24 { 0.24 } else { g.invuln }
+    g.sfx_bits |= SFX_DASH
+    spawn_burst(mut g, g.px, g.py, 7u32, 110.0, 0x5CE1E6u32)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn tick_sim(mut g: Game, dt_raw: f32) {
+    let dt = clampf(dt_raw, 0.001, 0.05)
+    g.time_s += dt
+    g.siren_phase += dt * 6.5
+    if g.shake > 0.0 { g.shake = clampf(g.shake - dt * 24.0, 0.0, 20.0) }
+    if g.flash > 0.0 { g.flash = clampf(g.flash - dt * 2.4, 0.0, 1.0) }
+
+    if !(g.phase is .Playing) {
+        return
+    }
+
+    if g.hit_stop > 0.0 {
+        g.hit_stop -= dt
+        return
+    }
+
+    if g.invuln > 0.0 { g.invuln -= dt }
+    if g.dash_cd > 0.0 { g.dash_cd -= dt }
+    if g.fire_cd > 0.0 { g.fire_cd -= dt }
+    if g.heavy_cd > 0.0 { g.heavy_cd -= dt }
+    if g.muzzle_flash > 0.0 { g.muzzle_flash -= dt }
+    if g.w_muzzle > 0.0 { g.w_muzzle -= dt }
+
+    let base_speed: f32 = if g.operator is .Ali { 235.0 } else { 205.0 }
+    if g.dash_timer > 0.0 {
+        g.dash_timer -= dt
+        g.pvx = g.dash_dx * 540.0
+        g.pvy = g.dash_dy * 540.0
+        g.px += g.pvx * dt
+        g.py += g.pvy * dt
+    } else if g.key_impulse_t > 0.0 {
+        g.key_impulse_t -= dt
+        g.pvx = g.key_dx * base_speed
+        g.pvy = g.key_dy * base_speed
+        g.px += g.pvx * dt
+        g.py += g.pvy * dt
+        g.target_x = g.px
+        g.target_y = g.py
+    } else if g.dragging {
+        let dx = g.target_x - g.px
+        let dy = g.target_y - g.py
+        let dist = std.f32.sqrt(dx * dx + dy * dy)
+        if dist > 4.0 {
+            let step = std.f32.min(dist, base_speed * 1.18 * dt)
+            g.pvx = (dx / dist) * base_speed
+            g.pvy = (dy / dist) * base_speed
+            g.px += (dx / dist) * step
+            g.py += (dy / dist) * step
+        } else {
+            g.pvx = 0.0
+            g.pvy = 0.0
+        }
+    } else {
+        g.pvx *= 0.82
+        g.pvy *= 0.82
+    }
+
+    let (rx, ry) = resolve_obstacles(g, g.px, g.py, 13.0)
+    g.px = rx
+    g.py = ry
+
+    let (has_target, tx, ty) = find_nearest_enemy(g, g.px, g.py)
+    if has_target {
+        let adx = tx - g.px
+        let ady = ty - g.py
+        let ad = std.f32.sqrt(adx * adx + ady * ady)
+        if ad > 1.0 {
+            g.aim_dx = adx / ad
+            g.aim_dy = ady / ad
+        }
+        if g.fire_cd <= 0.0 && ad < 480.0 {
+            let spec = weapon_spec(g.weapon_id)
+            fire_player_weapon(mut g, g.weapon_id, g.aim_dx, g.aim_dy)
+            g.fire_cd = 1.0 / spec.fire_rate
+        }
+    }
+
+    let want_wx = clampf(g.px - 44.0 + std.f32.sin(g.time_s * 1.6) * 14.0, 26.0, g.arena_w - 26.0)
+    let want_wy = clampf(g.py + 18.0 + std.f32.cos(g.time_s * 1.3) * 10.0, 44.0, g.arena_h - 24.0)
+    g.wx += (want_wx - g.wx) * clampf(dt * 4.5, 0.0, 1.0)
+    g.wy += (want_wy - g.wy) * clampf(dt * 4.5, 0.0, 1.0)
+    let (wrx, wry) = resolve_obstacles(g, g.wx, g.wy, 11.0)
+    g.wx = wrx
+    g.wy = wry
+    g.w_fire_cd -= dt
+    if g.w_fire_cd <= 0.0 {
+        let (wf, wtx, wty) = find_nearest_enemy(g, g.wx, g.wy)
+        if wf {
+            let dx = wtx - g.wx
+            let dy = wty - g.wy
+            let d = std.f32.sqrt(dx * dx + dy * dy)
+            if d > 1.0 && d < 390.0 {
+                fire_bullet(mut g, true, g.wx, g.wy, dx / d, dy / d, 560.0, 13.0, 3.2, 0.0, 0u32, 0x38BDF8u32, false)
+                g.w_muzzle = 0.07
+                g.w_fire_cd = 0.58
+            }
+        }
+    }
+
+    let alive_enemies = 0u32
+    for i in 0u64..MAX_ENEMIES {
+        if g.enemies[i].active { alive_enemies += 1u32 }
+    }
+    if g.spawn_pending > 0u32 && alive_enemies < 7u32 {
+        g.spawn_cd -= dt
+        if g.spawn_cd <= 0.0 {
+            let k = pick_wave_enemy_kind(mut g)
+            spawn_enemy(mut g, k)
+            g.spawn_pending -= 1u32
+            g.spawn_cd = rand_range(mut g, 0.85, 1.55)
+        }
+    } else if g.spawn_pending == 0u32 && alive_enemies == 0u32 {
+        if g.wave < g.max_waves {
+            g.wave += 1u32
+            g.wave_kills = 0u32
+            g.spawn_pending = 5u32 + g.wave + g.active_region / 2u32
+            g.spawn_cd = 0.4
+            if g.wave == g.max_waves {
+                if g.active_region == 10u32 {
+                    spawn_enemy(mut g, .EliyaBoss)
+                    g.boss_spawned = true
+                } else if region_meta(g.active_region).is_border {
+                    spawn_enemy(mut g, .Technical)
+                    g.boss_spawned = true
+                } else {
+                    spawn_enemy(mut g, .Broker)
+                    g.boss_spawned = true
+                }
+                g.sfx_bits |= SFX_SIREN
+            }
+        } else {
+            complete_mission(mut g)
+            return
+        }
+    }
+
+    for i in 0u64..MAX_ENEMIES {
+        if !g.enemies[i].active { continue }
+        if g.enemies[i].hit_flash > 0.0 { g.enemies[i].hit_flash -= dt }
+        let ex = g.enemies[i].x
+        let ey = g.enemies[i].y
+        let dx = g.px - ex
+        let dy = g.py - ey
+        let dist = std.f32.sqrt(dx * dx + dy * dy)
+        let ndx = if dist > 1.0 { dx / dist } else { 0.0 }
+        let ndy = if dist > 1.0 { dy / dist } else { 1.0 }
+
+        let pref_dist: f32 = match g.enemies[i].kind {
+            .Sniper    => 250.0,
+            .EliyaBoss => 195.0,
+            .Heavy     => 165.0,
+            .Technical => 170.0,
+            _          => 135.0,
+        }
+        let spd: f32 = match g.enemies[i].kind {
+            .Technical => 78.0,
+            .Heavy     => 56.0,
+            .EliyaBoss => 95.0,
+            .Sniper    => 68.0,
+            _          => 84.0,
+        }
+        let move_x = if dist > pref_dist + 22.0 {
+            ndx * spd
+        } else if dist < pref_dist - 28.0 {
+            -ndx * spd * 0.65
+        } else {
+            -ndy * spd * 0.6 * g.enemies[i].strafe_dir
+        }
+        let move_y = if dist > pref_dist + 22.0 {
+            ndy * spd
+        } else if dist < pref_dist - 28.0 {
+            -ndy * spd * 0.65
+        } else {
+            ndx * spd * 0.6 * g.enemies[i].strafe_dir
+        }
+        let (erx, ery) = resolve_obstacles(g, ex + move_x * dt, ey + move_y * dt, g.enemies[i].radius)
+        g.enemies[i].x = erx
+        g.enemies[i].y = ery
+        if rand_unit(mut g) < dt * 0.35 {
+            g.enemies[i].strafe_dir = -g.enemies[i].strafe_dir
+        }
+
+        g.enemies[i].fire_cd -= dt
+        if g.enemies[i].kind is .Sniper {
+            if g.enemies[i].fire_cd <= 0.65 && g.enemies[i].fire_cd > 0.0 {
+                g.enemies[i].aim_timer = 0.65 - g.enemies[i].fire_cd
+                g.enemies[i].aim_x = g.px
+                g.enemies[i].aim_y = g.py
+            }
+            if g.enemies[i].fire_cd <= 0.0 {
+                let sdx = g.enemies[i].aim_x - g.enemies[i].x
+                let sdy = g.enemies[i].aim_y - g.enemies[i].y
+                let sd = std.f32.sqrt(sdx * sdx + sdy * sdy)
+                if sd > 1.0 {
+                    fire_bullet(mut g, false, g.enemies[i].x, g.enemies[i].y, sdx / sd, sdy / sd, 460.0, 22.0, 4.5, 0.0, 0u32, 0xFF1E4Bu32, false)
+                }
+                g.enemies[i].aim_timer = 0.0
+                g.enemies[i].fire_cd = 2.4
+            }
+        } else if g.enemies[i].kind is .EliyaBoss {
+            if g.enemies[i].fire_cd <= 0.0 {
+                let base_a = std.f32.atan2(ndy, ndx)
+                for s in 0u32..5u32 {
+                    let a = base_a + (s.to_f32() - 2.0) * 0.19
+                    fire_bullet(mut g, false, g.enemies[i].x, g.enemies[i].y, std.f32.cos(a), std.f32.sin(a), 275.0, 14.0, 5.2, 0.0, 0u32, 0xFF1E4Bu32, false)
+                }
+                g.enemies[i].fire_cd = 1.25
+            }
+        } else if g.enemies[i].fire_cd <= 0.0 {
+            let bspd: f32 = match g.enemies[i].kind {
+                .Heavy | .Technical => 260.0,
+                .Broker => 290.0,
+                _ => 240.0,
+            }
+            let bdmg: f32 = match g.enemies[i].kind {
+                .Technical | .Broker => 15.0,
+                .Heavy => 12.0,
+                _ => 10.0,
+            }
+            fire_bullet(mut g, false, g.enemies[i].x, g.enemies[i].y, ndx, ndy, bspd, bdmg, 4.2, 0.0, 0u32, 0xFF5577u32, false)
+            if g.enemies[i].kind is .Broker || g.enemies[i].kind is .Technical {
+                let ba = std.f32.atan2(ndy, ndx)
+                fire_bullet(mut g, false, g.enemies[i].x, g.enemies[i].y, std.f32.cos(ba + 0.18), std.f32.sin(ba + 0.18), bspd, bdmg, 4.2, 0.0, 0u32, 0xFF5577u32, false)
+                fire_bullet(mut g, false, g.enemies[i].x, g.enemies[i].y, std.f32.cos(ba - 0.18), std.f32.sin(ba - 0.18), bspd, bdmg, 4.2, 0.0, 0u32, 0xFF5577u32, false)
+            }
+            g.enemies[i].fire_cd = match g.enemies[i].kind {
+                .Heavy => 0.95,
+                .Technical => 1.35,
+                .Broker => 1.2,
+                .Rifleman => 1.45,
+                _ => 1.75,
+            }
+        }
+    }
+
+    for i in 0u64..MAX_BULLETS {
+        if !g.bullets[i].active { continue }
+        g.bullets[i].x += g.bullets[i].vx * dt
+        g.bullets[i].y += g.bullets[i].vy * dt
+        g.bullets[i].life -= dt
+
+        if g.bullets[i].is_rocket && rand_unit(mut g) < 0.7 {
+            spawn_particle(mut g, g.bullets[i].x, g.bullets[i].y, rand_range(mut g, -22.0, 22.0), rand_range(mut g, -22.0, 22.0), 4.5, 0.28, 0xFF9F1Cu32)
+        }
+
+        let bx = g.bullets[i].x
+        let by = g.bullets[i].y
+        let out_of_bounds = bx < -12.0 || by < -12.0 || bx > g.arena_w + 12.0 || by > g.arena_h + 12.0
+        if out_of_bounds || g.bullets[i].life <= 0.0 {
+            if g.bullets[i].blast_radius > 0.0 && g.bullets[i].life <= 0.0 {
+                detonate_blast(mut g, bx, by, g.bullets[i].blast_radius, g.bullets[i].damage, g.bullets[i].color_hex)
+            }
+            g.bullets[i].active = false
+            continue
+        }
+
+        let hit_cover = false
+        for o in 0u64..MAX_OBSTACLES {
+            if point_in_obstacle(g.obstacles[o], bx, by, 2.0) {
+                hit_cover = true
+                break
+            }
+        }
+        if hit_cover {
+            if g.bullets[i].blast_radius > 0.0 {
+                detonate_blast(mut g, bx, by, g.bullets[i].blast_radius, g.bullets[i].damage, g.bullets[i].color_hex)
+            } else {
+                spawn_burst(mut g, bx, by, 3u32, 90.0, 0xFDE68Au32)
+            }
+            g.bullets[i].active = false
+            continue
+        }
+
+        if g.bullets[i].from_player {
+            for e in 0u64..MAX_ENEMIES {
+                if !g.enemies[e].active { continue }
+                let dx = g.enemies[e].x - bx
+                let dy = g.enemies[e].y - by
+                let rr = g.enemies[e].radius + g.bullets[i].radius
+                if dx * dx + dy * dy <= rr * rr {
+                    if g.bullets[i].blast_radius > 0.0 {
+                        detonate_blast(mut g, bx, by, g.bullets[i].blast_radius, g.bullets[i].damage, g.bullets[i].color_hex)
+                        g.bullets[i].active = false
+                        break
+                    } else {
+                        damage_enemy(mut g, e, g.bullets[i].damage)
+                        spawn_burst(mut g, bx, by, 4u32, 110.0, g.bullets[i].color_hex)
+                        if g.bullets[i].pierce > 0u32 {
+                            g.bullets[i].pierce -= 1u32
+                        } else {
+                            g.bullets[i].active = false
+                            break
+                        }
+                    }
+                }
+            }
+        } else {
+            let dx = g.px - bx
+            let dy = g.py - by
+            let rr = 13.0 + g.bullets[i].radius
+            if dx * dx + dy * dy <= rr * rr {
+                g.bullets[i].active = false
+                if g.invuln <= 0.0 {
+                    g.hp -= g.bullets[i].damage
+                    g.invuln = 0.28
+                    g.shake = clampf(g.shake + 5.0, 0.0, 14.0)
+                    g.flash = clampf(g.flash + 0.35, 0.0, 1.0)
+                    g.sfx_bits |= SFX_HURT
+                    spawn_burst(mut g, g.px, g.py, 7u32, 140.0, 0xFF1E4Bu32)
+                    if g.hp <= 0.0 {
+                        g.hp = 0.0
+                        apply_death_respect_loss(mut g)
+                        g.phase = .Wasted
+                        g.sfx_bits |= SFX_WASTED
+                        return
+                    }
+                }
+            }
+        }
+    }
+
+    for i in 0u64..MAX_PICKUPS {
+        if !g.pickups[i].active { continue }
+        g.pickups[i].age += dt
+        if g.pickups[i].age > 14.0 {
+            g.pickups[i].active = false
+            continue
+        }
+        let dx = g.px - g.pickups[i].x
+        let dy = g.py - g.pickups[i].y
+        if dx * dx + dy * dy <= 28.0 * 28.0 {
+            match g.pickups[i].kind {
+                .Medkit => {
+                    g.hp = clampf(g.hp + 28.0, 0.0, g.max_hp)
+                    spawn_float(mut g, g.px, g.py - 16.0, 28, false)
+                }
+                .HeavyAmmo => {
+                    g.heavy_ammo += 3u32
+                }
+                .IntelCase => {
+                    apply_respect_gain(mut g, 50u32)
+                    spawn_float(mut g, g.px, g.py - 16.0, 50, true)
+                }
+            }
+            g.pickups[i].active = false
+            g.sfx_bits |= SFX_PICKUP
+        }
+    }
+
+    for i in 0u64..MAX_EXPLOSIONS {
+        if g.explosions[i].active {
+            g.explosions[i].age += dt
+            if g.explosions[i].age >= g.explosions[i].duration {
+                g.explosions[i].active = false
+            }
+        }
+    }
+    for i in 0u64..MAX_PARTICLES {
+        if g.particles[i].active {
+            g.particles[i].x += g.particles[i].vx * dt
+            g.particles[i].y += g.particles[i].vy * dt
+            g.particles[i].vx *= 0.92
+            g.particles[i].vy *= 0.92
+            g.particles[i].life -= dt
+            if g.particles[i].life <= 0.0 { g.particles[i].active = false }
+        }
+    }
+    for i in 0u64..MAX_FLOATS {
+        if g.floats[i].active {
+            g.floats[i].y -= 28.0 * dt
+            g.floats[i].age += dt
+            if g.floats[i].age >= 0.85 { g.floats[i].active = false }
+        }
+    }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn cycle_weapon(mut g: Game, delta: i32) {
+    let cur = g.weapon_id.to_i32()
+    for step in 1..11 {
+        let raw = (cur + delta * step.to_i32()) % WEAPON_COUNT.to_i32()
+        let next = (if raw < 0 { raw + WEAPON_COUNT.to_i32() } else { raw }).to_u32()
+        if g.is_weapon_unlocked(next) {
+            g.weapon_id = next
+            g.sfx_bits |= SFX_CLICK
+            g.dirty_snapshot = true
+            return
+        }
+    }
+}
+
+priv fn arm_tick(mut g: Game, mut c: ui.Cmds<Msg>) {
+    if !g.tick_armed {
+        g.tick_armed = true
+        c.after(std.time.millis(16i64), Msg.Tick)
+    }
+}
+
+/// Pure `ui.Cmds` message handler consumed identically by WebGPU, iOS Metal, and Android Vulkan.
+pub fn on(mut g: Game, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let c = move cmds
+    match msg {
+        .Tick => {
+            tick_sim(mut g, 0.0166)
+            if g.phase is .Playing || g.phase is .Story || g.phase is .Map || g.phase is .Title {
+                g.tick_armed = true
+                c.after(std.time.millis(16i64), Msg.Tick)
+            } else {
+                g.tick_armed = false
+            }
+        }
+        .StartCampaign => {
+            g.story_beat = 0u32
+            g.phase = .Story
+            g.sfx_bits |= SFX_SIREN
+            arm_tick(mut g, mut c)
+        }
+        .OpenMap => {
+            g.dragging = false
+            g.phase = .Map
+            g.sfx_bits |= SFX_CLICK
+            arm_tick(mut g, mut c)
+        }
+        .OpenArsenal => {
+            g.dragging = false
+            g.phase = .Arsenal
+            g.sfx_bits |= SFX_CLICK
+        }
+        .OpenTitle => {
+            g.dragging = false
+            g.phase = .Title
+            g.sfx_bits |= SFX_CLICK
+            arm_tick(mut g, mut c)
+        }
+        .AdvanceStory => {
+            g.sfx_bits |= SFX_CLICK
+            if g.story_beat == 2u32 {
+                start_mission(mut g, 0u32)
+            } else if g.story_beat == 5u32 {
+                g.story_beat = 6u32
+            } else if g.story_beat == 6u32 {
+                g.phase = .Map
+                g.selected_region = 9u32
+            } else if g.story_beat + 1u32 < STORY_COUNT {
+                g.story_beat += 1u32
+                if g.story_beat <= 1u32 { g.sfx_bits |= SFX_SIREN }
+            } else {
+                start_mission(mut g, 10u32)
+            }
+            arm_tick(mut g, mut c)
+        }
+        .SkipStory => {
+            g.sfx_bits |= SFX_CLICK
+            g.phase = .Map
+            arm_tick(mut g, mut c)
+        }
+        .ViewStoryBeat { beat } => {
+            g.story_beat = if beat < STORY_COUNT { beat } else { 0u32 }
+            g.phase = .Story
+            g.sfx_bits |= SFX_CLICK
+            arm_tick(mut g, mut c)
+        }
+        .SelectRegion { id } => {
+            if id < REGION_COUNT {
+                g.selected_region = id
+                g.sfx_bits |= SFX_CLICK
+            }
+        }
+        .DeployRegion { id } => {
+            start_mission(mut g, id)
+            arm_tick(mut g, mut c)
+        }
+        .EquipWeapon { id } => {
+            if g.is_weapon_unlocked(id) {
+                g.weapon_id = id
+                g.sfx_bits |= SFX_CLICK
+                g.dirty_snapshot = true
+            }
+        }
+        .CycleWeapon { delta } => {
+            cycle_weapon(mut g, delta)
+        }
+        .UnlockAllSandbox => {
+            g.sandbox_armory = !g.sandbox_armory
+            if g.sandbox_armory {
+                g.unlocked_weapons = 0x3FFu32
+            }
+            g.sfx_bits |= SFX_PICKUP
+            g.dirty_snapshot = true
+        }
+        .ToggleOperator => {
+            g.operator = if g.operator is .Tony { .Ali } else { .Tony }
+            g.sfx_bits |= SFX_CLICK
+            g.dirty_snapshot = true
+        }
+        .TriggerHeavy => {
+            trigger_heavy_ordnance(mut g)
+        }
+        .TriggerDash => {
+            trigger_dash(mut g)
+        }
+        .RetryMission => {
+            start_mission(mut g, g.active_region)
+            arm_tick(mut g, mut c)
+        }
+        .DragStart { x, y, w, h } => {
+            if w >= 200.0 { g.arena_w = w }
+            if h >= 260.0 { g.arena_h = h }
+            if g.phase is .Playing {
+                g.dragging = true
+                g.target_x = clampf(x, 18.0, g.arena_w - 18.0)
+                g.target_y = clampf(y, 26.0, g.arena_h - 18.0)
+                arm_tick(mut g, mut c)
+            }
+        }
+        .DragMove { x, y, w, h } => {
+            if w >= 200.0 { g.arena_w = w }
+            if h >= 260.0 { g.arena_h = h }
+            if g.phase is .Playing && g.dragging {
+                g.target_x = clampf(x, 18.0, g.arena_w - 18.0)
+                g.target_y = clampf(y, 26.0, g.arena_h - 18.0)
+            }
+        }
+        .DragEnd => {
+            g.dragging = false
+        }
+        .KeyMove { dx, dy } => {
+            if g.phase is .Playing {
+                g.key_dx = dx.to_f32()
+                g.key_dy = dy.to_f32()
+                g.key_impulse_t = 0.22
+                arm_tick(mut g, mut c)
+            }
+        }
+    }
+    c
+}

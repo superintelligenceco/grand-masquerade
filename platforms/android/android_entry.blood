@@ -1,0 +1,76 @@
+/// Native Android (`aarch64-linux-android` / Vulkan 1.1) host entry for THE GRAND MASQUERADE.
+namespace grand_masquerade_android
+
+struct AndroidState {
+    game: grand_masquerade.Game
+    surface: ui.android.Surface<grand_masquerade.Msg>
+}
+
+@export("blood_android_open")
+pub fn blood_android_open(snapshot: [u8]) -> u64 {
+    let g = grand_masquerade.Game.new()
+    if snapshot.len() >= grand_masquerade.SNAPSHOT_LEN {
+        let _ = g.load_snapshot(snapshot)
+    }
+    std.hot.box_new<AndroidState>(AndroidState {
+        game: move g,
+        surface: ui.android.Surface.new<grand_masquerade.Msg>(1024u64, ui.tokens.Theme.Dark),
+    })
+}
+
+@export("blood_android_close")
+pub fn blood_android_close(handle: u64) -> bool {
+    std.hot.try_box_drop<AndroidState>(handle)
+}
+
+@export("blood_android_event")
+pub fn blood_android_event(
+    handle: u64,
+    kind: u32,
+    mods: u32,
+    a: i32,
+    b: i32,
+    now_ns: u64,
+    reduce_motion: bool,
+    text: [u8],
+) -> u32 needs { ui.WindowHost } {
+    let .Some(s) = std.hot.try_box_take<AndroidState>(handle) else { return 0u32 }
+    defer { std.hot.box_put<AndroidState>(handle, move s) }
+    if reduce_motion { s.surface.inner.window.prefer(.Reduced) }
+    if kind == ui.engine.EV_RESIZE {
+        let w = a.to_f32() / 16.0
+        let h = b.to_f32() / 16.0
+        if w >= 240.0 { s.game.arena_w = w }
+        if h >= 420.0 { s.game.arena_h = h - 150.0 }
+    }
+    let _ = text
+    let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }
+    ui.android.route_with(mut s.surface.inner.window, mut s.game, ev, grand_masquerade.draw, grand_masquerade.on)
+    s.surface.frame_with(s.game, handle, grand_masquerade.draw)
+    let dirty = s.game.dirty_snapshot
+    s.surface.requests(0u32, dirty)
+}
+
+@export("blood_android_snapshot")
+pub fn blood_android_snapshot(handle: u64, mut out: [u8]) -> u64 {
+    let .Some(s) = std.hot.try_box_take<AndroidState>(handle) else { return 0u64 }
+    defer { std.hot.box_put<AndroidState>(handle, move s) }
+    let len = out.len()
+    if len < grand_masquerade.SNAPSHOT_LEN { return grand_masquerade.SNAPSHOT_LEN }
+    s.game.dirty_snapshot = false
+    s.game.encode_snapshot(mut out[0u64..len])
+}
+
+@export("blood_android_take_sfx")
+pub fn blood_android_take_sfx(handle: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<AndroidState>(handle) else { return 0u32 }
+    defer { std.hot.box_put<AndroidState>(handle, move s) }
+    s.game.take_sfx()
+}
+
+@export("blood_android_mood")
+pub fn blood_android_mood(handle: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<AndroidState>(handle) else { return 0u32 }
+    defer { std.hot.box_put<AndroidState>(handle, move s) }
+    s.game.pack_mood()
+}

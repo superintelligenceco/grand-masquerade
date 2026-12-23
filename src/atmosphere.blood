@@ -1,0 +1,76 @@
+/// Pure-Blood `pkg/shader` Mediterranean & Beirut Noir atmospheric shader.
+///
+/// Authored as a single annotated WGSL fragment shader parsed, type-checked,
+/// CPU-interpreted, and cross-compiled to Metal Shading Language (MSL 3.x) by
+/// Blood's first-party `pkg/shader` compiler (`shader.load_source` -> `.wgsl` & `.msl()`).
+namespace grand_masquerade
+
+pub const LEBANON_ATMOSPHERE_WGSL: str = """
+// @shader name("The Grand Masquerade Lebanon Sky") tags(animated, atmosphere, noir)
+// @about("Mediterranean golden-hour sunset, Beirut neon dusk, Baalbek sandstone haze, and Darak siren sweeps.")
+struct Params {
+  // @range(0, 4) step(1) default(0) label("Region Mood")
+  mood: f32,
+  // @range(0, 1) step(0.01) default(0.25) label("Combat Heat")
+  heat: f32,
+  // @range(0, 1) step(0.01) default(0.0) label("Explosion Flash")
+  flash: f32,
+  // @range(0, 1) step(0.01) default(0.0) label("Darak Siren")
+  siren: f32,
+}
+
+fn shade(uv: vec2f, px: vec2f) -> vec4f {
+  let t = frame.time;
+  let y = uv.y;
+  let x = uv.x;
+
+  // Base palettes: Beirut golden dusk, Coastal azure night, Baalbek ember, Border sand, Citadel crimson
+  var top_col = vec3f(0.04, 0.05, 0.11);
+  var mid_col = vec3f(0.18, 0.08, 0.14);
+  var bot_col = vec3f(0.06, 0.04, 0.08);
+
+  if (params.mood >= 0.5 && params.mood < 1.5) {
+    top_col = vec3f(0.02, 0.07, 0.14);
+    mid_col = vec3f(0.04, 0.19, 0.28);
+    bot_col = vec3f(0.03, 0.06, 0.10);
+  } else if (params.mood >= 1.5 && params.mood < 2.5) {
+    top_col = vec3f(0.08, 0.04, 0.06);
+    mid_col = vec3f(0.32, 0.14, 0.07);
+    bot_col = vec3f(0.09, 0.05, 0.04);
+  } else if (params.mood >= 2.5 && params.mood < 3.5) {
+    top_col = vec3f(0.07, 0.06, 0.05);
+    mid_col = vec3f(0.24, 0.18, 0.10);
+    bot_col = vec3f(0.07, 0.06, 0.04);
+  } else if (params.mood >= 3.5) {
+    top_col = vec3f(0.08, 0.02, 0.05);
+    mid_col = vec3f(0.30, 0.04, 0.11);
+    bot_col = vec3f(0.05, 0.02, 0.04);
+  }
+
+  let grad_a = mix(top_col, mid_col, smoothstep(0.0, 0.58, y));
+  var col = mix(grad_a, bot_col, smoothstep(0.55, 1.0, y));
+
+  // Mediterranean water shimmer along the western coast (left band)
+  let wave = sin(y * 38.0 - t * 2.2 + sin(x * 11.0 + t * 0.9)) * 0.5 + 0.5;
+  let coast_mask = (1.0 - smoothstep(0.0, 0.42, x)) * smoothstep(0.25, 0.9, y);
+  col = col + vec3f(0.08, 0.16, 0.22) * wave * coast_mask * 0.45;
+
+  // Golden Beirut horizon glow & Mount Lebanon atmospheric mist
+  let sun_dx = x - 0.5;
+  let sun_dy = y - 0.34;
+  let glow = exp(-(sun_dx * sun_dx * 3.5 + sun_dy * sun_dy * 9.0));
+  col = col + vec3f(0.95, 0.56, 0.18) * glow * (0.20 + params.heat * 0.18);
+
+  // Darak red & blue police light sweeps during Act I / Wasted / Citadel
+  let sweep = sin(t * 7.5 + x * 3.2);
+  let red_siren = max(0.0, sweep) * params.siren * (1.0 - smoothstep(0.0, 0.55, y));
+  let blue_siren = max(0.0, -sweep) * params.siren * (1.0 - smoothstep(0.0, 0.55, y));
+  col = col + vec3f(0.75, 0.08, 0.14) * red_siren * 0.42;
+  col = col + vec3f(0.08, 0.36, 0.95) * blue_siren * 0.42;
+
+  // Explosion flash & subtle vignette
+  col = col + vec3f(1.0, 0.72, 0.36) * params.flash * 0.48;
+  let vig = 1.0 - 0.36 * (sun_dx * sun_dx + (y - 0.5) * (y - 0.5));
+  return vec4f(clamp(col * vig, vec3f(0.0), vec3f(1.0)), 1.0);
+}
+"""

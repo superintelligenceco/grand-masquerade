@@ -1,0 +1,740 @@
+/// THE GRAND MASQUERADE — Pure-Blood open-world Lebanon crime-thriller state model.
+///
+/// Zero capabilities (`caps: []`), zero heap allocations in the 60fps simulation tick.
+/// Encodes the full 4-Act Lebanon campaign (Tony, Ali, Eliya Goldratt, Darak opening,
+/// Ahwet El Oumara, Harbor Cartel & Bekaa Syndicate infiltration, Lebanese Military Intel
+/// tip-off, and Beirut Citadel showdown), all 11 Lebanese regions & borders, all 10 weapons,
+/// Respect progression (NEVER decreases except on death), and a 32-byte binary save codec.
+namespace grand_masquerade
+
+pub const MAX_OBSTACLES: u64 = 12u64
+pub const MAX_ENEMIES: u64 = 24u64
+pub const MAX_BULLETS: u64 = 64u64
+pub const MAX_EXPLOSIONS: u64 = 16u64
+pub const MAX_PARTICLES: u64 = 72u64
+pub const MAX_PICKUPS: u64 = 12u64
+pub const MAX_FLOATS: u64 = 10u64
+
+pub const REGION_COUNT: u32 = 11u32
+pub const WEAPON_COUNT: u32 = 10u32
+pub const STORY_COUNT: u32 = 8u32
+pub const SNAPSHOT_LEN: u64 = 32u64
+
+// SFX event bitmask consumed by Web Audio / iOS AVAudioEngine / Android AudioTrack
+pub const SFX_PISTOL: u32   = 1u32
+pub const SFX_SMG: u32      = 2u32
+pub const SFX_SHOTGUN: u32  = 4u32
+pub const SFX_RIFLE: u32    = 8u32
+pub const SFX_SNIPER: u32   = 16u32
+pub const SFX_EXPLODE: u32  = 32u32
+pub const SFX_HIT: u32      = 64u32
+pub const SFX_HURT: u32     = 128u32
+pub const SFX_DASH: u32     = 256u32
+pub const SFX_CLEAR: u32    = 512u32
+pub const SFX_WASTED: u32   = 1024u32
+pub const SFX_PICKUP: u32   = 2048u32
+pub const SFX_SIREN: u32    = 4096u32
+pub const SFX_CLICK: u32    = 8192u32
+
+@derive(Eq, Copy)
+pub enum Phase {
+    Title,
+    Story,
+    Map,
+    Arsenal,
+    Playing,
+    MissionClear,
+    Wasted,
+    Victory,
+}
+
+@derive(Eq, Copy)
+pub enum Operator {
+    Tony,
+    Ali,
+}
+
+@derive(Eq, Copy)
+pub enum EnemyKind {
+    Enforcer,      // Pistol/SMG street syndicate guard
+    Rifleman,      // AK-47 burst fighter
+    Sniper,        // Red laser sightline marksman
+    Heavy,         // Armored PKM machine gunner
+    Technical,     // Armored pickup truck / border vehicle
+    Broker,        // Corrupt syndicate power broker (VIP)
+    EliyaBoss,     // Eliya Goldratt — final multi-phase cartel boss
+}
+
+@derive(Eq, Copy)
+pub enum PickupKind {
+    Medkit,
+    HeavyAmmo,
+    IntelCase,
+}
+
+@derive(Eq, Copy)
+pub enum ObstacleKind {
+    StoneWall,
+    Sedan,
+    CafeTable,
+    RomanColumn,
+    BorderBarrier,
+    CargoCrate,
+}
+
+@derive(Copy)
+pub struct Obstacle {
+    pub active: bool
+    pub x: f32
+    pub y: f32
+    pub w: f32
+    pub h: f32
+    pub kind: ObstacleKind
+}
+
+@derive(Copy)
+pub struct Enemy {
+    pub active: bool
+    pub x: f32
+    pub y: f32
+    pub vx: f32
+    pub vy: f32
+    pub hp: f32
+    pub max_hp: f32
+    pub radius: f32
+    pub kind: EnemyKind
+    pub fire_cd: f32
+    pub aim_timer: f32
+    pub aim_x: f32
+    pub aim_y: f32
+    pub hit_flash: f32
+    pub strafe_dir: f32
+}
+
+@derive(Copy)
+pub struct Bullet {
+    pub active: bool
+    pub from_player: bool
+    pub x: f32
+    pub y: f32
+    pub vx: f32
+    pub vy: f32
+    pub damage: f32
+    pub radius: f32
+    pub life: f32
+    pub blast_radius: f32
+    pub pierce: u32
+    pub color_hex: u32
+    pub is_rocket: bool
+}
+
+@derive(Copy)
+pub struct Explosion {
+    pub active: bool
+    pub x: f32
+    pub y: f32
+    pub max_r: f32
+    pub age: f32
+    pub duration: f32
+    pub color_hex: u32
+}
+
+@derive(Copy)
+pub struct Particle {
+    pub active: bool
+    pub x: f32
+    pub y: f32
+    pub vx: f32
+    pub vy: f32
+    pub size: f32
+    pub life: f32
+    pub max_life: f32
+    pub color_hex: u32
+}
+
+@derive(Copy)
+pub struct Pickup {
+    pub active: bool
+    pub x: f32
+    pub y: f32
+    pub kind: PickupKind
+    pub age: f32
+}
+
+@derive(Copy)
+pub struct FloatTag {
+    pub active: bool
+    pub x: f32
+    pub y: f32
+    pub age: f32
+    pub amount: i32
+    pub is_respect: bool
+}
+
+@derive(Copy)
+pub struct RegionMeta {
+    pub id: u32
+    pub act: u32
+    pub map_nx: f32   // Normalized map X (0..1)
+    pub map_ny: f32   // Normalized map Y (0..1)
+    pub waves: u32
+    pub respect_reward: u32
+    pub unlock_weapon: u32
+    pub is_coastal: bool
+    pub is_border: bool
+    pub theme_mood: u32 // 0=Beirut Gold/Neon, 1=Coast Azure, 2=Baalbek Dusk, 3=Border Sand, 4=Citadel Crimson
+    pub accent_hex: u32
+}
+
+@derive(Copy)
+pub struct WeaponSpec {
+    pub id: u32
+    pub damage: f32
+    pub fire_rate: f32
+    pub speed: f32
+    pub pellets: u32
+    pub spread: f32
+    pub blast_r: f32
+    pub pierce: u32
+    pub color_hex: u32
+    pub sfx_bit: u32
+    pub is_heavy: bool
+}
+
+@derive(Copy)
+pub enum Msg {
+    Tick,
+    StartCampaign,
+    OpenMap,
+    OpenArsenal,
+    OpenTitle,
+    AdvanceStory,
+    SkipStory,
+    ViewStoryBeat { beat: u32 },
+    SelectRegion { id: u32 },
+    DeployRegion { id: u32 },
+    EquipWeapon { id: u32 },
+    CycleWeapon { delta: i32 },
+    UnlockAllSandbox,
+    ToggleOperator,
+    TriggerHeavy,
+    TriggerDash,
+    RetryMission,
+    DragStart { x: f32, y: f32, w: f32, h: f32 },
+    DragMove { x: f32, y: f32, w: f32, h: f32 },
+    DragEnd,
+    KeyMove { dx: i8, dy: i8 },
+}
+
+pub struct Game {
+    pub phase: Phase
+    pub operator: Operator
+    pub arena_w: f32
+    pub arena_h: f32
+    pub time_s: f32
+    pub rng: u64
+    pub tick_armed: bool
+
+    // Narrative & Campaign Progress
+    pub story_beat: u32
+    pub story_progress: u32
+    pub selected_region: u32
+    pub active_region: u32
+    pub cleared_mask: u32
+    pub unlocked_weapons: u32
+    pub sandbox_armory: bool
+
+    // Respect System — NEVER decreases except on death!
+    pub respect: u32
+    pub best_respect: u32
+    pub last_respect_delta: i32
+    pub last_unlocked_weapon: i32
+    pub total_kills: u32
+    pub total_deaths: u32
+
+    // Active Combat State
+    pub px: f32
+    pub py: f32
+    pub pvx: f32
+    pub pvy: f32
+    pub aim_dx: f32
+    pub aim_dy: f32
+    pub hp: f32
+    pub max_hp: f32
+    pub invuln: f32
+    pub dash_cd: f32
+    pub dash_timer: f32
+    pub dash_dx: f32
+    pub dash_dy: f32
+    pub weapon_id: u32
+    pub fire_cd: f32
+    pub heavy_cd: f32
+    pub heavy_ammo: u32
+    pub muzzle_flash: f32
+
+    // AI Wingman (Ali when playing Tony, Tony when playing Ali)
+    pub wx: f32
+    pub wy: f32
+    pub w_fire_cd: f32
+    pub w_muzzle: f32
+
+    // Mission Wave & Objective State
+    pub wave: u32
+    pub max_waves: u32
+    pub wave_kills: u32
+    pub mission_kills: u32
+    pub spawn_pending: u32
+    pub spawn_cd: f32
+    pub boss_spawned: bool
+
+    // Input State
+    pub dragging: bool
+    pub target_x: f32
+    pub target_y: f32
+    pub key_impulse_t: f32
+    pub key_dx: f32
+    pub key_dy: f32
+
+    // Juice & Telemetry
+    pub shake: f32
+    pub flash: f32
+    pub siren_phase: f32
+    pub hit_stop: f32
+    pub sfx_bits: u32
+    pub dirty_snapshot: bool
+
+    // Fixed Zero-Alloc Entity Pools
+    pub obstacles: [Obstacle; 12]
+    pub enemies: [Enemy; 24]
+    pub bullets: [Bullet; 64]
+    pub explosions: [Explosion; 16]
+    pub particles: [Particle; 72]
+    pub pickups: [Pickup; 12]
+    pub floats: [FloatTag; 10]
+}
+
+@budget(max_heap_allocs: 0)
+pub fn empty_obstacle() -> Obstacle {
+    Obstacle { active: false, x: 0.0, y: 0.0, w: 0.0, h: 0.0, kind: .StoneWall }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn empty_enemy() -> Enemy {
+    Enemy {
+        active: false, x: 0.0, y: 0.0, vx: 0.0, vy: 0.0,
+        hp: 0.0, max_hp: 1.0, radius: 14.0, kind: .Enforcer,
+        fire_cd: 0.8, aim_timer: 0.0, aim_x: 0.0, aim_y: 0.0,
+        hit_flash: 0.0, strafe_dir: 1.0,
+    }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn empty_bullet() -> Bullet {
+    Bullet {
+        active: false, from_player: true, x: 0.0, y: 0.0, vx: 0.0, vy: 0.0,
+        damage: 10.0, radius: 4.0, life: 0.0, blast_radius: 0.0,
+        pierce: 0u32, color_hex: 0xFFD166u32, is_rocket: false,
+    }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn empty_explosion() -> Explosion {
+    Explosion { active: false, x: 0.0, y: 0.0, max_r: 60.0, age: 0.0, duration: 0.4, color_hex: 0xFF6B2Bu32 }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn empty_particle() -> Particle {
+    Particle {
+        active: false, x: 0.0, y: 0.0, vx: 0.0, vy: 0.0,
+        size: 3.0, life: 0.0, max_life: 0.4, color_hex: 0xFFD166u32,
+    }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn empty_pickup() -> Pickup {
+    Pickup { active: false, x: 0.0, y: 0.0, kind: .Medkit, age: 0.0 }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn empty_float() -> FloatTag {
+    FloatTag { active: false, x: 0.0, y: 0.0, age: 0.0, amount: 0, is_respect: false }
+}
+
+/// Static ballistic table for all 10 weapons.
+@budget(max_heap_allocs: 0)
+pub fn weapon_spec(id: u32) -> WeaponSpec {
+    match id {
+        0u32 => WeaponSpec { id: 0u32, damage: 24.0, fire_rate: 4.2, speed: 540.0, pellets: 1u32, spread: 0.03, blast_r: 0.0, pierce: 0u32, color_hex: 0xFFE38Eu32, sfx_bit: SFX_PISTOL, is_heavy: false },
+        1u32 => WeaponSpec { id: 1u32, damage: 16.0, fire_rate: 10.5, speed: 580.0, pellets: 1u32, spread: 0.09, blast_r: 0.0, pierce: 0u32, color_hex: 0x5CE1E6u32, sfx_bit: SFX_SMG, is_heavy: false },
+        2u32 => WeaponSpec { id: 2u32, damage: 17.0, fire_rate: 1.5, speed: 500.0, pellets: 5u32, spread: 0.24, blast_r: 0.0, pierce: 0u32, color_hex: 0xFF9F1Cu32, sfx_bit: SFX_SHOTGUN, is_heavy: false },
+        3u32 => WeaponSpec { id: 3u32, damage: 28.0, fire_rate: 7.4, speed: 640.0, pellets: 1u32, spread: 0.05, blast_r: 0.0, pierce: 0u32, color_hex: 0xFFD166u32, sfx_bit: SFX_RIFLE, is_heavy: false },
+        4u32 => WeaponSpec { id: 4u32, damage: 95.0, fire_rate: 1.2, speed: 320.0, pellets: 1u32, spread: 0.04, blast_r: 82.0, pierce: 0u32, color_hex: 0x52D17Au32, sfx_bit: SFX_EXPLODE, is_heavy: true },
+        5u32 => WeaponSpec { id: 5u32, damage: 92.0, fire_rate: 1.25, speed: 920.0, pellets: 1u32, spread: 0.005, blast_r: 0.0, pierce: 3u32, color_hex: 0xFF3355u32, sfx_bit: SFX_SNIPER, is_heavy: false },
+        6u32 => WeaponSpec { id: 6u32, damage: 16.0, fire_rate: 3.6, speed: 520.0, pellets: 4u32, spread: 0.28, blast_r: 0.0, pierce: 0u32, color_hex: 0xFF7B3Du32, sfx_bit: SFX_SHOTGUN, is_heavy: false },
+        7u32 => WeaponSpec { id: 7u32, damage: 23.0, fire_rate: 12.5, speed: 650.0, pellets: 1u32, spread: 0.11, blast_r: 0.0, pierce: 0u32, color_hex: 0xFFB800u32, sfx_bit: SFX_RIFLE, is_heavy: false },
+        8u32 => WeaponSpec { id: 8u32, damage: 115.0, fire_rate: 1.4, speed: 410.0, pellets: 1u32, spread: 0.04, blast_r: 92.0, pierce: 0u32, color_hex: 0xFF6B2Bu32, sfx_bit: SFX_EXPLODE, is_heavy: true },
+        _    => WeaponSpec { id: 9u32, damage: 180.0, fire_rate: 0.9, speed: 460.0, pellets: 1u32, spread: 0.02, blast_r: 120.0, pierce: 0u32, color_hex: 0xFF2A4Bu32, sfx_bit: SFX_EXPLODE, is_heavy: true },
+    }
+}
+
+pub fn weapon_name(id: u32) -> str {
+    match id {
+        0u32 => "9MM PISTOL",
+        1u32 => "MP5 SMG",
+        2u32 => "PUMP SHOTGUN",
+        3u32 => "AK-47 RIFLE",
+        4u32 => "FRAG GRENADE",
+        5u32 => "SVD SNIPER",
+        6u32 => "AUTO SHOTGUN",
+        7u32 => "PKM LMG",
+        8u32 => "M79 LAUNCHER",
+        _    => "RPG-7 ROCKET",
+    }
+}
+
+pub fn weapon_short(id: u32) -> str {
+    match id {
+        0u32 => "9MM",
+        1u32 => "MP5",
+        2u32 => "PUMP",
+        3u32 => "AK-47",
+        4u32 => "FRAG",
+        5u32 => "SNIPER",
+        6u32 => "AUTO-SG",
+        7u32 => "PKM",
+        8u32 => "M79",
+        _    => "RPG-7",
+    }
+}
+
+pub fn weapon_role(id: u32) -> str {
+    match id {
+        0u32 => "Sidearm • Infinite • Crisp Precision",
+        1u32 => "SMG • Suppressed Street Spray",
+        2u32 => "Pump Shotgun • 5-Pellet Close Blast",
+        3u32 => "Assault Rifle • Heavy Auto Bursts",
+        4u32 => "Frag Grenade • Explosive Shrapnel",
+        5u32 => "Sniper Rifle • 3x Piercing Rail Shot",
+        6u32 => "Auto Shotgun • Rapid Room Sweeper",
+        7u32 => "Machine Gun • Relentless 12.5 RPS",
+        8u32 => "Grenade Launcher • 40mm Blast Arc",
+        _    => "RPG-7 • Anti-Armor Crater Rocket",
+    }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn region_meta(id: u32) -> RegionMeta {
+    match id {
+        0u32  => RegionMeta { id: 0u32,  act: 1u32, map_nx: 0.34, map_ny: 0.49, waves: 2u32, respect_reward: 150u32, unlock_weapon: 2u32, is_coastal: true,  is_border: false, theme_mood: 0u32, accent_hex: 0xFFB800u32 },
+        1u32  => RegionMeta { id: 1u32,  act: 1u32, map_nx: 0.40, map_ny: 0.40, waves: 2u32, respect_reward: 180u32, unlock_weapon: 3u32, is_coastal: true,  is_border: false, theme_mood: 1u32, accent_hex: 0x00D4FFu32 },
+        2u32  => RegionMeta { id: 2u32,  act: 1u32, map_nx: 0.43, map_ny: 0.31, waves: 3u32, respect_reward: 210u32, unlock_weapon: 5u32, is_coastal: true,  is_border: false, theme_mood: 1u32, accent_hex: 0x38BDF8u32 },
+        3u32  => RegionMeta { id: 3u32,  act: 2u32, map_nx: 0.48, map_ny: 0.19, waves: 3u32, respect_reward: 240u32, unlock_weapon: 6u32, is_coastal: true,  is_border: false, theme_mood: 0u32, accent_hex: 0xF59E0Bu32 },
+        4u32  => RegionMeta { id: 4u32,  act: 2u32, map_nx: 0.64, map_ny: 0.48, waves: 3u32, respect_reward: 260u32, unlock_weapon: 7u32, is_coastal: false, is_border: false, theme_mood: 2u32, accent_hex: 0xFB923Cu32 },
+        5u32  => RegionMeta { id: 5u32,  act: 2u32, map_nx: 0.74, map_ny: 0.30, waves: 3u32, respect_reward: 300u32, unlock_weapon: 8u32, is_coastal: false, is_border: false, theme_mood: 2u32, accent_hex: 0xFF6B2Bu32 },
+        6u32  => RegionMeta { id: 6u32,  act: 2u32, map_nx: 0.63, map_ny: 0.10, waves: 3u32, respect_reward: 320u32, unlock_weapon: 7u32, is_coastal: false, is_border: true,  theme_mood: 3u32, accent_hex: 0xEAB308u32 },
+        7u32  => RegionMeta { id: 7u32,  act: 3u32, map_nx: 0.80, map_ny: 0.52, waves: 3u32, respect_reward: 350u32, unlock_weapon: 8u32, is_coastal: false, is_border: true,  theme_mood: 3u32, accent_hex: 0xF97316u32 },
+        8u32  => RegionMeta { id: 8u32,  act: 3u32, map_nx: 0.31, map_ny: 0.68, waves: 3u32, respect_reward: 380u32, unlock_weapon: 9u32, is_coastal: true,  is_border: false, theme_mood: 1u32, accent_hex: 0x10E88Au32 },
+        9u32  => RegionMeta { id: 9u32,  act: 4u32, map_nx: 0.28, map_ny: 0.84, waves: 3u32, respect_reward: 420u32, unlock_weapon: 9u32, is_coastal: true,  is_border: true,  theme_mood: 3u32, accent_hex: 0xFF3355u32 },
+        _     => RegionMeta { id: 10u32, act: 4u32, map_nx: 0.45, map_ny: 0.56, waves: 3u32, respect_reward: 650u32, unlock_weapon: 9u32, is_coastal: true,  is_border: false, theme_mood: 4u32, accent_hex: 0xFF1E4Bu32 },
+    }
+}
+
+pub fn region_name(id: u32) -> str {
+    match id {
+        0u32  => "BEIRUT",
+        1u32  => "JOUNIEH",
+        2u32  => "BYBLOS",
+        3u32  => "TRIPOLI",
+        4u32  => "ZAHLE",
+        5u32  => "BAALBEK",
+        6u32  => "NORTH BORDER",
+        7u32  => "EAST BORDER",
+        8u32  => "SIDON",
+        9u32  => "TYRE / SOUTH",
+        _     => "ELIYA CITADEL",
+    }
+}
+
+pub fn region_subtitle(id: u32) -> str {
+    match id {
+        0u32  => "Ahwet El Oumara & Beirut Port",
+        1u32  => "Bay Casino Strip • Undercover",
+        2u32  => "Old Souk Harbor • Broker Hit",
+        3u32  => "Al-Mina Docks • Convoy Intercept",
+        4u32  => "Berdawni Gorge • Bekaa Ambush",
+        5u32  => "Temple Ruins • Syndicate Vault",
+        6u32  => "Akkar Crossing • Border Op",
+        7u32  => "Masnaa Ridge • Armored Convoy",
+        8u32  => "Sea Castle • Military Intel Meet",
+        9u32  => "Tyre & South Border • Cartel Guard",
+        _     => "Beirut Penthouse • Final Showdown",
+    }
+}
+
+pub fn region_faction(id: u32) -> str {
+    match id {
+        0u32 | 1u32 | 3u32 => "HARBOR CARTEL",
+        2u32 | 4u32 | 5u32 => "BEKAA SYNDICATE",
+        6u32 | 7u32        => "BORDER SMUGGLERS",
+        8u32               => "LEBANESE INTEL ESCORT",
+        _                  => "ELIYA PRIVATE SYNDICATE",
+    }
+}
+
+pub fn respect_rank(respect: u32) -> str {
+    if respect >= 2400u32 { "CEDAR KINGPIN" }
+    else if respect >= 1500u32 { "BEKAA GHOST" }
+    else if respect >= 800u32 { "BEIRUT ENFORCER" }
+    else if respect >= 300u32 { "CORNICHE RUNNER" }
+    else { "FRAMED OUTCAST" }
+}
+
+pub fn story_title(beat: u32) -> str {
+    match beat {
+        0u32 => "ACT I • THE DARAK CONVOY",
+        1u32 => "ACT I • TEN YEARS IN ROUMIEH",
+        2u32 => "ACT I • AHWET EL OUMARA",
+        3u32 => "ACT II • UNDERWORLD FRACTURE",
+        4u32 => "ACT II • THE THREE BORDERS",
+        5u32 => "ACT III • LEBANESE MILITARY INTEL",
+        6u32 => "ACT III • THE BLOOD PACT",
+        _    => "ACT IV • FALL OF ELIYA GOLDRATT",
+    }
+}
+
+pub fn story_speaker(beat: u32) -> str {
+    match beat {
+        0u32 => "DARAK ESCORT • BEIRUT PALACE OF JUSTICE",
+        1u32 => "ELIYA GOLDRATT • OUTSIDE THE COURTHOUSE",
+        2u32 => "ELIYA & NADINE • AHWET EL OUMARA TERRACE",
+        3u32 => "TONY • COASTAL HIGHWAY TO JOUNIEH & BAALBEK",
+        4u32 => "ALI • AKKAR & MASNAA BORDER CHECKPOINTS",
+        5u32 => "COL. TAREK • LEBANESE MILITARY INTELLIGENCE",
+        6u32 => "TONY & ALI • SIDON SEA CASTLE",
+        _    => "ELIYA GOLDRATT • BEIRUT PENTHOUSE HELIPAD",
+    }
+}
+
+pub fn story_line_1(beat: u32) -> str {
+    match beat {
+        0u32 => "Sirens paint the limestone red and blue. An anonymous",
+        1u32 => "Ten years. Gavel down. Then a black armored sedan",
+        2u32 => "Cardamom coffee, backgammon clacks, golden sea air.",
+        3u32 => "Eliya wants the Harbor Cartel and Bekaa Syndicate",
+        4u32 => "Word spreads from Tripoli to Baalbek to the borders.",
+        5u32 => "Col. Tarek slides a burnt dashcam drive across the",
+        6u32 => "Eliya never saved us. He framed us to build a foreign",
+        _    => "His cartel lieutenants are down from Tyre to Akkar.",
+    }
+}
+
+pub fn story_line_2(beat: u32) -> str {
+    match beat {
+        0u32 => "tip pinned a military vehicle crash on Tony and Ali.",
+        1u32 => "stops outside. Eliya Goldratt pays their full bail.",
+        2u32 => "Nadine whispers: Eliya plays both syndicates at once.",
+        3u32 => "bleeding each other dry while we take out their VIPs.",
+        4u32 => "Armored convoys roll across North & East crossings.",
+        5u32 => "table: Eliya hit the military truck and called the tip.",
+        6u32 => "syndicate empire on our backs. No more pawns, Ali.",
+        _    => "One last elevator ride in Beirut. End Eliya tonight.",
+    }
+}
+
+pub fn story_line_3(beat: u32) -> str {
+    match beat {
+        0u32 => "The judge slams ten years before they can speak.",
+        1u32 => "\"Meet me at Ahwet El Oumara. You owe me ten years.\"",
+        2u32 => "Eliya slides over two sidearms. \"Start at Beirut Port.\"",
+        3u32 => "\"Infiltrate Jounieh, Byblos, Zahle. Build Respect.\"",
+        4u32 => "\"Bring LMGs, Snipers, and Launchers. Hold the ridge.\"",
+        5u32 => "\"He is a rogue foreign syndicate broker. Help us end it.\"",
+        6u32 => "\"Hit his Tyre border guard. Then storm his Citadel.\"",
+        _    => "Tony racks the RPG. Ali checks his mag. Lebanon watches.",
+    }
+}
+
+pub fn Game.new() -> Game {
+    let start_weapons: u32 = (1u32 << 0u32) | (1u32 << 1u32) | (1u32 << 4u32)
+    Game {
+        phase: .Title,
+        operator: .Tony,
+        arena_w: 412.0,
+        arena_h: 640.0,
+        time_s: 0.0,
+        rng: 0xCEDA2026_1943_0001u64,
+        tick_armed: false,
+
+        story_beat: 0u32,
+        story_progress: 1u32,
+        selected_region: 0u32,
+        active_region: 0u32,
+        cleared_mask: 0u32,
+        unlocked_weapons: start_weapons,
+        sandbox_armory: false,
+
+        respect: 100u32,
+        best_respect: 100u32,
+        last_respect_delta: 0,
+        last_unlocked_weapon: -1,
+        total_kills: 0u32,
+        total_deaths: 0u32,
+
+        px: 206.0,
+        py: 520.0,
+        pvx: 0.0,
+        pvy: 0.0,
+        aim_dx: 0.0,
+        aim_dy: -1.0,
+        hp: 100.0,
+        max_hp: 100.0,
+        invuln: 0.0,
+        dash_cd: 0.0,
+        dash_timer: 0.0,
+        dash_dx: 0.0,
+        dash_dy: -1.0,
+        weapon_id: 1u32,
+        fire_cd: 0.0,
+        heavy_cd: 0.0,
+        heavy_ammo: 6u32,
+        muzzle_flash: 0.0,
+
+        wx: 168.0,
+        wy: 536.0,
+        w_fire_cd: 0.4,
+        w_muzzle: 0.0,
+
+        wave: 1u32,
+        max_waves: 2u32,
+        wave_kills: 0u32,
+        mission_kills: 0u32,
+        spawn_pending: 0u32,
+        spawn_cd: 0.0,
+        boss_spawned: false,
+
+        dragging: false,
+        target_x: 206.0,
+        target_y: 520.0,
+        key_impulse_t: 0.0,
+        key_dx: 0.0,
+        key_dy: 0.0,
+
+        shake: 0.0,
+        flash: 0.0,
+        siren_phase: 0.0,
+        hit_stop: 0.0,
+        sfx_bits: 0u32,
+        dirty_snapshot: false,
+
+        obstacles: [empty_obstacle(); 12],
+        enemies: [empty_enemy(); 24],
+        bullets: [empty_bullet(); 64],
+        explosions: [empty_explosion(); 16],
+        particles: [empty_particle(); 72],
+        pickups: [empty_pickup(); 12],
+        floats: [empty_float(); 10],
+    }
+}
+
+pub fn Game.is_weapon_unlocked(g: Game, id: u32) -> bool {
+    if id >= WEAPON_COUNT { return false }
+    if g.sandbox_armory { return true }
+    (g.unlocked_weapons & (1u32 << id)) != 0u32
+}
+
+pub fn Game.is_region_cleared(g: Game, id: u32) -> bool {
+    if id >= REGION_COUNT { return false }
+    (g.cleared_mask & (1u32 << id)) != 0u32
+}
+
+pub fn Game.cleared_count(g: Game) -> u32 {
+    let n = 0u32
+    for i in 0u32..REGION_COUNT {
+        if g.is_region_cleared(i) { n += 1u32 }
+    }
+    n
+}
+
+pub fn Game.take_sfx(mut g: Game) -> u32 {
+    let bits = g.sfx_bits
+    g.sfx_bits = 0u32
+    bits
+}
+
+/// Packs current atmospheric mood for the WebGPU / Metal `pkg/shader` backdrop.
+@budget(max_heap_allocs: 0)
+pub fn Game.pack_mood(g: Game) -> u32 {
+    let mood: u32 = match g.phase {
+        .Title => 0u32,
+        .Story => if g.story_beat <= 1u32 { 4u32 } else if g.story_beat == 2u32 { 0u32 } else if g.story_beat == 5u32 { 1u32 } else { 2u32 },
+        .Map | .Arsenal => region_meta(g.selected_region).theme_mood,
+        _ => region_meta(g.active_region).theme_mood,
+    }
+    let heat_f: f32 = if g.phase is .Playing { 0.45 + g.shake * 0.04 } else { 0.15 }
+    let heat_c: f32 = if heat_f > 1.0 { 1.0 } else if heat_f < 0.0 { 0.0 } else { heat_f }
+    let flash_c: f32 = if g.flash > 1.0 { 1.0 } else if g.flash < 0.0 { 0.0 } else { g.flash }
+    let siren_f: f32 = if (g.phase is .Story && g.story_beat <= 1u32) || (g.phase is .Wasted) { 1.0 } else if g.phase is .Playing && g.active_region == 10u32 { 0.7 } else { 0.0 }
+    (mood & 0xFFu32)
+        | (((heat_c * 255.0).to_u32() & 0xFFu32) << 8u32)
+        | (((flash_c * 255.0).to_u32() & 0xFFu32) << 16u32)
+        | (((siren_f * 255.0).to_u32() & 0xFFu32) << 24u32)
+}
+
+priv fn put_u32_le(mut out: [u8], off: u64, v: u32) {
+    out[off] = (v & 0xFFu32).to_u8()
+    out[off + 1u64] = ((v >> 8u32) & 0xFFu32).to_u8()
+    out[off + 2u64] = ((v >> 16u32) & 0xFFu32).to_u8()
+    out[off + 3u64] = ((v >> 24u32) & 0xFFu32).to_u8()
+}
+
+priv fn get_u32_le(src: [u8], off: u64) -> u32 {
+    src[off].to_u32()
+        | (src[off + 1u64].to_u32() << 8u32)
+        | (src[off + 2u64].to_u32() << 16u32)
+        | (src[off + 3u64].to_u32() << 24u32)
+}
+
+/// Encodes persistent campaign state into a 32-byte `GMSQ` v1 binary snapshot.
+pub fn Game.encode_snapshot(g: Game, mut out: [u8]) -> u64 {
+    if out.len() < SNAPSHOT_LEN { return 0u64 }
+    out[0u64] = 0x47u8 // 'G'
+    out[1u64] = 0x4Du8 // 'M'
+    out[2u64] = 0x53u8 // 'S'
+    out[3u64] = 0x51u8 // 'Q'
+    out[4u64] = 1u8    // version 1
+    out[5u64] = if g.operator is .Ali { 1u8 } else { 0u8 }
+    out[6u64] = g.weapon_id.to_u8()
+    out[7u64] = if g.sandbox_armory { 1u8 } else { 0u8 }
+    put_u32_le(mut out, 8u64, g.respect)
+    put_u32_le(mut out, 12u64, g.best_respect)
+    put_u32_le(mut out, 16u64, g.cleared_mask)
+    put_u32_le(mut out, 20u64, g.unlocked_weapons)
+    put_u32_le(mut out, 24u64, g.total_kills)
+    put_u32_le(mut out, 28u64, (g.story_progress & 0xFFFFu32) | ((g.total_deaths & 0xFFFFu32) << 16u32))
+    SNAPSHOT_LEN
+}
+
+/// Restores persistent campaign state from a 32-byte `GMSQ` v1 binary snapshot.
+pub fn Game.load_snapshot(mut g: Game, src: [u8]) -> bool {
+    if src.len() < SNAPSHOT_LEN { return false }
+    if src[0u64] != 0x47u8 || src[1u64] != 0x4Du8 || src[2u64] != 0x53u8 || src[3u64] != 0x51u8 {
+        return false
+    }
+    if src[4u64] != 1u8 { return false }
+    g.operator = if src[5u64] == 1u8 { .Ali } else { .Tony }
+    let wid = src[6u64].to_u32()
+    g.weapon_id = if wid < WEAPON_COUNT { wid } else { 1u32 }
+    g.sandbox_armory = src[7u64] == 1u8
+    g.respect = get_u32_le(src, 8u64)
+    g.best_respect = get_u32_le(src, 12u64)
+    if g.best_respect < g.respect { g.best_respect = g.respect }
+    g.cleared_mask = get_u32_le(src, 16u64) & 0x7FFu32
+    let uw = get_u32_le(src, 20u64) & 0x3FFu32
+    g.unlocked_weapons = uw | (1u32 << 0u32) | (1u32 << 1u32) | (1u32 << 4u32)
+    g.total_kills = get_u32_le(src, 24u64)
+    let packed = get_u32_le(src, 28u64)
+    let sp = packed & 0xFFFFu32
+    g.story_progress = if sp >= 1u32 && sp <= 4u32 { sp } else { 1u32 }
+    g.total_deaths = (packed >> 16u32) & 0xFFFFu32
+    true
+}

@@ -1,0 +1,1050 @@
+/// THE GRAND MASQUERADE — Pure-Blood Cross-Platform GPU Renderer.
+///
+/// Renders identically at 60fps across WebGPU (`ui.web`), iOS Metal (`ui.ios`), and
+/// Android Vulkan 1.1 (`ui.android`) using `QuadInst` and `TextRun`, layered cleanly
+/// over our `pkg/shader` Mediterranean/Beirut Noir atmospheric WebGPU/Metal backdrop.
+namespace grand_masquerade
+
+priv const BG_DEEP: u32      = 0x070912u32
+priv const BG_CARD: u32      = 0x101424u32
+priv const BG_PANEL: u32     = 0x151A2Eu32
+priv const CRIMSON: u32      = 0xE61E45u32
+priv const CRIMSON_HI: u32   = 0xFF476Cu32
+priv const GOLD: u32         = 0xFFB800u32
+priv const GOLD_SOFT: u32    = 0xFFE082u32
+priv const CEDAR: u32        = 0x10B981u32
+priv const AZURE: u32        = 0x0EA5E9u32
+priv const CYAN: u32         = 0x38BDF8u32
+priv const SAND: u32         = 0xD9A05Bu32
+priv const LIMESTONE: u32    = 0xC8B89Au32
+priv const TEXT_HI: u32      = 0xF8FAFCu32
+priv const TEXT_MID: u32     = 0xB8C2D9u32
+priv const TEXT_DIM: u32     = 0x7A86A6u32
+
+priv fn rgb(hex: u32, a: f32) -> ui.Color {
+    ui.Color.from_rgb(hex, a)
+}
+
+priv fn clamp0(v: f32) -> f32 {
+    if v < 0.0 { 0.0 } else { v }
+}
+
+priv fn place_quad(
+    mut v: ui.View<Msg>,
+    ix: u64,
+    cx: f32,
+    cy: f32,
+    w: f32,
+    h: f32,
+    st: ui.StyleId,
+    max_w: f32,
+    max_h: f32,
+) {
+    let x = cx - w * 0.5
+    let y = cy - h * 0.5
+    if x + w < -4.0 || y + h < -4.0 || x > max_w + 4.0 || y > max_h + 4.0 {
+        return
+    }
+    let lx = clamp0(x)
+    let ty = clamp0(y)
+    let rw = if x < 0.0 { w + x } else { w }
+    let rh = if y < 0.0 { h + y } else { h }
+    if rw <= 0.5 || rh <= 0.5 { return }
+    v.stack_ix(
+        ix,
+        ui.Box {
+            w: .Fill,
+            h: .Fill,
+            pad: ui.Insets { left: lx, top: ty, right: 0.0, bottom: 0.0 },
+        },
+        |mut v| {
+            v.rect("q", ui.Box { w: .Fixed { pt: rw }, h: .Fixed { pt: rh }, style: st })
+        },
+    )
+}
+
+/// Draws a geometric Lebanese Cedar crest at `(cx, cy)`.
+priv fn draw_cedar_emblem(mut v: ui.View<Msg>, base_ix: u64, cx: f32, cy: f32, scale: f32, w: f32, h: f32) {
+    let leaf = v.style(ui.Style { radius: 2.0 , bg: .Some(rgb(CEDAR, 0.95)) })
+    let trunk = v.style(ui.Style { radius: 1.5 , bg: .Some(rgb(SAND, 0.92)) })
+    place_quad(mut v, base_ix + 0u64, cx, cy - 15.0 * scale, 10.0 * scale, 5.0 * scale, leaf, w, h)
+    place_quad(mut v, base_ix + 1u64, cx, cy - 9.0 * scale, 22.0 * scale, 5.5 * scale, leaf, w, h)
+    place_quad(mut v, base_ix + 2u64, cx, cy - 2.5 * scale, 32.0 * scale, 6.0 * scale, leaf, w, h)
+    place_quad(mut v, base_ix + 3u64, cx, cy + 4.5 * scale, 40.0 * scale, 6.5 * scale, leaf, w, h)
+    place_quad(mut v, base_ix + 4u64, cx, cy + 12.0 * scale, 7.0 * scale, 11.0 * scale, trunk, w, h)
+}
+
+// ---------------------------------------------------------------------------
+// 1. TITLE SCREEN (Beirut Corniche twilight silhouette + Grand Masquerade)
+// ---------------------------------------------------------------------------
+priv fn draw_title_screen(g: Game, mut v: ui.View<Msg>) {
+    let w = g.arena_w
+    let pulse = 0.5 + 0.5 * std.f32.sin(g.time_s * 2.2)
+
+    let outer_st = v.style(ui.Style {
+        bg: .Some(rgb(BG_DEEP, 0.34)),
+    })
+    v.col("title-root", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .SpaceBetween, pad: ui.Insets.xy(20.0, 26.0), style: outer_st }, |mut v| {
+        // Top Badge: Republic of Lebanon Noir Tag
+        let badge_st = v.style(ui.Style {
+            corners: .Capsule,
+            bg: .Some(rgb(BG_CARD, 0.84)),
+            border_w: 1.0,
+            border: .Some(rgb(GOLD, 0.55)),
+            pad: ui.Insets.xy(14.0, 5.0),
+            font: ui.Font.aligned(11.0, ui.FACE_BOLD, .Center),
+            color: .Some(rgb(GOLD_SOFT, 1.0)),
+        })
+        v.text("title-tag", "LEBANON OPEN-WORLD CRIME THRILLER • PURE BLOOD", badge_st)
+
+        // Center Beirut Corniche Skyline + Cedar Crest + Title Masthead
+        v.col("title-hero", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 10.0 }, |mut v| {
+            // Beirut skyline & Raouche Pigeon Rocks diorama
+            let dio_st = v.style(ui.Style {
+                radius: 18.0 ,
+                bg: .Some(rgb(0x0B0E1Cu32, 0.62)),
+                border_w: 1.2,
+                border: .Some(rgb(GOLD, 0.38)),
+                clip_children: true,
+            })
+            let dw = if w > 60.0 { w - 40.0 } else { 320.0 }
+            let dh: f32 = 162.0
+            v.stack("beirut-diorama", ui.Box { w: .Fixed { pt: dw }, h: .Fixed { pt: dh }, style: dio_st }, |mut v| {
+                // Sunset horizon glow
+                let sun_st = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(GOLD, 0.25 + pulse * 0.08)) })
+                place_quad(mut v, 1u64, dw * 0.5, dh * 0.56, 130.0, 130.0, sun_st, dw, dh)
+                let sun_core = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(0xFF8C32u32, 0.55)) })
+                place_quad(mut v, 2u64, dw * 0.5, dh * 0.56, 62.0, 62.0, sun_core, dw, dh)
+
+                // Beirut skyline silhouettes
+                let bldg = v.style(ui.Style { radius: 2.0 , bg: .Some(rgb(0x0D1120u32, 0.94)) })
+                let win_g = v.style(ui.Style { bg: .Some(rgb(GOLD, 0.72)) })
+                place_quad(mut v, 3u64, dw * 0.14, dh * 0.56, 26.0, 68.0, bldg, dw, dh)
+                place_quad(mut v, 4u64, dw * 0.25, dh * 0.50, 32.0, 86.0, bldg, dw, dh)
+                place_quad(mut v, 5u64, dw * 0.74, dh * 0.48, 30.0, 92.0, bldg, dw, dh)
+                place_quad(mut v, 6u64, dw * 0.86, dh * 0.58, 28.0, 62.0, bldg, dw, dh)
+                place_quad(mut v, 7u64, dw * 0.25, dh * 0.42, 16.0, 4.0, win_g, dw, dh)
+                place_quad(mut v, 8u64, dw * 0.74, dh * 0.38, 14.0, 4.0, win_g, dw, dh)
+
+                // Mediterranean sea band & Raouche Pigeon Rocks
+                let sea_st = v.style(ui.Style { bg: .Some(rgb(0x0A2540u32, 0.84)) })
+                place_quad(mut v, 9u64, dw * 0.5, dh * 0.84, dw, 54.0, sea_st, dw, dh)
+                let shim = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(GOLD, 0.42)) })
+                place_quad(mut v, 10u64, dw * 0.5, dh * 0.78, 92.0 + pulse * 14.0, 3.0, shim, dw, dh)
+                place_quad(mut v, 11u64, dw * 0.5, dh * 0.87, 58.0, 2.5, shim, dw, dh)
+                let rock = v.style(ui.Style { radius: 8.0 , bg: .Some(rgb(0x1E1A26u32, 0.96)) })
+                place_quad(mut v, 12u64, dw * 0.42, dh * 0.72, 26.0, 36.0, rock, dw, dh)
+                place_quad(mut v, 13u64, dw * 0.58, dh * 0.74, 20.0, 28.0, rock, dw, dh)
+
+                // Cedar Crest floating center-top
+                draw_cedar_emblem(mut v, 20u64, dw * 0.5, dh * 0.28, 0.95, dw, dh)
+            })
+
+            let title_st = v.style(ui.Style {
+                font: ui.Font.aligned(30.0, ui.FACE_BOLD, .Center),
+                color: .Some(rgb(TEXT_HI, 1.0)),
+            })
+            let sub_st = v.style(ui.Style {
+                font: ui.Font.aligned(13.0, ui.FACE_BOLD, .Center),
+                color: .Some(rgb(GOLD, 0.98)),
+            })
+            let desc_st = v.style(ui.Style {
+                font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Center),
+                color: .Some(rgb(TEXT_MID, 0.92)),
+            })
+            v.text("title-main", "THE GRAND MASQUERADE", title_st)
+            v.text("title-sub", "AHWET EL OUMARA • TONY, ALI & ELIYA", sub_st)
+            v.text("title-desc", "11 Lebanese Regions • 10-Weapon Arsenal • Respect Never Drops Unless You Die", desc_st)
+        })
+
+        // Status Pill (Respect + Cleared Progress + Operator Selector)
+        let stat_card = v.style(ui.Style {
+            radius: 14.0 ,
+            bg: .Some(rgb(BG_CARD, 0.86)),
+            border_w: 1.0,
+            border: .Some(rgb(0xFFFFFFu32, 0.12)),
+            pad: ui.Insets.xy(14.0, 12.0),
+        })
+        v.col("title-status", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: stat_card }, |mut v| {
+            let lbl_g = v.style(ui.Style { font: ui.Font.aligned(12.0, ui.FACE_BOLD, .Left), color: .Some(rgb(GOLD, 1.0)) })
+            let lbl_c = v.style(ui.Style { font: ui.Font.aligned(12.0, ui.FACE_BOLD, .Right), color: .Some(rgb(CYAN, 1.0)) })
+            v.row("title-row-1", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween }, |mut v| {
+                v.text("rep-lbl", "RESPECT ${g.respect} • ${respect_rank(g.respect)}", lbl_g)
+                v.text("clr-lbl", "${g.cleared_count()}/${REGION_COUNT} REGIONS", lbl_c)
+            })
+            let op_btn = v.style(ui.Style {
+                radius: 10.0 ,
+                bg: .Some(rgb(BG_PANEL, 0.95)),
+                border_w: 1.0,
+                border: .Some(rgb(CYAN, 0.45)),
+                pad: ui.Insets.xy(12.0, 8.0),
+                font: ui.Font.aligned(12.0, ui.FACE_BOLD, .Center),
+                color: .Some(rgb(TEXT_HI, 1.0)),
+            })
+            let op_txt = if g.operator is .Tony {
+                "OPERATOR: TONY (+Armor & Shotgun/RPG)  •  TAP TO SWITCH TO ALI"
+            } else {
+                "OPERATOR: ALI (+Speed & SMG/Sniper)  •  TAP TO SWITCH TO TONY"
+            }
+            v.button_styled("toggle-op", op_txt, op_btn, Msg.ToggleOperator)
+        })
+
+        // Primary Action Buttons
+        v.col("title-cta", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }, |mut v| {
+            let play_btn = v.style(ui.Style {
+                radius: 14.0 ,
+                bg: .Some(rgb(CRIMSON, 0.96)),
+                border_w: 1.5,
+                border: .Some(rgb(GOLD, 0.72)),
+                pad: ui.Insets.xy(16.0, 14.0),
+                font: ui.Font.aligned(15.0, ui.FACE_BOLD, .Center),
+                color: .Some(rgb(0xFFFFFFu32, 1.0)),
+            })
+            v.button_styled("btn-story", "PLAY CAMPAIGN (ACT I: DARAK & ELIYA)", play_btn, Msg.StartCampaign)
+
+            v.row("title-sub-btns", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }, |mut v| {
+                let map_btn = v.style(ui.Style {
+                    radius: 12.0 ,
+                    bg: .Some(rgb(BG_PANEL, 0.92)),
+                    border_w: 1.2,
+                    border: .Some(rgb(CEDAR, 0.70)),
+                    pad: ui.Insets.xy(12.0, 12.0),
+                    font: ui.Font.aligned(13.0, ui.FACE_BOLD, .Center),
+                    color: .Some(rgb(TEXT_HI, 1.0)),
+                })
+                let arm_btn = v.style(ui.Style {
+                    radius: 12.0 ,
+                    bg: .Some(rgb(BG_PANEL, 0.92)),
+                    border_w: 1.2,
+                    border: .Some(rgb(GOLD, 0.65)),
+                    pad: ui.Insets.xy(12.0, 12.0),
+                    font: ui.Font.aligned(13.0, ui.FACE_BOLD, .Center),
+                    color: .Some(rgb(GOLD_SOFT, 1.0)),
+                })
+                v.button_styled("btn-map", "LEBANON MAP", map_btn, Msg.OpenMap)
+                v.button_styled("btn-armory", "10 WEAPONS", arm_btn, Msg.OpenArsenal)
+            })
+        })
+    })
+}
+
+// ---------------------------------------------------------------------------
+// 2. CINEMATIC STORY CUTSCENE SCREEN (8 Beats across 4 Acts)
+// ---------------------------------------------------------------------------
+priv fn draw_story_screen(g: Game, mut v: ui.View<Msg>) {
+    let beat = g.story_beat
+    let w = g.arena_w
+    let dw = if w > 56.0 { w - 40.0 } else { 320.0 }
+    let dh: f32 = 240.0
+    let siren = std.f32.sin(g.time_s * 8.0)
+
+    let wrap_st = v.style(ui.Style { bg: .Some(rgb(BG_DEEP, 0.40)) })
+    v.col("story-root", ui.Box { w: .Fill, h: .Fill, justify: .SpaceBetween, pad: ui.Insets.xy(20.0, 24.0), style: wrap_st }, |mut v| {
+        // Top header bar
+        v.row("story-top", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }, |mut v| {
+            let act_st = v.style(ui.Style {
+                corners: .Capsule,
+                bg: .Some(rgb(CRIMSON, 0.85)),
+                pad: ui.Insets.xy(12.0, 5.0),
+                font: ui.Font.aligned(11.0, ui.FACE_BOLD, .Left),
+                color: .Some(rgb(0xFFFFFFu32, 1.0)),
+            })
+            v.text("story-act", story_title(beat), act_st)
+
+            let skip_st = v.style(ui.Style {
+                corners: .Capsule,
+                bg: .Some(rgb(BG_CARD, 0.85)),
+                border_w: 1.0,
+                border: .Some(rgb(TEXT_DIM, 0.45)),
+                pad: ui.Insets.xy(12.0, 5.0),
+                font: ui.Font.aligned(11.0, ui.FACE_BOLD, .Center),
+                color: .Some(rgb(TEXT_MID, 1.0)),
+            })
+            v.button_styled("story-skip", "LEBANON MAP ▶", skip_st, Msg.SkipStory)
+        })
+
+        // Cinematic Diorama Viewport
+        let scene_st = v.style(ui.Style {
+            radius: 18.0 ,
+            bg: .Some(rgb(0x0A0D18u32, 0.72)),
+            border_w: 1.5,
+            border: .Some(rgb(if beat <= 1u32 { CRIMSON } else if beat == 2u32 { GOLD } else if beat == 5u32 { CEDAR } else { GOLD }, 0.65)),
+            clip_children: true,
+        })
+        v.stack("story-scene", ui.Box { w: .Fixed { pt: dw }, h: .Fixed { pt: dh }, style: scene_st }, |mut v| {
+            if beat <= 1u32 {
+                // DARAK CONVOY & BEIRUT COURTHOUSE
+                let r_glow = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(CRIMSON, if siren > 0.0 { 0.42 } else { 0.08 })) })
+                let b_glow = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(AZURE, if siren <= 0.0 { 0.44 } else { 0.08 })) })
+                place_quad(mut v, 1u64, dw * 0.24, dh * 0.30, 140.0, 140.0, r_glow, dw, dh)
+                place_quad(mut v, 2u64, dw * 0.76, dh * 0.30, 140.0, 140.0, b_glow, dw, dh)
+                // Courthouse pillars
+                let col_st = v.style(ui.Style { radius: 2.0 , bg: .Some(rgb(LIMESTONE, 0.78)) })
+                place_quad(mut v, 3u64, dw * 0.22, dh * 0.56, 18.0, 120.0, col_st, dw, dh)
+                place_quad(mut v, 4u64, dw * 0.40, dh * 0.56, 18.0, 120.0, col_st, dw, dh)
+                place_quad(mut v, 5u64, dw * 0.60, dh * 0.56, 18.0, 120.0, col_st, dw, dh)
+                place_quad(mut v, 6u64, dw * 0.78, dh * 0.56, 18.0, 120.0, col_st, dw, dh)
+                place_quad(mut v, 7u64, dw * 0.50, dh * 0.28, dw * 0.72, 16.0, col_st, dw, dh)
+                // Black armored sedan / Darak van
+                let car_st = v.style(ui.Style { radius: 8.0 , bg: .Some(rgb(0x111827u32, 0.98)), border_w: 1.5, border: .Some(rgb(GOLD, 0.5)) })
+                place_quad(mut v, 8u64, dw * 0.50, dh * 0.80, 118.0, 34.0, car_st, dw, dh)
+                let bar_r = v.style(ui.Style { bg: .Some(rgb(CRIMSON, 1.0)) })
+                let bar_b = v.style(ui.Style { bg: .Some(rgb(CYAN, 1.0)) })
+                place_quad(mut v, 9u64, dw * 0.45, dh * 0.71, 22.0, 7.0, bar_r, dw, dh)
+                place_quad(mut v, 10u64, dw * 0.55, dh * 0.71, 22.0, 7.0, bar_b, dw, dh)
+            } else if beat == 2u32 {
+                // AHWET EL OUMARA — Warm golden café arches & Beirut sea horizon
+                let warm = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(GOLD, 0.30)) })
+                place_quad(mut v, 1u64, dw * 0.50, dh * 0.44, 180.0, 150.0, warm, dw, dh)
+                let sea = v.style(ui.Style { bg: .Some(rgb(0x0C3154u32, 0.82)) })
+                place_quad(mut v, 2u64, dw * 0.50, dh * 0.76, dw, 88.0, sea, dw, dh)
+                // Three Lebanese triple-arcade arches
+                let arch = v.style(ui.Style { radius: 22.0 , bg: .Some(rgb(0x1C1410u32, 0.82)), border_w: 2.0, border: .Some(rgb(GOLD, 0.75)) })
+                place_quad(mut v, 3u64, dw * 0.24, dh * 0.48, 66.0, 104.0, arch, dw, dh)
+                place_quad(mut v, 4u64, dw * 0.50, dh * 0.44, 78.0, 116.0, arch, dw, dh)
+                place_quad(mut v, 5u64, dw * 0.76, dh * 0.48, 66.0, 104.0, arch, dw, dh)
+                // Glowing brass cafe lanterns & coffee table
+                let lant = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(GOLD_SOFT, 0.96)) })
+                place_quad(mut v, 6u64, dw * 0.24, dh * 0.36, 14.0, 14.0, lant, dw, dh)
+                place_quad(mut v, 7u64, dw * 0.50, dh * 0.32, 18.0, 18.0, lant, dw, dh)
+                place_quad(mut v, 8u64, dw * 0.76, dh * 0.36, 14.0, 14.0, lant, dw, dh)
+                let tbl = v.style(ui.Style { radius: 6.0 , bg: .Some(rgb(0x452A18u32, 0.96)), border_w: 1.0, border: .Some(rgb(GOLD, 0.6)) })
+                place_quad(mut v, 9u64, dw * 0.50, dh * 0.84, 112.0, 24.0, tbl, dw, dh)
+            } else if beat == 5u32 || beat == 6u32 {
+                // LEBANESE MILITARY INTEL — Sidon Sea Castle & encrypted radar dossier
+                let rad = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(CEDAR, 0.22)), border_w: 1.5, border: .Some(rgb(CEDAR, 0.7)) })
+                place_quad(mut v, 1u64, dw * 0.50, dh * 0.48, 136.0, 136.0, rad, dw, dh)
+                draw_cedar_emblem(mut v, 2u64, dw * 0.50, dh * 0.45, 1.45, dw, dh)
+                let fort = v.style(ui.Style { radius: 4.0 , bg: .Some(rgb(SAND, 0.55)) })
+                place_quad(mut v, 10u64, dw * 0.50, dh * 0.82, dw * 0.76, 36.0, fort, dw, dh)
+            } else {
+                // BAALBEK TEMPLE COLUMNS / BORDER CONVOYS / CITADEL SHOWDOWN
+                let ember = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(if beat == 7u32 { CRIMSON } else { 0xFF6B2Bu32 }, 0.34)) })
+                place_quad(mut v, 1u64, dw * 0.50, dh * 0.46, 170.0, 140.0, ember, dw, dh)
+                let pillar = v.style(ui.Style { radius: 3.0 , bg: .Some(rgb(SAND, 0.80)) })
+                for p in 0u64..5u64 {
+                    let px = dw * (0.18 + p.to_f32() * 0.16)
+                    place_quad(mut v, 2u64 + p, px, dh * 0.56, 20.0, 118.0, pillar, dw, dh)
+                }
+                place_quad(mut v, 9u64, dw * 0.50, dh * 0.84, dw, 42.0, v.style(ui.Style { bg: .Some(rgb(0x1A1312u32, 0.92)) }), dw, dh)
+            }
+        })
+
+        // Noir Dialogue Card
+        let card_st = v.style(ui.Style {
+            radius: 16.0 ,
+            bg: .Some(rgb(BG_CARD, 0.92)),
+            border_w: 1.2,
+            border: .Some(rgb(GOLD, 0.45)),
+            pad: ui.Insets.xy(16.0, 16.0),
+        })
+        v.col("story-card", ui.Box { w: .Fill, h: .Hug, gap: 7.0, style: card_st }, |mut v| {
+            let spk_st = v.style(ui.Style { font: ui.Font.aligned(11.0, ui.FACE_BOLD, .Left), color: .Some(rgb(GOLD, 1.0)) })
+            let ln_st = v.style(ui.Style { font: ui.Font.aligned(13.5, ui.FACE_REGULAR, .Left), color: .Some(rgb(TEXT_HI, 0.98)) })
+            v.text("story-spk", story_speaker(beat), spk_st)
+            v.text("story-l1", story_line_1(beat), ln_st)
+            v.text("story-l2", story_line_2(beat), ln_st)
+            v.text("story-l3", story_line_3(beat), ln_st)
+
+            // Beat indicator dots
+            v.row("story-dots", ui.Box { w: .Fill, h: .Hug, gap: 6.0, pad: ui.Insets { top: 8.0 } }, |mut v| {
+                for b in 0u32..STORY_COUNT {
+                    let active = b == beat
+                    let dot_st = v.style(ui.Style {
+                        corners: .Capsule,
+                        bg: .Some(rgb(if active { GOLD } else { TEXT_DIM }, if active { 1.0 } else { 0.35 })),
+                    })
+                    v.rect("dot-${b}", ui.Box { w: .Fixed { pt: if active { 24.0 } else { 8.0 } }, h: .Fixed { pt: 6.0 }, style: dot_st })
+                }
+            })
+        })
+
+        // Action CTA
+        let cta_st = v.style(ui.Style {
+            radius: 14.0 ,
+            bg: .Some(rgb(CRIMSON, 0.96)),
+            border_w: 1.5,
+            border: .Some(rgb(GOLD, 0.72)),
+            pad: ui.Insets.xy(16.0, 14.0),
+            font: ui.Font.aligned(15.0, ui.FACE_BOLD, .Center),
+            color: .Some(rgb(0xFFFFFFu32, 1.0)),
+        })
+        let cta_lbl = if beat == 2u32 {
+            "DEPLOY TO BEIRUT PORT ▶"
+        } else if beat == 7u32 {
+            "STORM ELIYA'S CITADEL ▶"
+        } else {
+            "CONTINUE STORY ▶"
+        }
+        v.button_styled("story-next", cta_lbl, cta_st, Msg.AdvanceStory)
+    })
+}
+
+// ---------------------------------------------------------------------------
+// 3. ALL-OF-LEBANON INTERACTIVE OPEN-WORLD MAP SCREEN
+// ---------------------------------------------------------------------------
+priv fn draw_lebanon_map(g: Game, mut v: ui.View<Msg>) {
+    let w = g.arena_w
+    let mw = if w > 40.0 { w - 28.0 } else { 340.0 }
+    let mh: f32 = 382.0
+    let sel = g.selected_region
+    let smeta = region_meta(sel)
+    let pulse = 0.5 + 0.5 * std.f32.sin(g.time_s * 3.6)
+
+    let root_st = v.style(ui.Style { bg: .Some(rgb(BG_DEEP, 0.36)) })
+    v.col("map-root", ui.Box { w: .Fill, h: .Fill, justify: .SpaceBetween, pad: ui.Insets.xy(14.0, 14.0), gap: 10.0, style: root_st }, |mut v| {
+        // Top Respect & Navigation Header
+        let top_st = v.style(ui.Style {
+            radius: 12.0 ,
+            bg: .Some(rgb(BG_CARD, 0.90)),
+            border_w: 1.0,
+            border: .Some(rgb(GOLD, 0.42)),
+            pad: ui.Insets.xy(12.0, 8.0),
+        })
+        v.row("map-top", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, style: top_st }, |mut v| {
+            v.col("map-rep-col", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }, |mut v| {
+                let t1 = v.style(ui.Style { font: ui.Font.aligned(13.0, ui.FACE_BOLD, .Left), color: .Some(rgb(GOLD, 1.0)) })
+                let t2 = v.style(ui.Style { font: ui.Font.aligned(10.0, ui.FACE_REGULAR, .Left), color: .Some(rgb(TEXT_MID, 0.92)) })
+                v.text("map-rep", "RESPECT ${g.respect} • ${respect_rank(g.respect)}", t1)
+                v.text("map-rule", "NEVER DROPS EXCEPT ON DEATH • ${g.cleared_count()}/${REGION_COUNT} CLEARED", t2)
+            })
+            let arm_pill = v.style(ui.Style {
+                corners: .Capsule,
+                bg: .Some(rgb(CRIMSON, 0.92)),
+                pad: ui.Insets.xy(10.0, 6.0),
+                font: ui.Font.aligned(11.0, ui.FACE_BOLD, .Center),
+                color: .Some(rgb(0xFFFFFFu32, 1.0)),
+            })
+            v.button_styled("map-armory", "ARMORY", arm_pill, Msg.OpenArsenal)
+        })
+
+        // Stylized All-of-Lebanon Geographic Canvas
+        let map_box = v.style(ui.Style {
+            radius: 16.0 ,
+            bg: .Some(rgb(0x071A2Eu32, 0.78)),
+            border_w: 1.2,
+            border: .Some(rgb(AZURE, 0.48)),
+            clip_children: true,
+        })
+        v.stack("leb-map", ui.Box { w: .Fixed { pt: mw }, h: .Fixed { pt: mh }, style: map_box }, |mut v| {
+            // Mediterranean Sea label & subtle shimmer waves on the west
+            let wave_st = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(CYAN, 0.16)) })
+            place_quad(mut v, 1u64, mw * 0.13, mh * 0.26, 48.0 + pulse * 10.0, 2.5, wave_st, mw, mh)
+            place_quad(mut v, 2u64, mw * 0.11, mh * 0.56, 56.0, 2.5, wave_st, mw, mh)
+            place_quad(mut v, 3u64, mw * 0.12, mh * 0.78, 42.0, 2.5, wave_st, mw, mh)
+
+            // Stylized Lebanon landmass silhouette (slanted coastal corridor + Mount Lebanon + Bekaa)
+            let land_st = v.style(ui.Style { radius: 22.0 , bg: .Some(rgb(0x1C2824u32, 0.92)), border_w: 1.2, border: .Some(rgb(CEDAR, 0.48)) })
+            let mtn_st  = v.style(ui.Style { radius: 16.0 , bg: .Some(rgb(0x28352Eu32, 0.85)) })
+            let bekaa_st = v.style(ui.Style { radius: 14.0 , bg: .Some(rgb(0x3B2F22u32, 0.78)) })
+            // North Lebanon (Akkar / Tripoli / Baalbek)
+            place_quad(mut v, 4u64, mw * 0.61, mh * 0.20, mw * 0.44, mh * 0.28, land_st, mw, mh)
+            // Central Lebanon (Byblos / Jounieh / Beirut / Zahle / East Border)
+            place_quad(mut v, 5u64, mw * 0.56, mh * 0.47, mw * 0.52, mh * 0.34, land_st, mw, mh)
+            // South Lebanon (Sidon / Tyre / Southern Border)
+            place_quad(mut v, 6u64, mw * 0.40, mh * 0.76, mw * 0.34, mh * 0.34, land_st, mw, mh)
+            // Mount Lebanon mountain spine & Bekaa Valley highlight
+            place_quad(mut v, 7u64, mw * 0.52, mh * 0.44, mw * 0.14, mh * 0.56, mtn_st, mw, mh)
+            place_quad(mut v, 8u64, mw * 0.70, mh * 0.40, mw * 0.18, mh * 0.40, bekaa_st, mw, mh)
+
+            // Border dashed glow indicators (North / East / South)
+            let bdr_st = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(GOLD, 0.42)) })
+            place_quad(mut v, 9u64, mw * 0.62, mh * 0.05, mw * 0.36, 3.0, bdr_st, mw, mh)
+            place_quad(mut v, 10u64, mw * 0.85, mh * 0.42, 3.0, mh * 0.46, bdr_st, mw, mh)
+            place_quad(mut v, 11u64, mw * 0.34, mh * 0.93, mw * 0.28, 3.0, bdr_st, mw, mh)
+
+            // Sea / Region watermark
+            let wm_st = v.style(ui.Style { font: ui.Font.aligned(9.5, ui.FACE_BOLD, .Left), color: .Some(rgb(CYAN, 0.55)) })
+            v.stack("wm-sea", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 10.0, top: 14.0 } }, |mut v| {
+                v.text("sea-txt", "MEDITERRANEAN SEA", wm_st)
+            })
+
+            // Interactive Region Hotspots (ALL 11 Lebanese cities & border zones!)
+            for rid in 0u32..REGION_COUNT {
+                let m = region_meta(rid)
+                let rx = m.map_nx * mw
+                let ry = m.map_ny * mh
+                let is_sel = rid == sel
+                let cleared = g.is_region_cleared(rid)
+                let pin_col = if cleared { CEDAR } else if is_sel { GOLD } else { m.accent_hex }
+
+                // Pulsing halo for selected region
+                if is_sel {
+                    let halo_st = v.style(ui.Style {
+                        corners: .Circle,
+                        bg: .Some(rgb(pin_col, 0.24 + pulse * 0.16)),
+                        border_w: 1.5,
+                        border: .Some(rgb(GOLD, 0.9)),
+                    })
+                    place_quad(mut v, 100u64 + rid.to_u64(), rx, ry, 34.0 + pulse * 8.0, 34.0 + pulse * 8.0, halo_st, mw, mh)
+                }
+
+                // Tappable pin pill positioned directly on the map!
+                let px = clamp0(rx - 44.0)
+                let py = clamp0(ry - 12.0)
+                let pin_st = v.style(ui.Style {
+                    corners: .Capsule,
+                    bg: .Some(rgb(if is_sel { pin_col } else { BG_CARD }, if is_sel { 0.96 } else { 0.88 })),
+                    border_w: if is_sel { 1.6 } else { 1.0 },
+                    border: .Some(rgb(pin_col, 0.95)),
+                    pad: ui.Insets.xy(7.0, 3.0),
+                    font: ui.Font.aligned(9.5, ui.FACE_BOLD, .Center),
+                    color: .Some(rgb(if is_sel { 0x070912u32 } else { TEXT_HI }, 1.0)),
+                })
+                let tag = if cleared { "✓ ${region_name(rid)}" } else { region_name(rid) }
+                v.stack_ix(
+                    200u64 + rid.to_u64(),
+                    ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: px, top: py } },
+                    |mut v| {
+                        v.button_styled("pin", tag, pin_st, Msg.SelectRegion { id: rid })
+                    },
+                )
+            }
+        })
+
+        // Selected Region Mission Dossier & Deploy Bar
+        let dos_st = v.style(ui.Style {
+            radius: 14.0 ,
+            bg: .Some(rgb(BG_CARD, 0.94)),
+            border_w: 1.2,
+            border: .Some(rgb(smeta.accent_hex, 0.65)),
+            pad: ui.Insets.xy(14.0, 12.0),
+        })
+        v.col("map-dossier", ui.Box { w: .Fill, h: .Hug, gap: 6.0, style: dos_st }, |mut v| {
+            let h_st = v.style(ui.Style { font: ui.Font.aligned(15.0, ui.FACE_BOLD, .Left), color: .Some(rgb(TEXT_HI, 1.0)) })
+            let f_st = v.style(ui.Style { font: ui.Font.aligned(10.5, ui.FACE_BOLD, .Right), color: .Some(rgb(smeta.accent_hex, 1.0)) })
+            let s_st = v.style(ui.Style { font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Left), color: .Some(rgb(TEXT_MID, 0.96)) })
+            let r_st = v.style(ui.Style { font: ui.Font.aligned(11.0, ui.FACE_BOLD, .Left), color: .Some(rgb(GOLD_SOFT, 1.0)) })
+
+            v.row("dos-top", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }, |mut v| {
+                v.text("dos-city", "${region_name(sel)} • ACT ${smeta.act}", h_st)
+                v.text("dos-fac", region_faction(sel), f_st)
+            })
+            v.text("dos-sub", region_subtitle(sel), s_st)
+            v.text("dos-rew", "REWARD: +${smeta.respect_reward} RESPECT  •  UNLOCKS: ${weapon_name(smeta.unlock_weapon)}", r_st)
+
+            v.row("dos-btns", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets { top: 4.0 } }, |mut v| {
+                let dep_st = v.style(ui.Style {
+                    radius: 12.0 ,
+                    bg: .Some(rgb(CRIMSON, 0.96)),
+                    border_w: 1.3,
+                    border: .Some(rgb(GOLD, 0.72)),
+                    pad: ui.Insets.xy(14.0, 11.0),
+                    font: ui.Font.aligned(13.5, ui.FACE_BOLD, .Center),
+                    color: .Some(rgb(0xFFFFFFu32, 1.0)),
+                })
+                let intel_st = v.style(ui.Style {
+                    radius: 12.0 ,
+                    bg: .Some(rgb(BG_PANEL, 0.95)),
+                    border_w: 1.0,
+                    border: .Some(rgb(CYAN, 0.55)),
+                    pad: ui.Insets.xy(12.0, 11.0),
+                    font: ui.Font.aligned(12.0, ui.FACE_BOLD, .Center),
+                    color: .Some(rgb(CYAN, 1.0)),
+                })
+                v.button_styled("btn-deploy", "DEPLOY TO ${region_name(sel)} ▶", dep_st, Msg.DeployRegion { id: sel })
+                let story_idx = if sel == 8u32 { 5u32 } else if sel == 10u32 { 7u32 } else if sel >= 6u32 { 4u32 } else if sel >= 3u32 { 3u32 } else { 2u32 }
+                v.button_styled("btn-intel", "STORY", intel_st, Msg.ViewStoryBeat { beat: story_idx })
+            })
+        })
+    })
+}
+
+// ---------------------------------------------------------------------------
+// 4. FULL 10-WEAPON ARSENAL LOCKER SCREEN
+// ---------------------------------------------------------------------------
+priv fn draw_arsenal_screen(g: Game, mut v: ui.View<Msg>) {
+    let root_st = v.style(ui.Style { bg: .Some(rgb(BG_DEEP, 0.55)) })
+    v.col("arm-root", ui.Box { w: .Fill, h: .Fill, justify: .SpaceBetween, pad: ui.Insets.xy(14.0, 16.0), gap: 8.0, style: root_st }, |mut v| {
+        // Header
+        v.row("arm-top", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }, |mut v| {
+            let h_st = v.style(ui.Style { font: ui.Font.aligned(18.0, ui.FACE_BOLD, .Left), color: .Some(rgb(GOLD, 1.0)) })
+            v.text("arm-title", "10-WEAPON ARSENAL", h_st)
+
+            let sbx_st = v.style(ui.Style {
+                corners: .Capsule,
+                bg: .Some(rgb(if g.sandbox_armory { CEDAR } else { BG_PANEL }, 0.94)),
+                border_w: 1.0,
+                border: .Some(rgb(GOLD, 0.72)),
+                pad: ui.Insets.xy(10.0, 6.0),
+                font: ui.Font.aligned(10.5, ui.FACE_BOLD, .Center),
+                color: .Some(rgb(if g.sandbox_armory { 0x070912u32 } else { GOLD_SOFT }, 1.0)),
+            })
+            let sbx_lbl = if g.sandbox_armory { "ALL UNLOCKED ✓" } else { "UNLOCK ALL (FREE)" }
+            v.button_styled("arm-sandbox", sbx_lbl, sbx_st, Msg.UnlockAllSandbox)
+        })
+
+        // 5 rows x 2 columns = ALL 10 Weapons!
+        v.col("arm-grid", ui.Box { w: .Fill, h: .Fill, gap: 7.0, justify: .Center }, |mut v| {
+            for r in 0u32..5u32 {
+                v.row_ix(r.to_u64(), ui.Box { w: .Fill, h: .Hug, gap: 8.0 }, |mut v| {
+                    for c in 0u32..2u32 {
+                        let wid = r * 2u32 + c
+                        let unlocked = g.is_weapon_unlocked(wid)
+                        let equipped = g.weapon_id == wid
+                        let spec = weapon_spec(wid)
+                        let card_st = v.style(ui.Style {
+                            radius: 11.0 ,
+                            bg: .Some(rgb(if equipped { 0x261420u32 } else if unlocked { BG_CARD } else { 0x0B0E17u32 }, 0.94)),
+                            border_w: if equipped { 1.8 } else { 1.0 },
+                            border: .Some(rgb(if equipped { GOLD } else if unlocked { spec.color_hex } else { TEXT_DIM }, if unlocked { 0.85 } else { 0.35 })),
+                            pad: ui.Insets.xy(10.0, 8.0),
+                            font: ui.Font.aligned(11.0, ui.FACE_BOLD, .Left),
+                            color: .Some(rgb(if equipped { GOLD_SOFT } else if unlocked { TEXT_HI } else { TEXT_DIM }, 1.0)),
+                        })
+                        let status = if equipped { "EQUIPPED ★" } else if unlocked { "TAP TO EQUIP" } else { "LOCKED" }
+                        let label = "${weapon_name(wid)}\n${status}"
+                        v.button_styled("w-${wid}", label, card_st, Msg.EquipWeapon { id: wid })
+                    }
+                })
+            }
+        })
+
+        // Active Weapon Spec Footer + Back to Map
+        let cur = g.weapon_id
+        let foot_st = v.style(ui.Style {
+            radius: 12.0 ,
+            bg: .Some(rgb(BG_CARD, 0.94)),
+            border_w: 1.0,
+            border: .Some(rgb(GOLD, 0.5)),
+            pad: ui.Insets.xy(12.0, 10.0),
+        })
+        v.col("arm-foot", ui.Box { w: .Fill, h: .Hug, gap: 6.0, style: foot_st }, |mut v| {
+            let role_st = v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_BOLD, .Center), color: .Some(rgb(GOLD_SOFT, 1.0)) })
+            v.text("arm-cur-role", "${weapon_name(cur)} — ${weapon_role(cur)}", role_st)
+
+            let back_st = v.style(ui.Style {
+                radius: 12.0 ,
+                bg: .Some(rgb(CRIMSON, 0.95)),
+                pad: ui.Insets.xy(14.0, 11.0),
+                font: ui.Font.aligned(13.0, ui.FACE_BOLD, .Center),
+                color: .Some(rgb(0xFFFFFFu32, 1.0)),
+            })
+            v.button_styled("arm-back", "RETURN TO LEBANON MAP ▶", back_st, Msg.OpenMap)
+        })
+    })
+}
+
+// ---------------------------------------------------------------------------
+// 5. TACTICAL ACTION COMBAT VIEWPORT + HUD
+// ---------------------------------------------------------------------------
+priv fn draw_combat_arena(g: Game, mut v: ui.View<Msg>, sx: f32, sy: f32) {
+    let w = g.arena_w
+    let h = g.arena_h
+    let meta = region_meta(g.active_region)
+
+    // Region ground atmosphere (semi-transparent so live WebGPU shader glows softly underneath!)
+    let ground_hex = match meta.theme_mood {
+        0u32 => 0x16141Eu32, // Beirut basalt & warm flagstones
+        1u32 => 0x111E2Bu32, // Coastal stone quay
+        2u32 => 0x221814u32, // Baalbek sandstone plaza
+        3u32 => 0x1F1C15u32, // Mountain border asphalt
+        _    => 0x1A0E16u32, // Eliya Citadel marble
+    }
+    let ground_st = v.style(ui.Style { bg: .Some(rgb(ground_hex, 0.72)) })
+    v.rect("ground", ui.Box { w: .Fill, h: .Fill, style: ground_st })
+
+    // Coastal Mediterranean water strip on the western flank of coastal cities!
+    if meta.is_coastal {
+        let sea_st = v.style(ui.Style { bg: .Some(rgb(0x0B3C5Du32, 0.82)) })
+        place_quad(mut v, 1u64, 12.0 + sx, h * 0.5, 24.0, h, sea_st, w, h)
+        let foam = v.style(ui.Style { bg: .Some(rgb(CYAN, 0.45)) })
+        place_quad(mut v, 2u64, 24.0 + sx, h * 0.5, 3.0, h, foam, w, h)
+    }
+
+    // Subtle Lebanese street / highway markings
+    let lane_st = v.style(ui.Style { bg: .Some(rgb(GOLD, 0.14)) })
+    for d in 0u64..7u64 {
+        place_quad(mut v, 10u64 + d, w * 0.5 + sx, 46.0 + d.to_f32() * 90.0 + sy, 4.0, 34.0, lane_st, w, h)
+    }
+
+    // Architectural Cover Obstacles (Café tables, Roman columns, Parked sedans, Border T-walls, Cargo crates)
+    for i in 0u64..MAX_OBSTACLES {
+        let obs = g.obstacles[i]
+        if !obs.active { continue }
+        let (fill_hex, rim_hex, rad): (u32, u32, f32) = match obs.kind {
+            .CafeTable     => (0x5C3A21u32, GOLD, 22.0),
+            .RomanColumn   => (0xB89F7Du32, GOLD_SOFT, 18.0),
+            .Sedan         => (0x1E293Bu32, CYAN, 8.0),
+            .BorderBarrier => (0x52525Bu32, GOLD, 4.0),
+            .CargoCrate    => (0x7C2D12u32, 0xFB923Cu32, 4.0),
+            .StoneWall     => (0x4B5563u32, LIMESTONE, 5.0),
+        }
+        let ost = v.style(ui.Style {
+            radius: rad ,
+            bg: .Some(rgb(fill_hex, 0.96)),
+            border_w: 1.5,
+            border: .Some(rgb(rim_hex, 0.65)),
+        })
+        place_quad(mut v, 40u64 + i, obs.x + sx, obs.y + sy, obs.w, obs.h, ost, w, h)
+    }
+
+    // Pickups (Medkit, Heavy Ammo, Intel Briefcase)
+    for i in 0u64..MAX_PICKUPS {
+        let pk = g.pickups[i]
+        if !pk.active { continue }
+        let phex = match pk.kind {
+            .Medkit => CEDAR,
+            .HeavyAmmo => 0xFF6B2Bu32,
+            .IntelCase => GOLD,
+        }
+        let pst = v.style(ui.Style {
+            radius: 5.0 ,
+            bg: .Some(rgb(phex, 0.95)),
+            border_w: 1.5,
+            border: .Some(rgb(0xFFFFFFu32, 0.9)),
+        })
+        place_quad(mut v, 70u64 + i, pk.x + sx, pk.y + sy, 16.0, 16.0, pst, w, h)
+    }
+
+    // Explosions (expanding fiery shockwave rings!)
+    for i in 0u64..MAX_EXPLOSIONS {
+        let ex = g.explosions[i]
+        if !ex.active { continue }
+        let p = ui.clamp01(ex.age / ex.duration)
+        let cur_r = ex.max_r * (0.25 + 0.75 * p)
+        let alpha = (1.0 - p) * 0.72
+        let est = v.style(ui.Style {
+            corners: .Circle,
+            bg: .Some(rgb(ex.color_hex, alpha * 0.36)),
+            border_w: 3.0,
+            border: .Some(rgb(GOLD_SOFT, alpha)),
+        })
+        place_quad(mut v, 90u64 + i, ex.x + sx, ex.y + sy, cur_r * 2.0, cur_r * 2.0, est, w, h)
+    }
+
+    // Particles (muzzle sparks, rocket smoke, debris)
+    for i in 0u64..MAX_PARTICLES {
+        let pt = g.particles[i]
+        if !pt.active { continue }
+        let a = ui.clamp01(pt.life / pt.max_life)
+        let pst = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(pt.color_hex, a)) })
+        place_quad(mut v, 120u64 + i, pt.x + sx, pt.y + sy, pt.size, pt.size, pst, w, h)
+    }
+
+    // Enemies + Sniper Crimson Laser Telegraphs + HP Bars
+    for i in 0u64..MAX_ENEMIES {
+        let en = g.enemies[i]
+        if !en.active { continue }
+
+        // Sniper crimson targeting laser dots!
+        if en.kind is .Sniper && en.aim_timer > 0.01 {
+            let dot_st = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(CRIMSON_HI, 0.85)) })
+            for s in 1u64..6u64 {
+                let frac = s.to_f32() / 6.0
+                let lx = en.x + (en.aim_x - en.x) * frac
+                let ly = en.y + (en.aim_y - en.y) * frac
+                place_quad(mut v, 200u64 + i * 6u64 + s, lx + sx, ly + sy, 4.0, 4.0, dot_st, w, h)
+            }
+        }
+
+        let ehex = if en.hit_flash > 0.0 {
+            0xFFFFFFu32
+        } else {
+            match en.kind {
+                .Enforcer  => 0xEF4444u32,
+                .Rifleman  => 0xF97316u32,
+                .Sniper    => 0xEC4899u32,
+                .Heavy     => 0xA855F7u32,
+                .Technical => 0x71717Au32,
+                .Broker    => GOLD,
+                .EliyaBoss => CRIMSON,
+            }
+        }
+        let body_st = v.style(ui.Style {
+            corners: if en.kind is .Technical { .Rounded } else { .Circle }, radius: if en.kind is .Technical { 6.0 } else { 0.0 },
+            bg: .Some(rgb(ehex, 0.96)),
+            border_w: if en.kind is .EliyaBoss || en.kind is .Broker { 2.5 } else { 1.4 },
+            border: .Some(rgb(if en.kind is .EliyaBoss { GOLD } else { 0xFFFFFFu32 }, 0.85)),
+        })
+        let bw = if en.kind is .Technical { en.radius * 2.2 } else { en.radius * 2.0 }
+        let bh = if en.kind is .Technical { en.radius * 1.5 } else { en.radius * 2.0 }
+        place_quad(mut v, 360u64 + i, en.x + sx, en.y + sy, bw, bh, body_st, w, h)
+
+        // Compact HP bar above damaged / heavy / boss enemies
+        if en.hp < en.max_hp || (en.kind is .EliyaBoss) || (en.kind is .Broker) || (en.kind is .Technical) {
+            let ratio = ui.clamp01(en.hp / en.max_hp)
+            let bar_w = en.radius * 2.2
+            let bg_st = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(0x000000u32, 0.72)) })
+            let fg_st = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(if en.kind is .EliyaBoss { GOLD } else { CRIMSON_HI }, 0.95)) })
+            place_quad(mut v, 400u64 + i, en.x + sx, en.y - en.radius - 7.0 + sy, bar_w, 4.0, bg_st, w, h)
+            place_quad(mut v, 430u64 + i, en.x - bar_w * (1.0 - ratio) * 0.5 + sx, en.y - en.radius - 7.0 + sy, bar_w * ratio, 4.0, fg_st, w, h)
+        }
+    }
+
+    // Co-op Wingman (Ali or Tony fighting alongside you!)
+    let w_st = v.style(ui.Style {
+        corners: .Circle,
+        bg: .Some(rgb(CYAN, 0.95)),
+        border_w: 2.0,
+        border: .Some(rgb(0xFFFFFFu32, 0.90)),
+    })
+    place_quad(mut v, 470u64, g.wx + sx, g.wy + sy, 22.0, 22.0, w_st, w, h)
+
+    // Active Player Protagonist (Tony = Gold/Crimson, Ali = Cyan/Emerald)
+    let p_ring = v.style(ui.Style {
+        corners: .Circle,
+        bg: .Some(rgb(if g.operator is .Tony { GOLD } else { CYAN }, 0.24)),
+        border_w: 1.5,
+        border: .Some(rgb(GOLD, 0.75)),
+    })
+    place_quad(mut v, 480u64, g.px + sx, g.py + sy, 36.0, 36.0, p_ring, w, h)
+
+    let p_col = if g.invuln > 0.0 && ((g.time_s * 24.0).to_u32() % 2u32 == 0u32) {
+        0xFFFFFFu32
+    } else if g.operator is .Tony {
+        GOLD
+    } else {
+        CEDAR
+    }
+    let p_body = v.style(ui.Style {
+        corners: .Circle,
+        bg: .Some(rgb(p_col, 0.98)),
+        border_w: 2.2,
+        border: .Some(rgb(0xFFFFFFu32, 0.96)),
+    })
+    place_quad(mut v, 481u64, g.px + sx, g.py + sy, 26.0, 26.0, p_body, w, h)
+
+    // Muzzle flash burst
+    if g.muzzle_flash > 0.0 {
+        let mf_st = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(GOLD_SOFT, 0.95)) })
+        place_quad(mut v, 482u64, g.px + g.aim_dx * 17.0 + sx, g.py + g.aim_dy * 17.0 + sy, 14.0, 14.0, mf_st, w, h)
+    }
+
+    // Bullets, Rockets, Grenades & Tracers
+    for i in 0u64..MAX_BULLETS {
+        let b = g.bullets[i]
+        if !b.active { continue }
+        let bst = v.style(ui.Style {
+            corners: .Circle,
+            bg: .Some(rgb(b.color_hex, 1.0)),
+            border_w: if b.is_rocket || b.blast_radius > 0.0 { 1.5 } else { 0.0 },
+            border: .Some(rgb(0xFFFFFFu32, 0.9)),
+        })
+        let sz = b.radius * 2.0
+        place_quad(mut v, 500u64 + i, b.x + sx, b.y + sy, sz, sz, bst, w, h)
+    }
+
+    // Hit / Explosion flash tint
+    if g.flash > 0.02 {
+        let fl_st = v.style(ui.Style { bg: .Some(rgb(GOLD_SOFT, g.flash * 0.28)) })
+        v.rect("combat-flash", ui.Box { w: .Fill, h: .Fill, style: fl_st })
+    }
+}
+
+priv fn draw_combat_hud_top(g: Game, mut v: ui.View<Msg>) {
+    let hud_st = v.style(ui.Style {
+        bg: .Some(rgb(BG_CARD, 0.92)),
+        border_w: 1.0,
+        border: .Some(rgb(GOLD, 0.32)),
+        pad: ui.Insets.xy(12.0, 8.0),
+    })
+    v.col("hud-top", ui.Box { w: .Fill, h: .Hug, gap: 6.0, style: hud_st }, |mut v| {
+        v.row("hud-r1", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }, |mut v| {
+            let c_st = v.style(ui.Style { font: ui.Font.aligned(12.5, ui.FACE_BOLD, .Left), color: .Some(rgb(TEXT_HI, 1.0)) })
+            let r_st = v.style(ui.Style { font: ui.Font.aligned(12.5, ui.FACE_BOLD, .Right), color: .Some(rgb(GOLD, 1.0)) })
+            v.text("hud-city", "${region_name(g.active_region)} • W${g.wave}/${g.max_waves}", c_st)
+            v.text("hud-rep", "RESPECT ${g.respect}", r_st)
+        })
+        // HP Bar + Wingman badge
+        let hp_pct = ui.clamp01(g.hp / g.max_hp)
+        let track_st = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(0x1E2438u32, 1.0)) })
+        let fill_st = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(if hp_pct > 0.35 { CEDAR } else { CRIMSON_HI }, 0.98)) })
+        v.row("hud-r2", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }, |mut v| {
+            let op_name = if g.operator is .Tony { "TONY + ALI" } else { "ALI + TONY" }
+            let o_st = v.style(ui.Style { font: ui.Font.aligned(10.0, ui.FACE_BOLD, .Left), color: .Some(rgb(CYAN, 1.0)) })
+            v.text("hud-op", op_name, o_st)
+            v.stack("hp-bar", ui.Box { w: .Fixed { pt: 168.0 }, h: .Fixed { pt: 8.0 }, style: track_st }, |mut v| {
+                v.rect("hp-fill", ui.Box { w: .Fixed { pt: 168.0 * hp_pct }, h: .Fixed { pt: 8.0 }, style: fill_st })
+            })
+            let k_st = v.style(ui.Style { font: ui.Font.aligned(10.5, ui.FACE_BOLD, .Right), color: .Some(rgb(TEXT_MID, 1.0)) })
+            v.text("hud-kills", "KO ${g.mission_kills}", k_st)
+        })
+    })
+}
+
+priv fn draw_combat_hud_bottom(g: Game, mut v: ui.View<Msg>) {
+    let dock_st = v.style(ui.Style {
+        bg: .Some(rgb(BG_CARD, 0.94)),
+        border_w: 1.0,
+        border: .Some(rgb(0xFFFFFFu32, 0.12)),
+        pad: ui.Insets.xy(10.0, 8.0),
+    })
+    v.row("hud-dock", ui.Box { w: .Fill, h: .Hug, gap: 6.0, justify: .SpaceBetween, align: .Center, style: dock_st }, |mut v| {
+        let sw_st = v.style(ui.Style {
+            radius: 10.0 ,
+            bg: .Some(rgb(BG_PANEL, 0.98)),
+            border_w: 1.2,
+            border: .Some(rgb(GOLD, 0.72)),
+            pad: ui.Insets.xy(10.0, 10.0),
+            font: ui.Font.aligned(11.0, ui.FACE_BOLD, .Center),
+            color: .Some(rgb(GOLD_SOFT, 1.0)),
+        })
+        let hw = best_heavy_weapon(g)
+        let hv_ready = g.heavy_cd <= 0.0 && g.heavy_ammo > 0u32
+        let hv_st = v.style(ui.Style {
+            radius: 10.0 ,
+            bg: .Some(rgb(if hv_ready { CRIMSON } else { 0x26171Du32 }, 0.96)),
+            border_w: 1.2,
+            border: .Some(rgb(if hv_ready { GOLD } else { TEXT_DIM }, 0.75)),
+            pad: ui.Insets.xy(10.0, 10.0),
+            font: ui.Font.aligned(11.0, ui.FACE_BOLD, .Center),
+            color: .Some(rgb(0xFFFFFFu32, 1.0)),
+        })
+        let ds_ready = g.dash_cd <= 0.0
+        let ds_st = v.style(ui.Style {
+            radius: 10.0 ,
+            bg: .Some(rgb(if ds_ready { AZURE } else { 0x132030u32 }, 0.94)),
+            pad: ui.Insets.xy(10.0, 10.0),
+            font: ui.Font.aligned(11.0, ui.FACE_BOLD, .Center),
+            color: .Some(rgb(0xFFFFFFu32, 1.0)),
+        })
+        let mp_st = v.style(ui.Style {
+            radius: 10.0 ,
+            bg: .Some(rgb(BG_PANEL, 0.94)),
+            border_w: 1.0,
+            border: .Some(rgb(TEXT_DIM, 0.5)),
+            pad: ui.Insets.xy(9.0, 10.0),
+            font: ui.Font.aligned(11.0, ui.FACE_BOLD, .Center),
+            color: .Some(rgb(TEXT_MID, 1.0)),
+        })
+
+        v.button_styled("btn-swap", "GUN: ${weapon_short(g.weapon_id)} ↻", sw_st, Msg.CycleWeapon { delta: 1 })
+        v.button_styled("btn-heavy", "${weapon_short(hw)} (${g.heavy_ammo})", hv_st, Msg.TriggerHeavy)
+        v.button_styled("btn-dash", "DASH", ds_st, Msg.TriggerDash)
+        v.button_styled("btn-map-q", "MAP", mp_st, Msg.OpenMap)
+    })
+}
+
+// ---------------------------------------------------------------------------
+// 6. MISSION CLEAR / WASTED / VICTORY OVERLAYS
+// ---------------------------------------------------------------------------
+priv fn draw_result_overlay(g: Game, mut v: ui.View<Msg>) {
+    let dim_st = v.style(ui.Style { bg: .Some(rgb(0x05060Cu32, 0.78)) })
+    let is_wasted = g.phase is .Wasted
+    let is_victory = g.phase is .Victory
+    let accent = if is_wasted { CRIMSON } else if is_victory { GOLD } else { CEDAR }
+
+    v.col("res-dim", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets.xy(22.0, 22.0), style: dim_st }, |mut v| {
+        let card_st = v.style(ui.Style {
+            radius: 18.0 ,
+            bg: .Some(rgb(BG_CARD, 0.96)),
+            border_w: 1.8,
+            border: .Some(rgb(accent, 0.9)),
+            pad: ui.Insets.xy(18.0, 20.0),
+        })
+        v.col("res-card", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 10.0, style: card_st }, |mut v| {
+            let h_st = v.style(ui.Style { font: ui.Font.aligned(22.0, ui.FACE_BOLD, .Center), color: .Some(rgb(accent, 1.0)) })
+            let s_st = v.style(ui.Style { font: ui.Font.aligned(13.0, ui.FACE_BOLD, .Center), color: .Some(rgb(TEXT_HI, 1.0)) })
+            let d_st = v.style(ui.Style { font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Center), color: .Some(rgb(TEXT_MID, 0.95)) })
+
+            if is_wasted {
+                v.text("res-h", "WASTED • RESPECT LOST", h_st)
+                v.text("res-s", "RESPECT: ${g.respect} (${g.last_respect_delta})", s_st)
+                v.text("res-d", "Death is the ONLY way Respect ever drops. Regroup and strike back.", d_st)
+            } else if is_victory {
+                v.text("res-h", "ELIYA GOLDRATT DEFEATED", h_st)
+                v.text("res-s", "LEBANON FREED • FINAL RESPECT ${g.respect}", s_st)
+                v.text("res-d", "Tony & Ali tore off the mask and dismantled Eliya's syndicate across Lebanon.", d_st)
+            } else {
+                v.text("res-h", "${region_name(g.active_region)} SECURED", h_st)
+                v.text("res-s", "RESPECT: ${g.respect} (+${g.last_respect_delta}) • ${respect_rank(g.respect)}", s_st)
+                if g.last_unlocked_weapon >= 0 {
+                    let uw = g.last_unlocked_weapon.to_u32()
+                    let u_st = v.style(ui.Style { font: ui.Font.aligned(13.0, ui.FACE_BOLD, .Center), color: .Some(rgb(GOLD_SOFT, 1.0)) })
+                    v.text("res-u", "NEW WEAPON UNLOCKED: ${weapon_name(uw)}", u_st)
+                } else {
+                    v.text("res-d", "Mission complete. Return to the Lebanon Map for your next target.", d_st)
+                }
+            }
+
+            let b1_st = v.style(ui.Style {
+                radius: 12.0 ,
+                bg: .Some(rgb(if is_wasted { CRIMSON } else { CEDAR }, 0.96)),
+                pad: ui.Insets.xy(16.0, 12.0),
+                font: ui.Font.aligned(13.5, ui.FACE_BOLD, .Center),
+                color: .Some(rgb(if is_wasted { 0xFFFFFFu32 } else { 0x070912u32 }, 1.0)),
+            })
+            let b2_st = v.style(ui.Style {
+                radius: 12.0 ,
+                bg: .Some(rgb(BG_PANEL, 0.95)),
+                border_w: 1.0,
+                border: .Some(rgb(GOLD, 0.55)),
+                pad: ui.Insets.xy(16.0, 11.0),
+                font: ui.Font.aligned(12.5, ui.FACE_BOLD, .Center),
+                color: .Some(rgb(GOLD_SOFT, 1.0)),
+            })
+            if is_wasted {
+                v.button_styled("res-retry", "RETRY ${region_name(g.active_region)} ▶", b1_st, Msg.RetryMission)
+                v.button_styled("res-map", "RETURN TO LEBANON MAP", b2_st, Msg.OpenMap)
+            } else if g.active_region == 8u32 && !is_victory {
+                // Sidon triggers the Lebanese Military Intelligence Twist!
+                v.button_styled("res-twist", "WATCH MILITARY INTEL DOSSIER ▶", b1_st, Msg.ViewStoryBeat { beat: 5u32 })
+                v.button_styled("res-map", "OPEN LEBANON MAP", b2_st, Msg.OpenMap)
+            } else {
+                v.button_styled("res-map", "OPEN LEBANON MAP ▶", b1_st, Msg.OpenMap)
+                v.button_styled("res-arm", "INSPECT 10-WEAPON ARSENAL", b2_st, Msg.OpenArsenal)
+            }
+        })
+    })
+}
+
+/// Top-level Blood `ui.View` entry point called by WebGPU, iOS Metal, and Android Vulkan hosts.
+pub fn draw(g: Game, mut v: ui.View<Msg>) {
+    // Keyboard controls alongside 1:1 direct touch drag
+    v.key(.Char { ch: 'w' }, ui.Mods {}, Msg.KeyMove { dx: 0i8, dy: -1i8 })
+    v.key(.Char { ch: 's' }, ui.Mods {}, Msg.KeyMove { dx: 0i8, dy: 1i8 })
+    v.key(.Char { ch: 'a' }, ui.Mods {}, Msg.KeyMove { dx: -1i8, dy: 0i8 })
+    v.key(.Char { ch: 'd' }, ui.Mods {}, Msg.KeyMove { dx: 1i8, dy: 0i8 })
+    v.key(.Up, ui.Mods {}, Msg.KeyMove { dx: 0i8, dy: -1i8 })
+    v.key(.Down, ui.Mods {}, Msg.KeyMove { dx: 0i8, dy: 1i8 })
+    v.key(.Left, ui.Mods {}, Msg.KeyMove { dx: -1i8, dy: 0i8 })
+    v.key(.Right, ui.Mods {}, Msg.KeyMove { dx: 1i8, dy: 0i8 })
+    v.key(.Char { ch: ' ' }, ui.Mods {}, Msg.TriggerDash)
+    v.key(.Char { ch: 'f' }, ui.Mods {}, Msg.TriggerHeavy)
+    v.key(.Char { ch: 'e' }, ui.Mods {}, Msg.CycleWeapon { delta: 1 })
+    v.key(.Char { ch: 'q' }, ui.Mods {}, Msg.CycleWeapon { delta: -1 })
+    v.key(.Char { ch: 'm' }, ui.Mods {}, Msg.OpenMap)
+
+    let root_st = v.style(ui.Style {
+        bg: .Some(rgb(BG_DEEP, 0.0)),
+        snap_children: true,
+    })
+
+    let sx = if g.shake > 0.1 { std.f32.sin(g.time_s * 72.0) * g.shake } else { 0.0 }
+    let sy = if g.shake > 0.1 { std.f32.cos(g.time_s * 58.0) * g.shake } else { 0.0 }
+
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: root_st }, |mut v| {
+        match g.phase {
+            .Title => draw_title_screen(g, mut v)
+            .Story => draw_story_screen(g, mut v)
+            .Map => draw_lebanon_map(g, mut v)
+            .Arsenal => draw_arsenal_screen(g, mut v)
+            .Playing | .MissionClear | .Wasted | .Victory => {
+                v.col("combat-layout", ui.Box { w: .Fill, h: .Fill }, |mut v| {
+                    draw_combat_hud_top(g, mut v)
+                    let arena_st = v.style(ui.Style {
+                        clip_children: true,
+                        snap_children: true,
+                    })
+                    v.stack("arena", ui.Box { w: .Fill, h: .Fill, style: arena_st }, |mut v| {
+                        draw_combat_arena(g, mut v, sx, sy)
+                    })
+                    v.on_drag(|ev| {
+                        let lx = ev.x - ev.rect.x
+                        let ly = ev.y - ev.rect.y
+                        match ev.kind {
+                            .Start => Option.Some(Msg.DragStart { x: lx, y: ly, w: ev.rect.w, h: ev.rect.h })
+                            .Move => Option.Some(Msg.DragMove { x: lx, y: ly, w: ev.rect.w, h: ev.rect.h })
+                            .End | .Cancel => Option.Some(Msg.DragEnd)
+                        }
+                    })
+                    draw_combat_hud_bottom(g, mut v)
+                })
+                if !(g.phase is .Playing) {
+                    draw_result_overlay(g, mut v)
+                }
+            }
+        }
+    })
+}

@@ -1,0 +1,27 @@
+Package {
+    name: "grand_masquerade"
+    caps: []
+    deps: [
+        Dep {
+            name: "ui",
+            source: .Blood,
+            allow_ffi: true,
+            allow_callbacks: ["blood_ui_live_relayout_cb"],
+        },
+        Dep { name: "ui.tokens", source: .Blood },
+        Dep { name: "verify", source: .Blood },
+        Dep { name: "shader", source: .Blood },
+    ]
+    batches: [
+        Batch {
+            name: "grand_masquerade",
+            include: ["src/*.blood"],
+            exclude: ["src/*_tests.blood"],
+        },
+        Batch {
+            name: "tests",
+            marks: [.Test],
+            include: ["src/*_tests.blood"],
+        },
+    ]
+}
