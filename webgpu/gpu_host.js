@@ -4,7 +4,7 @@
 // (Ferrari 458, 11K-tri Soldier, G-Class SUV, Poly Haven Cliffs & Cafe), and packs GPU buffers directly!
 
 import { CinemaAudio } from './audio.js';
-import { createWebGL2Backend } from './webgl2_backend.js?v=18';
+import { createWebGL2Backend } from './webgl2_backend.js?v=19';
 
 const NUM_MESHES = 21;
 
@@ -56,17 +56,17 @@ const CUTSCENES = [
 ];
 
 const BMESH_STREAMS = [
-  { meshId: 3, url: './assets/meshes/ferrari_body.bmesh?v=18' },
-  { meshId: 4, url: './assets/meshes/ferrari_wheel.bmesh?v=18' },
-  { meshId: 8, url: './assets/meshes/soldier.bmesh?v=18' },
-  { meshId: 9, url: './assets/meshes/suv_body.bmesh?v=18' },
-  { meshId: 2, url: './assets/meshes/cliff.bmesh?v=18' },
-  { meshId: 11, url: './assets/meshes/cafe.bmesh?v=18' },
-  { meshId: 13, url: './assets/meshes/street_lamp.bmesh?v=18' },
-  { meshId: 14, url: './assets/meshes/coastal_tree.bmesh?v=18' },
-  { meshId: 15, url: './assets/meshes/cedar_tree.bmesh?v=18' },
-  { meshId: 16, url: './assets/meshes/road_barrier.bmesh?v=18' },
-  { meshId: 17, url: './assets/meshes/bench.bmesh?v=18' },
+  { meshId: 3, url: './assets/meshes/ferrari_body.bmesh?v=19' },
+  { meshId: 4, url: './assets/meshes/ferrari_wheel.bmesh?v=19' },
+  { meshId: 8, url: './assets/meshes/soldier.bmesh?v=19' },
+  { meshId: 9, url: './assets/meshes/suv_body.bmesh?v=19' },
+  { meshId: 2, url: './assets/meshes/cliff.bmesh?v=19' },
+  { meshId: 11, url: './assets/meshes/cafe.bmesh?v=19' },
+  { meshId: 13, url: './assets/meshes/street_lamp.bmesh?v=19' },
+  { meshId: 14, url: './assets/meshes/coastal_tree.bmesh?v=19' },
+  { meshId: 15, url: './assets/meshes/cedar_tree.bmesh?v=19' },
+  { meshId: 16, url: './assets/meshes/road_barrier.bmesh?v=19' },
+  { meshId: 17, url: './assets/meshes/bench.bmesh?v=19' },
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -157,7 +157,7 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
 
     const wave1 = [
       uploadOne('./assets/pbr/sky_sunset.jpg', skyArrTex, 0, 2048, 1024),
-      uploadOne('./assets/pbr/mat6_diff.jpg?v=18', diffArrTex, 6, 512, 512),
+      uploadOne('./assets/pbr/mat6_diff.jpg?v=19', diffArrTex, 6, 512, 512),
       ...[0, 1, 3, 4].flatMap((k) => [
         uploadOne(`./assets/pbr/mat${k}_diff.jpg`, diffArrTex, k, 512, 512),
         uploadOne(`./assets/pbr/mat${k}_nor.jpg`, norArrTex, k, 512, 512),
@@ -544,9 +544,9 @@ async function boot() {
   const forceGL = new URLSearchParams(location.search).get('backend') === 'webgl2';
 
   // 1. ZERO-WATERFALL PARALLEL BOOT
-  const wasmResP = fetch('./surface.wasm?v=18');
+  const wasmResP = fetch('./surface.wasm?v=19');
   const wasmModP = WebAssembly.compileStreaming
-    ? WebAssembly.compileStreaming(wasmResP).catch(() => fetch('./surface.wasm?v=18').then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b)))
+    ? WebAssembly.compileStreaming(wasmResP).catch(() => fetch('./surface.wasm?v=19').then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b)))
     : wasmResP.then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b));
 
   const tryWebGPUDevice = async () => {
@@ -566,8 +566,8 @@ async function boot() {
   const [mod, device, wgslCode, postCode] = await Promise.all([
     wasmModP,
     tryWebGPUDevice(),
-    !forceGL && navigator.gpu ? fetch('./webgpu/shaders.wgsl?v=18').then((r) => r.text()) : Promise.resolve(''),
-    !forceGL && navigator.gpu ? fetch('./webgpu/post.wgsl?v=18').then((r) => r.text()) : Promise.resolve(''),
+    !forceGL && navigator.gpu ? fetch('./webgpu/shaders.wgsl?v=19').then((r) => r.text()) : Promise.resolve(''),
+    !forceGL && navigator.gpu ? fetch('./webgpu/post.wgsl?v=19').then((r) => r.text()) : Promise.resolve(''),
   ]);
 
   const imports = {};
