@@ -9,21 +9,21 @@
 
 ---
 
-## Current Verified Score: **60.0 / 100** (`v0.5.6` · `?v=19` · commit `2611748` on `gh-pages`)
+## Current Verified Score: **67.5 / 100** (`v0.5.7` · `?v=20` · commit `e9eea4a` on `gh-pages`)
 
 | # | Category | Weight | Current | Target | What's Missing for >= 80% in Category |
 | :-: | :--- | :-: | :-: | :-: | :--- |
-| 1 | **Geometry & Asset Fidelity** | 15 | **9.5** | 12.5 | Articulated multi-bone character rigs, traffic sedan variety, Ferrari cabin interior + steering wheel visuals, weapon viewmodels |
-| 2 | **Materials, Textures & Micro-Detail** | 12 | **8.5** | 10.0 | Clearcoat car paint metallic flake + persistent drift tire skid-mark decals + subtle road grime/cracks |
+| 1 | **Geometry & Asset Fidelity** | 15 | **10.5** | 12.5 | Articulated multi-bone character rigs, weapon attach socket & combat stance (M9) |
+| 2 | **Materials, Textures & Micro-Detail** | 12 | **10.0** | 10.0 | Target achieved! (Metallic micro-flake clearcoat automotive paint on MAT_CAR + persistent twin drift tire skid-mark decals + emissive combat tracers/muzzle starbursts) |
 | 3 | **GI, Shadows & Atmospheric Lighting** | 14 | **11.5** | 11.5 | Target achieved! (16 real-time Pure Blood local PBR lights, dual-cascade 4K CSM, GTAO + contact shadows, analytical volumetric headlight/lamp mist cones, velvet starry Beirut Midnight) |
 | 4 | **Water, Coastline & Time-of-Day** | 8 | **6.5** | 6.5 | Target achieved! (6-octave Gerstner water + Beer-Lambert depth + caustics + lace surf foam + 4 calibrated Time-of-Day lighting rigs) |
 | 5 | **Lebanon World Density & Architecture** | 12 | **9.5** | 9.5 | Target achieved! (4 Lebanese architectural kits + 11 BM3D photogrammetry models + 3D interior parallax rooms + region-adaptive nocturnal lighting across Beirut, Jounieh, Baalbek & Sidon) |
-| 6 | **Animation, Physics & Vehicles** | 12 | **1.5** | 9.5 | **NEXT UP (M8+M9):** Ackermann front-wheel steering + body pitch/roll suspension + drift tire marks + exhaust/tire smoke + muzzle flash/tracers/sparks, followed by multi-bone GPU skeletal animation |
+| 6 | **Animation, Physics & Vehicles** | 12 | **6.5** | 9.5 | **NEXT UP (M9):** Articulated multi-bone skeletal animation (pelvis/spine/head/upper+lower limbs/weapon socket, idle breathing, sprint lean, ADS aim, recoil, hit stagger) |
 | 7 | **Camera, Controls & Landscape UX** | 8 | **2.0** | 7.0 | Camera geometry collision spring-arm (never clips into buildings/ground), velocity-lagged cinematic vehicle chase + hood cam + over-the-shoulder ADS zoom, subtle driving/gunfire micro-shake, crisp diegetic compass & objective beacon |
 | 8 | **Audio & Spatial Immersion** | 6 | **0.5** | 4.5 | RPM-linked V8/V12 Ferrari + G-Class engine synth with turbo/shift pops, tire screech on lateral slip, surface-aware footsteps (asphalt/limestone/sand), Mediterranean surf loop, punchy layered firearms + outdoor slapback reverb |
 | 9 | **Performance, Boot & Dual-Backend** | 7 | **6.0** | 6.0 | Target achieved! (224-float 16-light UBO, 11/11 BM3D, 0 errors / 0 warnings on both WebGPU & WebGL2) |
 | 10 | **Visual Proof & Strict Critique** | 6 | **4.5** | 4.5 | Target achieved! (Live `chrome-pc00-omarchy` verification + pixel/contrast critique + defect fix loop every milestone) |
-| | **TOTAL** | **100** | **60.0** | **81.5** | **Target: >= 80.0 / 100** |
+| | **TOTAL** | **100** | **67.5** | **81.5** | **Target: >= 80.0 / 100** |
 
 ---
 
@@ -60,7 +60,7 @@
   - Added Lagarde smooth-radius PBR multi-light loop, analytical volumetric xenon headlight cones & streetlamp mist halos, twinkling Levantine night starfield + silver crescent moon, night-safe adaptive exposure & neon bloom (`post.wgsl` + `gpu_host.js`), and 1:1 WebGL2 parity.
   - Caught over-bright night sky (`SKY ~70`) in `?v=18` pixel audit and shipped `?v=19` velvet midnight contrast polish (`SKY 40-60`, unlit bay `GND 12`, lit Corniche `GND 142` with `20.3%` warm neon glow!).
 
-- [ ] **M8 — Vehicle Physics Polish, Steering Wheels, Tire Marks, Particle FX & Combat Visuals** (`+7.5 pts` → `~67.5/100`)
+- [x] **M8 — Vehicle Physics Polish, Steering Wheels, Tire Marks, Particle FX & Combat Visuals** (`60.0 -> 67.5 / 100`)
   - Pure Blood Ackermann front-wheel steering + pitch/roll body suspension + wheel spin speed synced to ground velocity + metallic clearcoat flake car paint.
   - Persistent GPU-instanced drift skid marks, tire smoke, exhaust backfire, muzzle flash dynamic point light, brass shell casings, glowing bullet tracers, and concrete/metal impact sparks.
 

@@ -264,18 +264,58 @@ void xform_inst(vec3 lpos, vec3 lnor, vec2 lmeta, vec4 pos_rot, vec4 scl_mm, vec
     float amp = (limb == 5) ? 0.022 : 0.045;
     lp.x += (sin(t * 1.9 + ph) + 0.35 * sin(t * 3.7 + ph * 1.8)) * amp * k;
     lp.z += (cos(t * 1.5 + ph) + 0.25 * cos(t * 3.1 + ph * 1.5)) * (amp * 0.72) * k;
-  } else if (mid == 8 && limb > 0) {
-    float sw = col_em.w;
-    float ang = 0.0, piv_y = 0.02;
-    if (limb == 1) { ang = sw; piv_y = 0.02; }
-    else if (limb == 2) { ang = -sw; piv_y = 0.02; }
-    else if (limb == 3) { ang = -sw * 0.65; piv_y = 0.25; }
-    else if (limb == 4) { ang = sw * 0.65; piv_y = 0.25; }
-    float a = ang * clamp((piv_y - lp.y) * 5.0, 0.0, 1.0);
-    float cs = cos(a), sn = sin(a);
-    float dy = lp.y - piv_y, dz = lp.z;
-    lp = vec3(lp.x, piv_y + dy * cs - dz * sn, dy * sn + dz * cs);
-    ln = vec3(ln.x, ln.y * cs - ln.z * sn, ln.y * sn + ln.z * cs);
+  } else if (mid == 8) {
+    float p_anim = max(col_em.w, 0.0);
+    float sw = (fract(p_anim) - 0.5) * 1.53846;
+    float si = floor(p_anim);
+    float aim_k = (si - floor(si / 16.0) * 16.0) / 15.0;
+    float si2 = floor(si / 16.0);
+    float stag_k = (si2 - floor(si2 / 16.0) * 16.0) / 15.0;
+    float spd_k = clamp(floor(si2 / 16.0) / 7.0, 0.0, 1.0);
+    float breath = sin(u_cam_pos.w * 2.4 + pos_rot.x * 0.7 + pos_rot.z * 0.5) * 0.011;
+    if (limb == 1 || limb == 2) {
+      float hip_a = ((limb == 1) ? sw : -sw) - stag_k * 0.16;
+      float knee_w = clamp((-0.21 - lp.y) * 6.5, 0.0, 1.0);
+      if (knee_w > 0.001) {
+        float ka = (max(0.0, hip_a) * 0.90 + abs(hip_a) * 0.28 + aim_k * 0.14) * knee_w;
+        float ck = cos(ka), sk = sin(ka);
+        float ky = lp.y + 0.21, kz = lp.z;
+        lp = vec3(lp.x, -0.21 + ky * ck - kz * sk, ky * sk + kz * ck);
+        ln = vec3(ln.x, ln.y * ck - ln.z * sk, ln.y * sk + ln.z * ck);
+      }
+      float ha = hip_a * clamp((0.02 - lp.y) * 5.0, 0.0, 1.0);
+      float ch = cos(ha), sh = sin(ha);
+      float hy = lp.y - 0.02, hz = lp.z;
+      lp = vec3(lp.x, 0.02 + hy * ch - hz * sh, hy * sh + hz * ch);
+      ln = vec3(ln.x, ln.y * ch - ln.z * sh, ln.y * sh + ln.z * ch);
+    } else if (limb == 3 || limb == 4) {
+      float walk_arm = (limb == 3) ? (-sw * 0.72) : (sw * 0.72);
+      float elb_w = clamp((0.08 - lp.y) * 6.5, 0.0, 1.0);
+      if (elb_w > 0.001) {
+        float ea = (-0.28 - spd_k * 0.34 - aim_k * 0.62) * elb_w;
+        float ce = cos(ea), se = sin(ea);
+        float ey = lp.y - 0.08, ez = lp.z;
+        lp = vec3(lp.x, 0.08 + ey * ce - ez * se, ey * se + ez * ce);
+        ln = vec3(ln.x, ln.y * ce - ln.z * se, ln.y * se + ln.z * ce);
+      }
+      float sa_a = mix(walk_arm, -1.08 + stag_k * 0.34, aim_k) * clamp((0.27 - lp.y) * 5.0, 0.0, 1.0);
+      float cs = cos(sa_a), sn = sin(sa_a);
+      float sy_p = lp.y - 0.27, sz_p = lp.z;
+      lp = vec3(lp.x, 0.27 + sy_p * cs - sz_p * sn, sy_p * sn + sz_p * cs);
+      ln = vec3(ln.x, ln.y * cs - ln.z * sn, ln.y * sn + ln.z * cs);
+    }
+    float spine_w = clamp((lp.y - 0.02) * 3.2, 0.0, 1.0);
+    if (spine_w > 0.001) {
+      float sp_pitch = (spd_k * 0.18 + aim_k * 0.06 - stag_k * 0.38) * spine_w;
+      float cp = cos(sp_pitch), sp_s = sin(sp_pitch);
+      float py_l = lp.y - 0.02, pz_l = lp.z;
+      lp = vec3(lp.x, 0.02 + py_l * cp - pz_l * sp_s + breath * spine_w, py_l * sp_s + pz_l * cp + breath * 0.55 * spine_w);
+      ln = vec3(ln.x, ln.y * cp - ln.z * sp_s, ln.y * sp_s + ln.z * cp);
+      float sp_yaw = (aim_k * 0.24 - stag_k * 0.34) * spine_w;
+      float cy_s = cos(sp_yaw), sy_s = sin(sp_yaw);
+      lp = vec3(lp.x * cy_s + lp.z * sy_s, lp.y, -lp.x * sy_s + lp.z * cy_s);
+      ln = vec3(ln.x * cy_s + ln.z * sy_s, ln.y, -ln.x * sy_s + ln.z * cy_s);
+    }
   }
   vec3 sc = lp * scl_mm.xyz;
   float ca = cos(pos_rot.w), sa = sin(pos_rot.w);

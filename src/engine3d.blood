@@ -105,6 +105,9 @@ pub struct Enemy3D {
     pub is_heavy: bool
     pub respawn_t: f32
     pub fire_cd: f32
+    pub hit_t: f32
+    pub aim_t: f32
+    pub move_spd: f32
 }
 
 @derive(Copy)
@@ -244,6 +247,13 @@ pub struct World3D {
     pub cam_yaw: f32
     pub cam_pitch: f32
     pub shake: f32
+    pub cam_arm: f32
+    pub cam_fov: f32
+    pub ads_blend: f32
+    pub recoil_t: f32
+    pub hit_t: f32
+    pub obj_x: f32
+    pub obj_z: f32
 
     // Combat & Progression
     pub cash: u32
@@ -329,6 +339,7 @@ fn empty_enemy3d() -> Enemy3D {
         x: 0.0, y: 0.0, z: 0.0, home_x: 0.0, home_z: 0.0, yaw: 0.0,
         hp: 85.0, max_hp: 85.0, region_id: 0u32, alive: false,
         is_boss: false, is_heavy: false, respawn_t: 0.0, fire_cd: 1.2,
+        hit_t: 0.0, aim_t: 0.0, move_spd: 0.0,
     }
 }
 
@@ -724,6 +735,8 @@ pub fn World3D.new() -> World3D {
         px: -88.0, py: start_y, pz: 44.0, pyaw: 3.14159, walk_speed: 0.0,
         wx: -83.0, wy: start_y, wz: 48.0, wyaw: 3.14159, w_fire_cd: 0.5,
         cam_x: -140.0, cam_y: 38.0, cam_z: 80.0, cam_yaw: 3.14159, cam_pitch: 0.24, shake: 0.0,
+        cam_arm: 1.0, cam_fov: 60.0, ads_blend: 0.0, recoil_t: 0.0, hit_t: 0.0,
+        obj_x: -124.0, obj_z: 52.0,
         cash: 1200u32, wanted: 1u32, wanted_t: 0.0, active_car: -1, region_id: 0u32,
         weapon_id: 1u32, fire_cd: 0.0, muzzle_t: 0.0, muzzle_x: 0.0, muzzle_y: 0.0, muzzle_z: 0.0,
         cs_index: 0u32, cs_t: 0.0, sfx_bits: 0u32, banner_code: 0u32, banner_arg: 0u32,
@@ -781,6 +794,7 @@ pub fn World3D.new() -> World3D {
                 x: ex, y: terrain_h_3d(ex, ez), z: ez, home_x: ex, home_z: ez, yaw: 0.0,
                 hp, max_hp: hp, region_id: rid, alive: true,
                 is_boss, is_heavy, respawn_t: 0.0, fire_cd: 1.0 + j.to_f32() * 0.3,
+                hit_t: 0.0, aim_t: 0.0, move_spd: 0.0,
             }
         }
     }
@@ -812,10 +826,11 @@ fn write_camera_matrices(mut w: World3D, cx: f32, cy: f32, cz: f32, tx: f32, ty:
     let uy = rzn * fxn - rxn * fzn
     let uz = rxn * fyn
 
-    // Perspective projection (WebGPU depth 0..1, dynamic speed FOV rush 60..74 deg!)
-    let car_spd = if w.active_car >= 0 { std.f32.abs(w.cars[w.active_car.to_u64()].speed) } else { 0.0 }
-    let spd_u = if car_spd > 85.0 { 1.0 } else { car_spd / 85.0 }
-    let f_tan = 1.7320508 - spd_u * 0.36
+    // Perspective projection (WebGPU depth 0..1, live Pure Blood smooth FOV: 45 deg ADS .. 74 deg Nitro!)
+    let fov_rad = w.cam_fov * 0.008726646 // half-angle in radians (deg * pi / 360)
+    let sn_f = std.f32.sin(fov_rad)
+    let cs_f = std.f32.cos(fov_rad)
+    let f_tan = cs_f / (if sn_f > 0.05 { sn_f } else { 0.05 })
     let near_p = 0.5
     let far_p = 2800.0
     let a = f_tan / (if aspect > 0.2 { aspect } else { 1.0 })
@@ -871,6 +886,103 @@ fn write_camera_matrices(mut w: World3D, cx: f32, cy: f32, cz: f32, tx: f32, ty:
 }
 
 // Texel-Snapped Dual-Cascade CSM Orthographic VP Matrix IN PURE BLOOD -> uniform_buf[base..base+16]
+
+// ── M9 Pure Blood Camera Raycast Spring-Arm Collision vs All Buildings & Terrain! ──
+fn resolve_cam_spring_arm(w: World3D, ax: f32, ay: f32, az: f32, dx: f32, dy: f32, dz: f32) -> f32 {
+    let rx = dx - ax
+    let ry = dy - ay
+    let rz = dz - az
+    let dist = std.f32.sqrt(rx * rx + ry * ry + rz * rz)
+    if dist < 0.5 { return 1.0 }
+    let best_t = 1.0
+    let cnt = w.static_count.to_u64()
+    for i in 0u64..cnt {
+        let b = i * INST_FLOATS
+        let mid = std.f32.floor(w.static_buf[b + 7u64] / 16.0 + 0.001).to_u32()
+        let sy = w.static_buf[b + 5u64]
+        let solid = mid == MESH_BEIRUT_BLDG || mid == MESH_GLASS_TOWER || mid == MESH_LEBANON_VILLA
+            || mid == MESH_ROMAN_TEMPLE || mid == MESH_ARCH
+            || mid == MESH_ROCK || (mid == MESH_BEVEL_BOX && sy > 2.4)
+        if !solid { continue }
+
+        let bx = w.static_buf[b + 0u64]
+        let by = w.static_buf[b + 1u64]
+        let bz = w.static_buf[b + 2u64]
+        let sx = w.static_buf[b + 4u64]
+        let sz = w.static_buf[b + 6u64]
+        // Quick broad-phase sphere reject
+        let m_xz = if sx > sz { sx } else { sz }
+        let m_all = if m_xz > sy { m_xz } else { sy }
+        let br = m_all * 0.78 + dist
+        let ox_w = ax - bx
+        let oz_w = az - bz
+        if ox_w * ox_w + oz_w * oz_w > br * br { continue }
+
+        // Transform ray into building local yaw space for exact OBB slab test!
+        let rot = w.static_buf[b + 3u64]
+        let ca = std.f32.cos(rot)
+        let sa = std.f32.sin(rot)
+        let oy_w = ay - by
+        let ox = ox_w * ca - oz_w * sa
+        let oz = ox_w * sa + oz_w * ca
+        let rlx = rx * ca - rz * sa
+        let rlz = rx * sa + rz * ca
+
+        let hx = sx * 0.52 + 0.35
+        let hy = sy * 0.52 + 0.35
+        let hz = sz * 0.52 + 0.35
+
+        let tmin = 0.0
+        let tmax = best_t
+
+        // X slab
+        if std.f32.abs(rlx) < 0.0001 {
+            if ox < -hx || ox > hx { continue }
+        } else {
+            let inv = 1.0 / rlx
+            let t0 = (-hx - ox) * inv
+            let t1 = (hx - ox) * inv
+            let lo = if t0 < t1 { t0 } else { t1 }
+            let hi = if t0 > t1 { t0 } else { t1 }
+            if lo > tmin { tmin = lo }
+            if hi < tmax { tmax = hi }
+            if tmin > tmax { continue }
+        }
+        // Y slab
+        if std.f32.abs(ry) < 0.0001 {
+            if oy_w < -hy || oy_w > hy { continue }
+        } else {
+            let inv = 1.0 / ry
+            let t0 = (-hy - oy_w) * inv
+            let t1 = (hy - oy_w) * inv
+            let lo = if t0 < t1 { t0 } else { t1 }
+            let hi = if t0 > t1 { t0 } else { t1 }
+            if lo > tmin { tmin = lo }
+            if hi < tmax { tmax = hi }
+            if tmin > tmax { continue }
+        }
+        // Z slab
+        if std.f32.abs(rlz) < 0.0001 {
+            if oz < -hz || oz > hz { continue }
+        } else {
+            let inv = 1.0 / rlz
+            let t0 = (-hz - oz) * inv
+            let t1 = (hz - oz) * inv
+            let lo = if t0 < t1 { t0 } else { t1 }
+            let hi = if t0 > t1 { t0 } else { t1 }
+            if lo > tmin { tmin = lo }
+            if hi < tmax { tmax = hi }
+            if tmin > tmax { continue }
+        }
+
+        if tmin > 0.04 && tmin < best_t {
+            best_t = tmin
+        }
+    }
+    let pull = best_t - (0.65 / dist)
+    if pull < 0.24 { 0.24 } else if pull > 1.0 { 1.0 } else { pull }
+}
+
 fn write_shadow_matrix_at(
     mut w: World3D, base: u64, focus_x: f32, focus_z: f32,
     sdx: f32, sdy: f32, sdz: f32, half_ext: f32,
@@ -984,6 +1096,15 @@ fn spawn_blast_3d(mut w: World3D, x: f32, y: f32, z: f32, radius: f32, dmg: f32,
 fn damage_enemy_3d(mut w: World3D, idx: u64, dmg: f32) {
     if !w.enemies[idx].alive { return }
     w.enemies[idx].hp -= dmg
+    w.enemies[idx].hit_t = 0.44
+    let kx = w.enemies[idx].x - w.px
+    let kz = w.enemies[idx].z - w.pz
+    let kl = std.f32.sqrt(kx * kx + kz * kz)
+    if kl > 0.2 {
+        w.enemies[idx].x += (kx / kl) * 0.42
+        w.enemies[idx].z += (kz / kl) * 0.42
+        w.enemies[idx].y = terrain_h_3d(w.enemies[idx].x, w.enemies[idx].z)
+    }
     let ex = w.enemies[idx].x
     let ey = w.enemies[idx].y + 1.35
     let ez = w.enemies[idx].z
@@ -1040,6 +1161,7 @@ fn fire_weapon_3d(mut w: World3D, ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, d
         w.muzzle_y = oy
         w.muzzle_z = oz
         w.muzzle_t = 0.09
+        w.recoil_t = if sp.blast_r > 0.0 { 0.34 } else { 0.16 }
         // Eject gleaming spinning brass shell casing + subtle muzzle smoke wisp!
         if wid != 4u32 && wid != 9u32 {
             let rx = dz
@@ -1099,21 +1221,49 @@ fn clamp_world_pos(x: f32, z: f32) -> (f32, f32) {
     (cx, cz)
 }
 
-fn pack_character_3d(mut w: World3D, x: f32, y: f32, z: f32, yaw: f32, walk_spd: f32, phase: f32, jr: f32, jg: f32, jb: f32, sc: f32, is_boss: bool) {
-    let s = if walk_spd > 12.0 { 1.0 } else { walk_spd / 12.0 }
-    let swing = std.f32.sin(w.time_s * 9.5 + phase) * 0.48 * s
-    let bob = std.f32.abs(std.f32.cos(w.time_s * 9.5 + phase)) * 0.045 * s
+fn pack_character_3d(mut w: World3D, x: f32, y: f32, z: f32, yaw: f32, walk_spd: f32, phase: f32, jr: f32, jg: f32, jb: f32, sc: f32, is_boss: bool, aim_k: f32, stag_k: f32) {
+    let s_raw = walk_spd / 13.0
+    let s = if s_raw > 1.0 { 1.0 } else if s_raw < 0.0 { 0.0 } else { s_raw }
+    let sprint_k = if walk_spd > 14.0 { (walk_spd - 14.0) / 8.0 } else { 0.0 }
+    let spd_cl = if sprint_k > 1.0 { 1.0 } else if sprint_k < 0.0 { 0.0 } else { sprint_k }
+    let cadence = 8.8 + spd_cl * 3.8
+    let swing = std.f32.sin(w.time_s * cadence + phase) * (0.46 + spd_cl * 0.16) * s
+    let bob = std.f32.abs(std.f32.cos(w.time_s * cadence + phase)) * (0.042 + spd_cl * 0.025) * s
     let cs = std.f32.cos(yaw)
     let sn = std.f32.sin(yaw)
 
-    // 11,376-Triangle Textured Rigged Tactical Soldier (`MESH_SOLDIER` streamed & parsed in Pure Blood!)
-    // Uniform scale keeps exact human proportions; `swing` drives live GPU hip/shoulder limb animation!
-    let h_sc = 1.92 * sc
-    push_dyn_m(mut w, MESH_SOLDIER, x, y + (0.50 * h_sc) + bob * sc, z, yaw, h_sc, h_sc, h_sc, MAT_MATTE, jr, jg, jb, swing)
+    // Pack 4 continuous multi-bone animation channels into col_em.w:
+    //   frac = swing gait, aim_i (0..15) = ADS/recoil stance, stag_i (0..15) = hit stagger, spd_i (0..7) = sprint lean!
+    let aim_cl = if aim_k < 0.0 { 0.0 } else if aim_k > 1.0 { 1.0 } else { aim_k }
+    let stg_cl = if stag_k < 0.0 { 0.0 } else if stag_k > 1.0 { 1.0 } else { stag_k }
+    let aim_i = std.f32.floor(aim_cl * 15.0 + 0.5)
+    let stg_i = std.f32.floor(stg_cl * 15.0 + 0.5)
+    let spd_i = std.f32.floor(spd_cl * 7.0 + 0.5)
+    let sw_f = swing * 0.65 + 0.5
+    let sw_cl = if sw_f < 0.02 { 0.02 } else if sw_f > 0.98 { 0.98 } else { sw_f }
+    let anim_pack = ((spd_i * 16.0 + stg_i) * 16.0 + aim_i) + sw_cl
 
-    // Tactical Rifle (only if armed: sc >= 0.98)
+    // 11,376-Triangle Multi-Bone Articulated Tactical Soldier (`MESH_SOLDIER` streamed & parsed in Pure Blood!)
+    let h_sc = 1.92 * sc
+    let crouch = aim_cl * 0.05 * sc + stg_cl * 0.08 * sc
+    push_dyn_m(mut w, MESH_SOLDIER, x, y + (0.50 * h_sc) + bob * sc - crouch, z, yaw, h_sc, h_sc, h_sc, MAT_MATTE, jr, jg, jb, anim_pack)
+
+    // Articulated Weapon Attach Socket (Receiver + Extended Barrel + Magazine/Optic) tracked to shoulder & ADS recoil!
     if sc >= 0.98 {
-        push_dyn_m(mut w, MESH_BEVEL_BOX, x + cs * 0.24 * sc + sn * 0.48 * sc, y + (1.28 + bob) * sc, z - sn * 0.24 * sc + cs * 0.48 * sc, yaw, 0.09 * sc, 0.14 * sc, 0.96 * sc, MAT_CAR, 0.12, 0.14, 0.18, 0.0)
+        let breath_w = std.f32.sin(w.time_s * 2.4 + phase) * 0.015
+        let w_side = (0.24 - aim_cl * 0.06) * sc
+        let w_fwd = (0.44 + aim_cl * 0.14 - stg_cl * 0.12) * sc
+        let w_up = (1.22 + aim_cl * 0.20 + bob - crouch + breath_w) * sc
+        let wx = x + cs * w_side + sn * w_fwd
+        let wy = y + w_up
+        let wz = z - sn * w_side + cs * w_fwd
+        // Receiver body
+        push_dyn_m(mut w, MESH_BEVEL_BOX, wx, wy, wz, yaw, 0.08 * sc, 0.12 * sc, 0.68 * sc, MAT_CAR, 0.10, 0.12, 0.15, 0.0)
+        // Precision barrel + suppressor extending forward
+        push_dyn_m(mut w, MESH_BEVEL_BOX, wx + sn * 0.48 * sc, wy + 0.02 * sc, wz + cs * 0.48 * sc, yaw, 0.036 * sc, 0.038 * sc, 0.44 * sc, MAT_CAR, 0.24, 0.26, 0.30, 0.0)
+        // Curved magazine + red-dot optic
+        push_dyn_m(mut w, MESH_BEVEL_BOX, wx + sn * 0.08 * sc, wy - 0.11 * sc, wz + cs * 0.08 * sc, yaw, 0.046 * sc, 0.16 * sc, 0.09 * sc, MAT_MATTE, 0.14, 0.15, 0.17, 0.0)
+        push_dyn_m(mut w, MESH_BEVEL_BOX, wx - sn * 0.02 * sc, wy + 0.09 * sc, wz - cs * 0.02 * sc, yaw, 0.044 * sc, 0.055 * sc, 0.14 * sc, MAT_EMISSIVE, 0.95, 0.22, 0.18, if aim_cl > 0.3 { 2.4 } else { 0.4 })
     }
     if is_boss {
         push_dyn_m(mut w, MESH_CAPSULE, x, y + 0.14, z, w.time_s * 2.0, 2.8, 0.10, 2.8, MAT_EMISSIVE, 1.0, 0.12, 0.26, 3.6)
@@ -1214,6 +1364,8 @@ pub fn step_world3d(
     let dt = if dt_in > 0.05 { 0.05 } else if dt_in < 0.001 { 0.001 } else { dt_in }
     w.time_s += dt
     if w.muzzle_t > 0.0 { w.muzzle_t = if w.muzzle_t > dt { w.muzzle_t - dt } else { 0.0 } }
+    if w.recoil_t > 0.0 { w.recoil_t = if w.recoil_t > dt { w.recoil_t - dt } else { 0.0 } }
+    if w.hit_t > 0.0 { w.hit_t = if w.hit_t > dt { w.hit_t - dt } else { 0.0 } }
     if w.shake > 0.0 { w.shake *= (1.0 - dt * 5.0); if w.shake < 0.01 { w.shake = 0.0 } }
 
     // Camera mouse/drag orbit
@@ -1250,6 +1402,7 @@ pub fn step_world3d(
         let fwd_in = (if (keys_mask & 1u32) != 0u32 { 1.0 } else { 0.0 }) - (if (keys_mask & 2u32) != 0u32 { 1.0 } else { 0.0 }) - joy_y
         let side_in = (if (keys_mask & 8u32) != 0u32 { 1.0 } else { 0.0 }) - (if (keys_mask & 4u32) != 0u32 { 1.0 } else { 0.0 }) + joy_x
         let boost = (keys_mask & 16u32) != 0u32
+        let ads_in = (keys_mask & 32u32) != 0u32
 
         if w.active_car >= 0 {
             let ci = w.active_car.to_u64()
@@ -1340,25 +1493,55 @@ pub fn step_world3d(
                 }
             }
 
-            // Smooth chase cam behind car
-            if std.f32.abs(cam_dx) < 0.0001 {
-                let tyaw = w.cars[ci].heading + 3.1415926
-                let diff = tyaw - w.cam_yaw
-                let wrapped = std.f32.atan2(std.f32.sin(diff), std.f32.cos(diff))
-                w.cam_yaw += wrapped * (if dt * 3.8 > 1.0 { 1.0 } else { dt * 3.8 })
+            // M9 Velocity-Lagged Drift Chase Cam, Tactical Wide Cam, & Driver Hood Cam + Spring-Arm Collision!
+            w.ads_blend *= (1.0 - dt * 8.0)
+            let target_fov = 60.0 + (if spd_abs > 85.0 { 14.0 } else { (spd_abs / 85.0) * 14.0 }) + (if w.cam_mode == 2u32 { 5.0 } else { 0.0 })
+            w.cam_fov += (target_fov - w.cam_fov) * (if dt * 6.0 > 1.0 { 1.0 } else { dt * 6.0 })
+            if w.cam_mode == 2u32 {
+                // True Hood-Mounted Racing Cam looking straight over gleaming metallic clearcoat hood!
+                let hood_h = if w.cars[ci].kind == 2u32 || w.cars[ci].kind == 4u32 { 1.72 } else { 2.18 }
+                let bump = std.f32.sin(w.time_s * 22.0) * (spd_abs * 0.0007)
+                w.cam_yaw = w.cars[ci].heading + 3.1415926
+                w.cam_x = clx + sn_d * 0.32
+                w.cam_y = w.cars[ci].y + hood_h + bump
+                w.cam_z = clz + cs_d * 0.32
+                look_x = clx + sn_d * 46.0
+                look_y = w.cars[ci].y + hood_h - 0.55 - w.cam_pitch * 8.0
+                look_z = clz + cs_d * 46.0
+                w.cam_arm = 1.0
+            } else {
+                if std.f32.abs(cam_dx) < 0.0001 {
+                    let drift_lag = w.cars[ci].steer * (if spd_abs > 12.0 { 0.24 } else { 0.0 })
+                    let tyaw = w.cars[ci].heading + 3.1415926 + drift_lag
+                    let diff = tyaw - w.cam_yaw
+                    let wrapped = std.f32.atan2(std.f32.sin(diff), std.f32.cos(diff))
+                    w.cam_yaw += wrapped * (if dt * 4.2 > 1.0 { 1.0 } else { dt * 4.2 })
+                }
+                let cdist = if w.cam_mode == 1u32 { 15.6 + spd_abs * 0.06 } else { 12.8 + spd_abs * 0.08 }
+                let ch = if w.cam_mode == 1u32 { 6.2 } else { 4.8 }
+                let anc_x = clx
+                let anc_y = w.cars[ci].y + 2.0
+                let anc_z = clz
+                let lat_off = -w.cars[ci].steer * 1.15
+                let raw_x = anc_x + std.f32.sin(w.cam_yaw) * cdist + cs_d * lat_off
+                let raw_y = w.cars[ci].y + ch + w.cam_pitch * 5.8
+                let raw_z = anc_z + std.f32.cos(w.cam_yaw) * cdist - sn_d * lat_off
+                let hit_arm = resolve_cam_spring_arm(w, anc_x, anc_y, anc_z, raw_x, raw_y, raw_z)
+                let arm_k = if hit_arm < w.cam_arm { (if dt * 22.0 > 1.0 { 1.0 } else { dt * 22.0 }) } else { (if dt * 5.5 > 1.0 { 1.0 } else { dt * 5.5 }) }
+                w.cam_arm += (hit_arm - w.cam_arm) * arm_k
+                let dcx = anc_x + (raw_x - anc_x) * w.cam_arm
+                let dcy_raw = anc_y + (raw_y - anc_y) * w.cam_arm
+                let dcz = anc_z + (raw_z - anc_z) * w.cam_arm
+                let min_gy = terrain_h_3d(dcx, dcz) + 1.05
+                let dcy = if dcy_raw < min_gy { min_gy } else { dcy_raw }
+                let k = if dt * 9.0 > 1.0 { 1.0 } else { dt * 9.0 }
+                w.cam_x += (dcx - w.cam_x) * k
+                w.cam_y += (dcy - w.cam_y) * k
+                w.cam_z += (dcz - w.cam_z) * k
+                look_x = clx + sn_d * 6.0
+                look_y = w.cars[ci].y + 1.9
+                look_z = clz + cs_d * 6.0
             }
-            let cdist = if w.cam_mode == 2u32 { 7.5 } else { 13.5 + spd_abs * 0.08 }
-            let ch = if w.cam_mode == 2u32 { 3.2 } else { 5.4 }
-            let dcx = clx + std.f32.sin(w.cam_yaw) * cdist
-            let dcy = w.cars[ci].y + ch + w.cam_pitch * 6.0
-            let dcz = clz + std.f32.cos(w.cam_yaw) * cdist
-            let k = if dt * 8.0 > 1.0 { 1.0 } else { dt * 8.0 }
-            w.cam_x += (dcx - w.cam_x) * k
-            w.cam_y += (dcy - w.cam_y) * k
-            w.cam_z += (dcz - w.cam_z) * k
-            look_x = clx
-            look_y = w.cars[ci].y + 1.8
-            look_z = clz
         } else {
             // On-Foot 3rd-Person Movement
             let fx = -std.f32.sin(w.cam_yaw)
@@ -1424,18 +1607,42 @@ pub fn step_world3d(
                 w.fire_cd = weapon_spec(w.weapon_id).fire_rate
             }
 
-            // Over-The-Shoulder / Third-Person Camera
-            let dist = if w.cam_mode == 1u32 { 5.2 } else { 8.4 }
-            let dcx = w.px + std.f32.sin(w.cam_yaw) * dist + std.f32.cos(w.cam_yaw) * 0.8
-            let dcy = w.py + 3.4 + w.cam_pitch * 4.5
-            let dcz = w.pz + std.f32.cos(w.cam_yaw) * dist - std.f32.sin(w.cam_yaw) * 0.8
-            let k = if dt * 11.0 > 1.0 { 1.0 } else { dt * 11.0 }
+            // M9 Over-The-Shoulder ADS Zoom + Raycast Spring-Arm Collision vs Buildings & Terrain!
+            let want_ads = ads_in || w.cam_mode == 1u32 || firing != 0u32 || w.recoil_t > 0.02
+            let t_ads = if want_ads { 1.0 } else { 0.0 }
+            w.ads_blend += (t_ads - w.ads_blend) * (if dt * 10.0 > 1.0 { 1.0 } else { dt * 10.0 })
+            if ads_in || w.cam_mode == 1u32 {
+                w.pyaw = std.f32.atan2(fx, fz)
+            }
+            let target_fov = 60.0 - w.ads_blend * 14.5 + (if boost && ml > 0.01 { 4.5 } else { 0.0 })
+            w.cam_fov += (target_fov - w.cam_fov) * (if dt * 8.5 > 1.0 { 1.0 } else { dt * 8.5 })
+
+            let base_dist = if w.cam_mode == 2u32 { 5.4 } else { 8.2 }
+            let dist = base_dist + (3.65 - base_dist) * w.ads_blend
+            let sh_off = 0.78 + 0.34 * w.ads_blend
+            let cam_h = (3.35 - 1.18 * w.ads_blend) + w.cam_pitch * (4.2 - 1.4 * w.ads_blend)
+            let anc_x = w.px + rx * (0.42 * w.ads_blend)
+            let anc_y = w.py + 1.72
+            let anc_z = w.pz + rz * (0.42 * w.ads_blend)
+            let raw_x = w.px + std.f32.sin(w.cam_yaw) * dist + std.f32.cos(w.cam_yaw) * sh_off
+            let raw_y = w.py + cam_h
+            let raw_z = w.pz + std.f32.cos(w.cam_yaw) * dist - std.f32.sin(w.cam_yaw) * sh_off
+            let hit_arm = resolve_cam_spring_arm(w, anc_x, anc_y, anc_z, raw_x, raw_y, raw_z)
+            let arm_k = if hit_arm < w.cam_arm { (if dt * 24.0 > 1.0 { 1.0 } else { dt * 24.0 }) } else { (if dt * 6.5 > 1.0 { 1.0 } else { dt * 6.5 }) }
+            w.cam_arm += (hit_arm - w.cam_arm) * arm_k
+            let dcx = anc_x + (raw_x - anc_x) * w.cam_arm
+            let dcy_raw = anc_y + (raw_y - anc_y) * w.cam_arm
+            let dcz = anc_z + (raw_z - anc_z) * w.cam_arm
+            let min_gy = terrain_h_3d(dcx, dcz) + 0.95
+            let dcy = if dcy_raw < min_gy { min_gy } else { dcy_raw }
+            let k = if dt * 13.0 > 1.0 { 1.0 } else { dt * 13.0 }
             w.cam_x += (dcx - w.cam_x) * k
             w.cam_y += (dcy - w.cam_y) * k
             w.cam_z += (dcz - w.cam_z) * k
-            look_x = w.px + fx * 18.0
-            look_y = w.py + 1.8 - w.cam_pitch * 10.0
-            look_z = w.pz + fz * 18.0
+            let rec_kick = w.recoil_t * 2.2
+            look_x = w.px + fx * 22.0 + rx * (0.45 * w.ads_blend)
+            look_y = w.py + 1.78 - w.cam_pitch * 11.0 + rec_kick
+            look_z = w.pz + fz * 22.0 + rz * (0.45 * w.ads_blend)
         }
 
         // AI Syndicate Enemies & Wingman Return Fire
@@ -1453,21 +1660,30 @@ pub fn step_world3d(
                 }
                 continue
             }
+            if w.enemies[e].hit_t > 0.0 {
+                w.enemies[e].hit_t = if w.enemies[e].hit_t > dt { w.enemies[e].hit_t - dt } else { 0.0 }
+            }
+            if w.enemies[e].aim_t > 0.0 {
+                w.enemies[e].aim_t = if w.enemies[e].aim_t > dt { w.enemies[e].aim_t - dt } else { 0.0 }
+            }
+            w.enemies[e].move_spd = 0.0
             let dx = w.px - w.enemies[e].x
             let dz = w.pz - w.enemies[e].z
             let d = std.f32.sqrt(dx * dx + dz * dz)
             if d < 76.0 {
                 near_hostiles += 1u32
                 w.enemies[e].yaw = std.f32.atan2(dx, dz)
-                if d > 18.0 {
+                if d > 18.0 && w.enemies[e].hit_t < 0.15 {
                     let es = if w.enemies[e].is_boss { 7.2 } else { 5.4 }
                     w.enemies[e].x += (dx / d) * es * dt
                     w.enemies[e].z += (dz / d) * es * dt
                     w.enemies[e].y = terrain_h_3d(w.enemies[e].x, w.enemies[e].z)
+                    w.enemies[e].move_spd = es
                 }
                 w.enemies[e].fire_cd -= dt
                 if w.enemies[e].fire_cd <= 0.0 && d < 62.0 {
                     w.enemies[e].fire_cd = if w.enemies[e].is_boss { 0.7 } else { 1.6 }
+                    w.enemies[e].aim_t = 0.75
                     fire_weapon_3d(mut w, w.enemies[e].x, w.enemies[e].y + 1.5, w.enemies[e].z, dx / d, 0.0, dz / d, if w.enemies[e].is_boss { 3u32 } else { 0u32 }, false)
                 }
                 if w.active_car < 0 && w.w_fire_cd <= 0.0 && d < 50.0 {
@@ -1520,6 +1736,7 @@ pub fn step_world3d(
                     hit = true
                     let dmg_taken = if w.active_car >= 0 { w.projs[i].dmg * 0.35 } else { w.projs[i].dmg }
                     w.core.hp -= dmg_taken
+                    w.hit_t = 0.38
                     if w.core.hp <= 0.0 {
                         // Player died -> ONLY event allowed to decrease Respect (proved by Blood pkg/verify!)
                         apply_death_respect_loss(mut w.core)
@@ -1856,16 +2073,26 @@ pub fn step_world3d(
         pack_car_3d(mut w, w.cars[ci])
     }
 
-    // Player (Tony / Ali) & AI Wingman (when on foot)
+    // M9 3D Golden Objective Beacon (Diegetic Waypoint Pillar + Ground Ring + Floating Diamond!)
+    let ob_y = terrain_h_3d(w.obj_x, w.obj_z)
+    let ob_pulse = 0.85 + 0.20 * std.f32.sin(w.time_s * 3.8)
+    push_dyn_m(mut w, MESH_CAPSULE, w.obj_x, ob_y + 0.16, w.obj_z, w.time_s * 1.4, 2.6 * ob_pulse, 0.10, 2.6 * ob_pulse, MAT_EMISSIVE, 1.0, 0.78, 0.22, 3.2)
+    push_dyn_m(mut w, MESH_COLUMN, w.obj_x, ob_y + 18.0, w.obj_z, w.time_s * 0.9, 0.22, 36.0, 0.22, MAT_EMISSIVE, 1.0, 0.82, 0.28, 2.1 * ob_pulse)
+    push_dyn_m(mut w, MESH_BEVEL_BOX, w.obj_x, ob_y + 5.8 + std.f32.sin(w.time_s * 3.0) * 0.55, w.obj_z, w.time_s * 2.4, 0.85, 1.35, 0.85, MAT_EMISSIVE, 1.0, 0.88, 0.34, 4.4)
+
+    // Player (Tony / Ali) & AI Wingman (when on foot) with live ADS, recoil & hit stagger!
     if w.active_car < 0 {
         let is_tony = match w.core.operator { .Tony => true, .Ali => false }
-        pack_character_3d(mut w, w.px, w.py, w.pz, w.pyaw, w.walk_speed, 0.0, if is_tony { 0.10 } else { 0.16 }, if is_tony { 0.13 } else { 0.24 }, if is_tony { 0.18 } else { 0.18 }, 1.08, false)
-        pack_character_3d(mut w, w.wx, w.wy, w.wz, w.wyaw, w.walk_speed * 0.9, 1.5, if is_tony { 0.16 } else { 0.10 }, if is_tony { 0.24 } else { 0.13 }, 0.18, 1.02, false)
+        let p_aim = if w.ads_blend > 0.05 { w.ads_blend } else if w.recoil_t > 0.01 { 0.85 } else { 0.0 }
+        let p_stg = if w.hit_t > 0.0 { w.hit_t / 0.38 } else { 0.0 }
+        let w_aim = if w.w_fire_cd > 0.15 { 0.9 } else { 0.0 }
+        pack_character_3d(mut w, w.px, w.py, w.pz, w.pyaw, w.walk_speed, 0.0, if is_tony { 0.10 } else { 0.16 }, if is_tony { 0.13 } else { 0.24 }, if is_tony { 0.18 } else { 0.18 }, 1.08, false, p_aim, p_stg)
+        pack_character_3d(mut w, w.wx, w.wy, w.wz, w.wyaw, w.walk_speed * 0.9, 1.5, if is_tony { 0.16 } else { 0.10 }, if is_tony { 0.24 } else { 0.13 }, 0.18, 1.02, false, w_aim, 0.0)
     }
 
     // Story Cast Actors (Nadine at Ahwet El Oumara, Col. Tarek at Sidon Sea Castle)
-    pack_character_3d(mut w, -124.0, terrain_h_3d(-124.0, 52.0) + 1.2, 52.0, -1.57, 0.0, 0.0, 0.68, 0.08, 0.24, 0.98, false)
-    pack_character_3d(mut w, -165.0, 3.8, 375.0, 1.57, 0.0, 0.0, 0.20, 0.26, 0.20, 1.04, false)
+    pack_character_3d(mut w, -124.0, terrain_h_3d(-124.0, 52.0) + 1.2, 52.0, -1.57, 0.0, 0.0, 0.68, 0.08, 0.24, 0.98, false, 0.0, 0.0)
+    pack_character_3d(mut w, -165.0, 3.8, 375.0, 1.57, 0.0, 0.0, 0.20, 0.26, 0.20, 1.04, false, 0.0, 0.0)
 
     // Syndicate Hostiles & Eliya Goldratt Boss (distance-culled at 260m for max FPS!)
     for e in 0u64..MAX_ENEMIES_3D {
@@ -1880,7 +2107,9 @@ pub fn step_world3d(
         } else {
             (0.22, 0.12, 0.18) // Harbor Cartel
         }
-        pack_character_3d(mut w, w.enemies[e].x, w.enemies[e].y, w.enemies[e].z, w.enemies[e].yaw, 4.0, e.to_f32(), er, eg, eb, if w.enemies[e].is_boss { 1.28 } else { 1.04 }, w.enemies[e].is_boss)
+        let e_aim = if w.enemies[e].aim_t > 0.0 { 1.0 } else { 0.0 }
+        let e_stg = if w.enemies[e].hit_t > 0.0 { w.enemies[e].hit_t / 0.44 } else { 0.0 }
+        pack_character_3d(mut w, w.enemies[e].x, w.enemies[e].y, w.enemies[e].z, w.enemies[e].yaw, w.enemies[e].move_spd, e.to_f32(), er, eg, eb, if w.enemies[e].is_boss { 1.28 } else { 1.04 }, w.enemies[e].is_boss, e_aim, e_stg)
     }
 
     // Simulate M8 GPU-Instanced Particles (Tire Smoke, Brass Casings, Impact Sparks, Dust)
@@ -1975,7 +2204,7 @@ pub fn step_world3d(
             let cr = 0.22 + ((pi * 17u32) % 7u32).to_f32() * 0.10
             let cg = 0.20 + ((pi * 29u32) % 7u32).to_f32() * 0.09
             let cb = 0.24 + ((pi * 43u32) % 7u32).to_f32() * 0.09
-            pack_character_3d(mut w, cx, cy, cz, if dir > 0.0 { 0.0 } else { 3.14159 }, 3.2, pf * 1.3, cr, cg, cb, 0.92, false)
+            pack_character_3d(mut w, cx, cy, cz, if dir > 0.0 { 0.0 } else { 3.14159 }, 3.2, pf * 1.3, cr, cg, cb, 0.92, false, 0.0, 0.0)
         }
     }
 
@@ -2179,6 +2408,8 @@ pub fn apply_world3d_action(mut w: World3D, cmd: u32, arg: i32) -> i32 {
                 w.cars[ci].speed = 0.0
             }
             w.region_id = rid
+            w.obj_x = rm.x
+            w.obj_z = rm.z
             w.banner_code = 1u32
             w.banner_arg = rid
             rid.to_i32()
@@ -2256,6 +2487,10 @@ pub fn read_world3d_stat(mut w: World3D, field: u32) -> i32 {
                 near
             }
         },
+        22u32 => w.obj_x.to_i32(),
+        23u32 => w.obj_z.to_i32(),
+        24u32 => w.cam_mode.to_i32(),
+        25u32 => (w.ads_blend * 100.0).to_i32(),
         _     => 0,
     }
 }
