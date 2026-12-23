@@ -3,9 +3,9 @@
 // Blood WASM runs 100% of the 3D Open-World Lebanon simulation, parses high-poly BM3D meshes
 // (Ferrari 458, 11K-tri Soldier, G-Class SUV, Poly Haven Cliffs & Cafe), and packs GPU buffers directly!
 
-import { CinemaAudio } from './audio.js?v=25';
-import { createWebGL2Backend } from './webgl2_backend.js?v=25';
-import { SPEAKERS, CLUES, STORY_CINEMATICS, STORY_MISSIONS } from './story_data.js?v=25';
+import { CinemaAudio } from './audio.js?v=26';
+import { createWebGL2Backend } from './webgl2_backend.js?v=26';
+import { SPEAKERS, CLUES, STORY_CINEMATICS, STORY_MISSIONS, DUO_SWITCH_BANTER, CRASH_BANTER, CRUISE_BANTER } from './story_data.js?v=26';
 
 const NUM_MESHES = 23;
 
@@ -57,19 +57,19 @@ const CUTSCENES = [
 ];
 
 const BMESH_STREAMS = [
-  { meshId: 3, url: './assets/meshes/ferrari_body.bmesh?v=25' },
-  { meshId: 4, url: './assets/meshes/ferrari_wheel.bmesh?v=25' },
-  { meshId: 8, url: './assets/meshes/lebanese_man.bmesh?v=25' },
-  { meshId: 21, url: './assets/meshes/lebanese_woman.bmesh?v=25' },
-  { meshId: 22, url: './assets/meshes/lebanese_suit.bmesh?v=25' },
-  { meshId: 9, url: './assets/meshes/suv_body.bmesh?v=25' },
-  { meshId: 2, url: './assets/meshes/cliff.bmesh?v=25' },
-  { meshId: 11, url: './assets/meshes/cafe.bmesh?v=25' },
-  { meshId: 13, url: './assets/meshes/street_lamp.bmesh?v=25' },
-  { meshId: 14, url: './assets/meshes/coastal_tree.bmesh?v=25' },
-  { meshId: 15, url: './assets/meshes/cedar_tree.bmesh?v=25' },
-  { meshId: 16, url: './assets/meshes/road_barrier.bmesh?v=25' },
-  { meshId: 17, url: './assets/meshes/bench.bmesh?v=25' },
+  { meshId: 3, url: './assets/meshes/ferrari_body.bmesh?v=26' },
+  { meshId: 4, url: './assets/meshes/ferrari_wheel.bmesh?v=26' },
+  { meshId: 8, url: './assets/meshes/lebanese_man.bmesh?v=26' },
+  { meshId: 21, url: './assets/meshes/lebanese_woman.bmesh?v=26' },
+  { meshId: 22, url: './assets/meshes/lebanese_suit.bmesh?v=26' },
+  { meshId: 9, url: './assets/meshes/suv_body.bmesh?v=26' },
+  { meshId: 2, url: './assets/meshes/cliff.bmesh?v=26' },
+  { meshId: 11, url: './assets/meshes/cafe.bmesh?v=26' },
+  { meshId: 13, url: './assets/meshes/street_lamp.bmesh?v=26' },
+  { meshId: 14, url: './assets/meshes/coastal_tree.bmesh?v=26' },
+  { meshId: 15, url: './assets/meshes/cedar_tree.bmesh?v=26' },
+  { meshId: 16, url: './assets/meshes/road_barrier.bmesh?v=26' },
+  { meshId: 17, url: './assets/meshes/bench.bmesh?v=26' },
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -161,9 +161,9 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
 
     const wave1 = [
       uploadOne('./assets/pbr/sky_sunset.jpg', skyArrTex, 0, 2048, 1024),
-      uploadOne('./assets/pbr/mat6_diff.jpg?v=25', diffArrTex, 6, 512, 512),
-      uploadOne('./assets/pbr/mat8_diff.jpg?v=25', diffArrTex, 8, 512, 512),
-      uploadOne('./assets/pbr/mat9_diff.jpg?v=25', diffArrTex, 9, 512, 512),
+      uploadOne('./assets/pbr/mat6_diff.jpg?v=26', diffArrTex, 6, 512, 512),
+      uploadOne('./assets/pbr/mat8_diff.jpg?v=26', diffArrTex, 8, 512, 512),
+      uploadOne('./assets/pbr/mat9_diff.jpg?v=26', diffArrTex, 9, 512, 512),
       ...[0, 1, 3, 4].flatMap((k) => [
         uploadOne(`./assets/pbr/mat${k}_diff.jpg`, diffArrTex, k, 512, 512),
         uploadOne(`./assets/pbr/mat${k}_nor.jpg`, norArrTex, k, 512, 512),
@@ -550,9 +550,9 @@ async function boot() {
   const forceGL = new URLSearchParams(location.search).get('backend') === 'webgl2';
 
   // 1. ZERO-WATERFALL PARALLEL BOOT
-  const wasmResP = fetch('./surface.wasm?v=25');
+  const wasmResP = fetch('./surface.wasm?v=26');
   const wasmModP = WebAssembly.compileStreaming
-    ? WebAssembly.compileStreaming(wasmResP).catch(() => fetch('./surface.wasm?v=25').then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b)))
+    ? WebAssembly.compileStreaming(wasmResP).catch(() => fetch('./surface.wasm?v=26').then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b)))
     : wasmResP.then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b));
 
   const tryWebGPUDevice = async () => {
@@ -572,8 +572,8 @@ async function boot() {
   const [mod, device, wgslCode, postCode] = await Promise.all([
     wasmModP,
     tryWebGPUDevice(),
-    !forceGL && navigator.gpu ? fetch('./webgpu/shaders.wgsl?v=25').then((r) => r.text()) : Promise.resolve(''),
-    !forceGL && navigator.gpu ? fetch('./webgpu/post.wgsl?v=25').then((r) => r.text()) : Promise.resolve(''),
+    !forceGL && navigator.gpu ? fetch('./webgpu/shaders.wgsl?v=26').then((r) => r.text()) : Promise.resolve(''),
+    !forceGL && navigator.gpu ? fetch('./webgpu/post.wgsl?v=26').then((r) => r.text()) : Promise.resolve(''),
   ]);
 
   const imports = {};
@@ -705,26 +705,126 @@ async function boot() {
   // Live Drive-and-Talk Subtitle Queue
   let subQueue = [];
   let subTimer = null;
+  let subLastItem = null;
   let lastStorySeq = -1;
   let lastCineKey = '';
+  let cineTurnIdx = 0;
+  let cineTurnTimer = null;
+  let lastCrashCount = 0;
+  let lastCrashBanterAt = 0;
+  let swapBanterIdx = 0;
+  let crashBanterIdx = 0;
+  let cruiseBanterIdx = 0;
+  let lastCruiseBanterAt = performance.now();
+
+  // Live Character Voice Cast (Web Speech Synthesis — guarded by userActivation & mute!)
+  function speakLine(spKey, text) {
+    try {
+      if (audio.muted || !('speechSynthesis' in window)) return;
+      if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+      const sp = SPEAKERS[spKey] || { pitch: 1.0, rate: 1.02, female: false };
+      window.speechSynthesis.cancel();
+      const utt = new SpeechSynthesisUtterance(text);
+      utt.pitch = sp.pitch ?? 1.0;
+      utt.rate = sp.rate ?? 1.02;
+      utt.volume = 0.88;
+      const voices = window.speechSynthesis.getVoices();
+      if (voices && voices.length) {
+        const eng = voices.filter((v) => /^en/i.test(v.lang));
+        const pool = eng.length ? eng : voices;
+        const pick = sp.female
+          ? pool.find((v) => /female|samantha|victoria|karen|zira|google us english/i.test(v.name)) || pool[0]
+          : pool.find((v) => /male|daniel|alex|david|fred|google uk english male/i.test(v.name)) || pool[0];
+        if (pick) utt.voice = pick;
+      }
+      window.speechSynthesis.speak(utt);
+    } catch (_) {}
+  }
 
   function pushSubtitles(lines) {
     if (!lines || !lines.length) return;
     subQueue = lines.slice();
+    subLastItem = null;
     clearTimeout(subTimer);
     playNextSubtitle();
   }
   function playNextSubtitle() {
     const bar = $('sub-bar');
-    if (!subQueue.length) { bar.classList.remove('show'); return; }
+    if (!subQueue.length) {
+      bar.classList.remove('show');
+      subLastItem = null;
+      return;
+    }
     const item = subQueue.shift();
-    const sp = SPEAKERS[item.sp] || { label: item.sp, color: '#fde68a' };
+    const sp = SPEAKERS[item.sp] || { label: item.sp, role: 'LEBANON', init: 'LB', color: '#fde68a', bg: '#334155' };
+    const prevEl = $('sub-prev');
+    if (subLastItem) {
+      const psp = SPEAKERS[subLastItem.sp] || { label: subLastItem.sp, color: '#94a3b8' };
+      $('sub-prev-sp').textContent = `${psp.label}:`;
+      $('sub-prev-sp').style.color = psp.color;
+      $('sub-prev-txt').textContent = subLastItem.text;
+      prevEl.classList.remove('hidden');
+    } else {
+      prevEl.classList.add('hidden');
+    }
+    $('sub-avatar').textContent = sp.init;
+    $('sub-avatar').style.background = sp.bg;
+    $('sub-avatar').style.borderColor = sp.color;
     $('sub-speaker').textContent = sp.label;
     $('sub-speaker').style.color = sp.color;
+    $('sub-role').textContent = sp.role;
     $('sub-text').textContent = item.text;
     bar.classList.add('show');
     if (item.sp === 'BENEFACTOR' || item.sp === 'TARIQ') audio.playRadioBeep();
-    subTimer = setTimeout(playNextSubtitle, 4800);
+    speakLine(item.sp, item.text);
+    subLastItem = item;
+    lastCruiseBanterAt = performance.now();
+    const ms = Math.max(3800, Math.min(6200, 2200 + item.text.length * 36));
+    subTimer = setTimeout(playNextSubtitle, ms);
+  }
+
+  function renderCineTurn(scId, shot, turnIdx) {
+    const shots = STORY_CINEMATICS[scId] || STORY_CINEMATICS[0];
+    const s = shots[shot] || shots[0];
+    const dlg = s.dialogue || [{ sp: 'TONY', text: '' }];
+    const ti = Math.max(0, Math.min(turnIdx, dlg.length - 1));
+    cineTurnIdx = ti;
+    const cur = dlg[ti];
+    const sp = SPEAKERS[cur.sp] || { label: cur.sp, role: 'LEBANON', init: 'LB', color: '#38bdf8', bg: '#1e293b' };
+    $('cs-shot-badge').textContent = `IN-ENGINE 3D CINEMATIC • SHOT ${shot + 1}/${shots.length}`;
+    $('cs-act').textContent = s.act;
+    $('cs-title').textContent = s.title;
+    $('cs-turn').textContent = `CONVERSATION ${ti + 1}/${dlg.length}`;
+    const prevEl = $('cs-prev');
+    if (ti > 0) {
+      const prev = dlg[ti - 1];
+      const psp = SPEAKERS[prev.sp] || { label: prev.sp, color: '#94a3b8' };
+      $('cs-prev-sp').textContent = `${psp.label}:`;
+      $('cs-prev-sp').style.color = psp.color;
+      $('cs-prev-txt').textContent = prev.text;
+      prevEl.classList.remove('hidden');
+    } else {
+      prevEl.classList.add('hidden');
+    }
+    $('cs-avatar').textContent = sp.init;
+    $('cs-avatar').style.background = sp.bg;
+    $('cs-avatar').style.borderColor = sp.color;
+    $('cs-speaker').textContent = sp.label;
+    $('cs-speaker').style.color = sp.color;
+    $('cs-role').textContent = sp.role;
+    $('cs-line').textContent = cur.text;
+    const moreInShot = ti + 1 < dlg.length;
+    $('btn-cs-next').textContent = moreInShot ? 'NEXT LINE ▶' : (shot + 1 < shots.length ? 'NEXT SHOT ▶' : 'PLAY WITH TONY & ALI ▶');
+    if (cur.sp === 'BENEFACTOR' || cur.sp === 'TARIQ') audio.playRadioBeep();
+    speakLine(cur.sp, cur.text);
+    clearTimeout(cineTurnTimer);
+    if (moreInShot) {
+      cineTurnTimer = setTimeout(() => {
+        if (stat(8) === 1 && stat(30) === 1 && stat(37) === scId && stat(38) === shot) {
+          renderCineTurn(scId, shot, ti + 1);
+        }
+      }, 3400);
+    }
   }
 
   function countBits(n) { let c = 0; for (let i = 0; i < 7; i++) if ((n >> i) & 1) c++; return c; }
@@ -743,18 +843,7 @@ async function boot() {
     $('hud').classList.toggle('hidden', m !== 2);
     if (m === 1) {
       if (stat(30) === 1) {
-        const scId = stat(37);
-        const shot = stat(38);
-        const shots = STORY_CINEMATICS[scId] || STORY_CINEMATICS[0];
-        const s = shots[shot] || shots[0];
-        const sp = SPEAKERS[s.speaker] || { label: s.speaker, color: '#38bdf8' };
-        $('cs-shot-badge').textContent = `IN-ENGINE 3D CINEMATIC • SHOT ${shot + 1}/${shots.length}`;
-        $('cs-act').textContent = s.act;
-        $('cs-title').textContent = s.title;
-        $('cs-speaker').textContent = sp.label;
-        $('cs-speaker').style.color = sp.color;
-        $('cs-line').textContent = s.line;
-        $('btn-cs-next').textContent = shot + 1 < shots.length ? 'NEXT SHOT ▶' : 'BEGIN MISSION ▶';
+        renderCineTurn(stat(37), stat(38), 0);
       } else {
         const idx = stat(14);
         const cs = CUTSCENES[idx] || CUTSCENES[0];
@@ -837,7 +926,7 @@ async function boot() {
     $('hud-cash').textContent = `$${cash.toLocaleString()}`;
     $('hud-stars').textContent = '★'.repeat(wanted) + '☆'.repeat(5 - wanted);
     $('hud-hp-fill').style.width = `${Math.max(0, Math.min(100, (hp / 120) * 100))}%`;
-    $('hud-op').textContent = storyOn ? 'SAMI' : (op === 0 ? 'TONY' : 'ALI');
+    $('hud-op').textContent = op === 0 ? 'TONY • ALI' : 'ALI • TONY';
     $('hud-weapon').textContent = WEAPONS[wid]?.short || '9MM';
     const reg = REGIONS[rid] || REGIONS[0];
     $('hud-region').textContent = inCar ? `${reg.name} • ${speedKmh} KM/H • G${audio.gear}` : reg.name;
@@ -930,16 +1019,37 @@ async function boot() {
   };
 
   const advanceCinematic = () => {
-    if (stat(30) === 1) act(13, 0);
-    else act(3, 0);
+    if (stat(30) === 1) {
+      const scId = stat(37);
+      const shot = stat(38);
+      const shots = STORY_CINEMATICS[scId] || STORY_CINEMATICS[0];
+      const dlg = (shots[shot] || shots[0]).dialogue || [];
+      if (cineTurnIdx + 1 < dlg.length) {
+        renderCineTurn(scId, shot, cineTurnIdx + 1);
+        return;
+      }
+      clearTimeout(cineTurnTimer);
+      act(13, 0);
+    } else {
+      act(3, 0);
+    }
     syncModeUI();
     refreshHud();
   };
 
   const skipCinematic = () => {
+    clearTimeout(cineTurnTimer);
+    try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (_) {}
     if (stat(30) === 1) act(14, 0);
     else act(1, 0);
     syncModeUI();
+    refreshHud();
+  };
+
+  const swapTonyAli = () => {
+    const o = act(9, 0);
+    showBanner(o === 0 ? 'TONY KHOURY' : 'ALI HADDAD', o === 0 ? 'LEAD DRIVER • ALI COVERING RIGHT FLANK' : 'FAST FLANKER • TONY RIDING SHOTGUN', o === 0 ? '#f8fafc' : '#4ade80');
+    pushSubtitles(DUO_SWITCH_BANTER[swapBanterIdx++ % DUO_SWITCH_BANTER.length]);
     refreshHud();
   };
 
@@ -955,6 +1065,7 @@ async function boot() {
   $('interact-pill').onclick = (ev) => { ev.stopPropagation(); audio.unlock(); act(12, 0); refreshHud(); };
   $('btn-fast-wp').onclick = () => { closeModals(); act(15, 0); showBanner('ARRIVED NEAR OBJECTIVE', 'FOLLOW GOLDEN BEACON', '#fbbf24'); refreshHud(); };
   $('btn-quick-menu').onclick = (ev) => { ev.stopPropagation(); $('quick-drawer').classList.toggle('hidden'); };
+  $('btn-q-swap').onclick = () => { closeModals(); audio.unlock(); swapTonyAli(); };
   $('btn-q-dossier').onclick = () => toggleModal('dossier-modal');
   $('btn-q-map').onclick = () => toggleModal('map-modal');
   $('btn-q-armory').onclick = () => toggleModal('armory-modal');
@@ -968,7 +1079,7 @@ async function boot() {
   };
   $('btn-q-story').onclick = () => { closeModals(); act(11, 0); syncModeUI(); refreshHud(); };
   $('btn-q-freeroam').onclick = () => { closeModals(); act(1, 0); syncModeUI(); refreshHud(); };
-  $('btn-q-audio').onclick = () => { audio.unlock(); $('btn-q-audio').textContent = audio.toggleMute() ? 'AUDIO: OFF' : 'AUDIO: ON'; };
+  $('btn-q-audio').onclick = () => { audio.unlock(); const off = audio.toggleMute(); if (off) { try { window.speechSynthesis?.cancel(); } catch (_) {} } $('btn-q-audio').textContent = off ? 'AUDIO: OFF' : 'AUDIO: ON'; };
   $('btn-unlock-all').onclick = () => { act(7, 0); renderArmoryModal(); refreshHud(); showBanner('ALL 10 WEAPONS UNLOCKED', 'RPG-7 EQUIPPED', '#4ade80'); };
   $('btn-close-map').onclick = closeModals;
   $('btn-close-armory').onclick = closeModals;
@@ -985,6 +1096,7 @@ async function boot() {
     if (m === 1 && k === 'escape') { skipCinematic(); return; }
     if (m !== 2) return;
     if (k === 'e') doContextInteract();
+    else if (k === 'tab') { ev.preventDefault(); swapTonyAli(); }
     else if (k === 'j') toggleModal('dossier-modal');
     else if (k === 'm') toggleModal('map-modal');
     else if (k === 'b') toggleModal('armory-modal');
@@ -1285,6 +1397,20 @@ async function boot() {
       envCode >> 10
     );
     window.__gm_audioState = audio.state;
+
+    // Live Reactive Tony <-> Ali Banter on Solid Crashes & Lebanon Road Trips!
+    const curCrashes = stat(43);
+    if (curCrashes > lastCrashCount) {
+      lastCrashCount = curCrashes;
+      if (curMode === 2 && (now - lastCrashBanterAt) > 9500) {
+        lastCrashBanterAt = now;
+        pushSubtitles(CRASH_BANTER[crashBanterIdx++ % CRASH_BANTER.length]);
+      }
+    }
+    if (curMode === 2 && !$('sub-bar').classList.contains('show') && (now - lastCruiseBanterAt) > 28000) {
+      lastCruiseBanterAt = now;
+      pushSubtitles(CRUISE_BANTER[cruiseBanterIdx++ % CRUISE_BANTER.length]);
+    }
 
     const bCode = stat(16);
     if (bCode) {

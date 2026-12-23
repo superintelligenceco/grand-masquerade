@@ -1,20 +1,73 @@
 // THE GRAND MASQUERADE — Narrative Director Script, 7-Clue Evidence Dossier,
-// 4 Live Multi-Shot 2.39:1 In-Engine Cinematics & 10-Mission Drive-and-Talk Subtitles.
-// ZERO EARLY SPOILERS: Eliya Goldratt is introduced casually in M01 as a polite cafe patron
-// paying for Uncle Fadi's coffee, operates anonymously as "ENCRYPTED RADIO" in Act II,
-// and is unmasked ONLY via Clue 7 (Uncle Fadi's 1998 Pier 4 tape) in Mission 08!
+// Multi-Turn Live 2.39:1 In-Engine Conversations & Tony + Ali Dynamic Banter.
+// ZERO EARLY SPOILERS: Eliya Goldratt greets Tony & Ali warmly at Cafe Al-Manara in M01,
+// operates anonymously as "ENCRYPTED RADIO" in Act II, and is unmasked ONLY via
+// Clue 7 (Uncle Fadi's 1998 Pier 4 tape) in Mission 08!
 
 export const SPEAKERS = {
-  SAMI:       { label: 'SAMI KHOURY',       color: '#f8fafc' },
-  NADIA:      { label: 'NADIA HADDAD',      color: '#fb7185' },
-  FADI:       { label: 'UNCLE FADI',        color: '#fbbf24' },
-  GOLDRATT:   { label: 'MR. GOLDRATT',      color: '#fde68a' },
-  ELIYA:      { label: 'ELIYA GOLDRATT',    color: '#f43f5e' },
-  TARIQ:      { label: 'CAPT. TARIQ',       color: '#60a5fa' },
-  KARIM:      { label: 'KARIM "THE TAILOR"',color: '#c084fc' },
-  BENEFACTOR: { label: 'ENCRYPTED RADIO',   color: '#2dd4bf' },
-  TAPE:       { label: '1998 CASSETTE TAPE',color: '#f97316' },
+  TONY:       { label: 'TONY KHOURY',        role: 'BEIRUT DRIVER',      init: 'TK', color: '#f8fafc', bg: '#1e3a5f', pitch: 0.94, rate: 1.03, female: false },
+  ALI:        { label: 'ALI HADDAD',         role: 'TONY’S PARTNER',     init: 'AH', color: '#4ade80', bg: '#14532d', pitch: 1.08, rate: 1.10, female: false },
+  NADIA:      { label: 'NADIA HADDAD',       role: 'PORT JOURNALIST',    init: 'NH', color: '#fb7185', bg: '#881337', pitch: 1.24, rate: 1.03, female: true  },
+  FADI:       { label: 'UNCLE FADI',         role: 'CAFÉ AL-MANARA',     init: 'UF', color: '#fbbf24', bg: '#78350f', pitch: 0.80, rate: 0.94, female: false },
+  GOLDRATT:   { label: 'ELIYA GOLDRATT',     role: 'BEIRUT FINANCIER',   init: 'EG', color: '#fde68a', bg: '#713f12', pitch: 0.82, rate: 0.92, female: false },
+  ELIYA:      { label: 'ELIYA GOLDRATT',     role: 'THE ARCHITECT',      init: 'EG', color: '#f43f5e', bg: '#881337', pitch: 0.82, rate: 0.92, female: false },
+  TARIQ:      { label: 'CAPT. TARIQ',        role: 'LEBANESE DARAK',     init: 'TM', color: '#60a5fa', bg: '#1e3a8a', pitch: 0.86, rate: 0.99, female: false },
+  KARIM:      { label: 'KARIM "THE TAILOR"', role: 'JOUNIEH FIXER',      init: 'KN', color: '#c084fc', bg: '#581c87', pitch: 1.02, rate: 1.05, female: false },
+  BENEFACTOR: { label: 'ENCRYPTED RADIO',    role: 'VHF CH. 7-ALPHA',    init: '??', color: '#2dd4bf', bg: '#134e4a', pitch: 0.82, rate: 0.92, female: false },
+  TAPE:       { label: '1998 CASSETTE TAPE', role: 'PIER 4 RECORDING',   init: '98', color: '#f97316', bg: '#7c2d12', pitch: 0.84, rate: 0.94, female: false },
 };
+
+// Live Tony <-> Ali reactive banter when switching operators ([Tab])!
+export const DUO_SWITCH_BANTER = [
+  [
+    { sp: 'TONY', text: 'You’re up, Ali — try not to scratch the G-Class this time.' },
+    { sp: 'ALI',  text: 'Relax habibi, I drive smoother than you with one hand on a manousheh.' },
+  ],
+  [
+    { sp: 'ALI',  text: 'Take the lead, Tony — you’ve got the cooler head when bullets fly.' },
+    { sp: 'TONY', text: 'Stay on my right shoulder, bro. Same as Hamra.' },
+  ],
+  [
+    { sp: 'TONY', text: 'Ali, eyes on the rooftops — Beirut likes surprises.' },
+    { sp: 'ALI',  text: 'Always got your back, Tony. Since day one.' },
+  ],
+];
+
+// Live Tony <-> Ali reactions when slamming a vehicle into walls or cars!
+export const CRASH_BANTER = [
+  [
+    { sp: 'ALI',  text: 'WALLAH TONY! Watch the limestone, bro — my ribs!' },
+    { sp: 'TONY', text: 'Tires broke loose on the salt! Hang on, Ali!' },
+  ],
+  [
+    { sp: 'TONY', text: 'Whoa — solid wall! You alright, Ali?' },
+    { sp: 'ALI',  text: 'I’m fine, I’m fine — tell Uncle Fadi we need a mechanic!' },
+  ],
+  [
+    { sp: 'ALI',  text: 'Ya zalameh, is this a shortcut or a demolition derby?!' },
+    { sp: 'TONY', text: 'Hey, we’re still moving, aren’t we?' },
+  ],
+];
+
+// Living-world Tony <-> Ali cruise banter while exploring Lebanon!
+export const CRUISE_BANTER = [
+  [
+    { sp: 'ALI',  text: 'Tony, be honest — did Eliya Goldratt seem too polite back at Fadi’s café?' },
+    { sp: 'TONY', text: 'Guys with ten-story towers in Solidere don’t remember your coffee order for free, Ali.' },
+  ],
+  [
+    { sp: 'TONY', text: 'Smell that sea breeze off Raouche. Nowhere on earth like Beirut at sunset.' },
+    { sp: 'ALI',  text: 'Yeah, well, when we finish this job, you’re buying knefeh for the whole street.' },
+  ],
+  [
+    { sp: 'ALI',  text: 'Remember when Nadia used to yell at us for racing up the Jounieh highway?' },
+    { sp: 'TONY', text: 'She’s your cousin, Ali — she’s still yelling at us, just with better journalism.' },
+  ],
+  [
+    { sp: 'TONY', text: 'Stick close, Ali. Whoever cleared Container 44-B owns half the checkpoints on this coast.' },
+    { sp: 'ALI',  text: 'Good. Then it’s Tony and Ali against the whole syndicate. Just how we like it.' },
+  ],
+];
 
 // 7-Piece Conspiracy Board — locked clues show ONLY redacted placeholders (ZERO spoilers!)
 export const CLUES = [
@@ -32,7 +85,7 @@ export const CLUES = [
     name: 'Cracked Cedar Wax Seal',
     mission: 'M02 · Ghost Ledger',
     surface: 'An authentic state customs brass die with a hairline crack across the left cedar branch — freshly used at a condemned notary.',
-    truth: 'Sami’s father, Georges Khoury, chipped this exact die struggling against two enforcers on Pier 4 in 1998.',
+    truth: 'Tony’s father, Georges Khoury, chipped this exact die struggling against two enforcers on Pier 4 in 1998.',
   },
   {
     bit: 3,
@@ -55,7 +108,7 @@ export const CLUES = [
     code: 'EXHIBIT 05',
     name: 'VHF Relay Frequency Log',
     mission: 'M05 · Switchback Frequency',
-    surface: 'Channel 7-Alpha — the encrypted radio frequency used by "The Benefactor" — bounces off a Beirut cultural foundation repeater.',
+    surface: 'Channel 7-Alpha — the encrypted radio frequency guiding Tony & Ali — bounces off a Beirut cultural foundation repeater.',
     truth: 'The repeater is licensed directly to Goldratt Heritage Trust, Eliya’s public philanthropic front.',
   },
   {
@@ -64,7 +117,7 @@ export const CLUES = [
     name: 'Baalbek Phantom Registry',
     mission: 'M06 · Pillars of Jupiter',
     surface: 'Eastern Gate Shipping owns zero vessels. Every shell account merges into one parent entity: Goldratt Heritage Trust.',
-    truth: 'The Benefactor was never helping Sami dismantle the cartel — he was using Sami to prune disloyal brokers.',
+    truth: 'The Benefactor was never helping Tony & Ali dismantle the cartel — he was using them to prune disloyal brokers.',
   },
   {
     bit: 7,
@@ -76,115 +129,149 @@ export const CLUES = [
   },
 ];
 
-// 4 Multi-Shot Live 2.39:1 In-Engine Cinematics (Camera flies through real 3D Lebanon with live cast!)
+// 4 Multi-Shot Live 2.39:1 In-Engine Cinematics — REAL BACK-AND-FORTH CONVERSATIONS!
 export const STORY_CINEMATICS = {
   0: [
     {
-      act: 'ACT I · THE MISSING MANIFEST',
-      title: 'CARDAMOM & SALT',
-      speaker: 'NADIA',
-      line: 'Beirut Corniche, golden hour. Container 44-B vanished off Pier 4 using a customs code decommissioned in 1998.',
+      act: 'ACT I · BEIRUT CORNICHE',
+      title: 'TONY & ALI AT SUNSET',
+      dialogue: [
+        { sp: 'ALI',  text: 'Wallah Tony, look at Raouche at golden hour. Tell me again why we don’t just buy a fishing boat and disappear.' },
+        { sp: 'TONY', text: 'Because every time we try to take a quiet afternoon, Ali, you double-park our G-Class in front of the Darak.' },
+        { sp: 'FADI', text: 'Yalla shabeb, enough arguing! Cardamom coffee’s on the table — and Nadia brought something from Pier 4.' },
+      ],
     },
     {
       act: 'ACT I · CAFÉ AL-MANARA',
-      title: 'A POLITE NEIGHBOR',
-      speaker: 'GOLDRATT',
-      line: '"Fadi, put Sami and Nadia’s coffee on my tab. Your heritage lease cleared this morning. Enjoy the afternoon, both of you."',
+      title: 'MR. ELIYA GOLDRATT',
+      dialogue: [
+        { sp: 'GOLDRATT', text: 'Ahlan Tony, Ali — still inseparable, I see. Fadi, put their coffees and Nadia’s on my tab. Your heritage lease cleared today.' },
+        { sp: 'TONY',     text: 'Appreciate it, Mr. Goldratt. Half of Beirut runs on your foundation checks these days.' },
+        { sp: 'ALI',      text: 'Five-thousand-dollar cream linen suit at a seaside café, Tony… and the guy still knows both our names.' },
+      ],
     },
     {
       act: 'ACT I · MISSION 01',
-      title: 'THE TRAIL BEGINS',
-      speaker: 'SAMI',
-      line: '"Polite guy. Now show me that Pier 4 manifest, Nadia — my father died on that exact dock in ’98."',
+      title: 'THE MISSING MANIFEST',
+      dialogue: [
+        { sp: 'NADIA', text: 'Guys, focus. Container 44-B vanished off Pier 4 using a customs override retired in 1998 — your dad’s old dock, Tony.' },
+        { sp: 'TONY',  text: 'Hold on. My father died on Pier 4 in ’98. Let’s check Nadia’s file with Uncle Fadi right now.' },
+        { sp: 'ALI',   text: 'Say the word, bro. Tony and Ali — wherever this leads, I’m riding shotgun.' },
+      ],
     },
   ],
   1: [
     {
-      act: 'ACT II · THE VELVET HAND',
-      title: 'JOUNIEH NEON BAY',
-      speaker: 'BENEFACTOR',
-      line: '"Your road north is clear, Sami. Find Karim ‘The Tailor’ under the casino strip. Tell him the velvet hand sent you."',
+      act: 'ACT II · JOUNIEH NEON BAY',
+      title: 'THE VOICE ON CHANNEL 7',
+      dialogue: [
+        { sp: 'BENEFACTOR', text: 'Your coastal road is clear, Tony and Ali. Find Karim “The Tailor” under the Jounieh casino strip.' },
+        { sp: 'ALI',        text: 'Yo Tony, how does a stranger on encrypted VHF know both our names and clear Darak checkpoints for us?' },
+        { sp: 'TONY',       text: 'I don’t trust him, Ali — but right now he’s the only one pointing us toward who owns Container 44-B.' },
+      ],
     },
     {
       act: 'ACT II · MISSION 04',
       title: 'THE TAILOR OF JOUNIEH',
-      speaker: 'KARIM',
-      line: '"You’re either very brave or terribly dressed, Sami Khoury. Keep your voice down — this whole bay has ears."',
+      dialogue: [
+        { sp: 'KARIM', text: 'Tony Khoury and Ali Haddad. Either you two are very brave or terribly dressed for a syndicate gala.' },
+        { sp: 'ALI',   text: 'Easy on the jacket, Karim — we came for the invitation list, not fashion advice.' },
+        { sp: 'TONY',  text: 'Keep your voice down, Ali. Talk to Karim — let’s see who’s hosting this Masquerade.' },
+      ],
     },
   ],
   2: [
     {
-      act: 'ACT III · THE UNMASKING',
+      act: 'ACT III · SIDON SEA CASTLE',
       title: 'TAPE NINETY-EIGHT',
-      speaker: 'FADI',
-      line: '"Forgive me, habibi. I hid this brass tin for twenty-eight years because I thought silence would keep you alive."',
+      dialogue: [
+        { sp: 'FADI',  text: 'Forgive me, Tony… Ali. I hid this brass tin under Café Al-Manara for 28 years because I thought silence would keep you boys alive.' },
+        { sp: 'TONY',  text: 'Uncle Fadi, what’s on that cassette? Is that my father’s voice from Pier 4?' },
+        { sp: 'TARIQ', text: 'Press play, Tony. Every redacted page in File 98-04 leads straight to this tape.' },
+      ],
     },
     {
       act: 'ACT III · PIER 4 REEL (1998)',
       title: 'THE VOICE ON THE RADIO',
-      speaker: 'TAPE',
-      line: 'GEORGES: "Put the wax die down, Eliya!" — ELIYA: "Pity, Georges. Honest men are rare. Clear the crane cable."',
+      dialogue: [
+        { sp: 'TAPE', text: 'GEORGES KHOURY: "Put the wax die down, Eliya! The port isn’t yours to sell!"' },
+        { sp: 'TAPE', text: 'ELIYA GOLDRATT: "Pity, Georges. Honest men are rare. Clear the crane cable."' },
+        { sp: 'ALI',  text: '…Wallah, freeze that tape! Tony — THAT’S THE EXACT VOICE FROM OUR CAR RADIO!!' },
+      ],
     },
     {
       act: 'ACT III · CONSPIRACY SOLVED',
-      title: 'BEHIND THE MASK',
-      speaker: 'SAMI',
-      line: '"The exact calm voice on my radio… ‘E.G.’… the philanthropist from Fadi’s café. It was Eliya Goldratt the entire time."',
+      title: 'ELIYA GOLDRATT UNMASKED',
+      dialogue: [
+        { sp: 'TONY',  text: '"E.G." on the manifest… the philanthropist buying our coffee at Fadi’s… the Benefactor on Channel 7. It was Eliya Goldratt.' },
+        { sp: 'ALI',   text: 'He played us to wipe out his rival brokers, Tony! And he’s holding Karim at the Sea Castle!' },
+        { sp: 'TARIQ', text: 'Then we end Eliya’s masquerade tonight, boys. Free Karim — then we hit his Beirut Citadel.' },
+      ],
     },
   ],
   3: [
     {
       act: 'ACT III · GRAND FINALE',
       title: 'THE GRAND MASQUERADE',
-      speaker: 'NADIA',
-      line: '"Signal’s hot, Sami. Plug my drive into Container 44-B’s terminal and every single ledger hits every newsroom in Lebanon."',
+      dialogue: [
+        { sp: 'NADIA', text: 'Signal’s hot, Tony and Ali! Plug my drive into Eliya’s atrium terminal and every ledger hits every newsroom in Lebanon!' },
+        { sp: 'ALI',   text: 'Look up at that obsidian tower, Tony. Remember when he paid for our cardamom coffee?' },
+        { sp: 'TONY',  text: 'Tonight we settle the tab, Ali. Together.' },
+      ],
     },
     {
       act: 'ACT III · CITADEL ATRIUM',
       title: 'THE MASK DROPS',
-      speaker: 'ELIYA',
-      line: '"Ah. Sami. You kept the appointment. Nations don’t survive on honesty — they survive on leverage. I cleared the board for you."',
+      dialogue: [
+        { sp: 'ELIYA', text: 'Ah. Tony and Ali. Always together, just like at Fadi’s café. Nations don’t survive on honesty — they survive on leverage.' },
+        { sp: 'TONY',  text: 'You murdered my father on Pier 4 and dressed it up as charity, Goldratt. We brought the 1998 tape.' },
+        { sp: 'ALI',   text: 'Your masquerade’s over, Eliya — Tariq’s Darak units already sealed every street around this tower!' },
+      ],
     },
     {
       act: 'ACT III · FINAL RECKONING',
-      title: 'ONE LAST AUDIT',
-      speaker: 'SAMI',
-      line: '"You groomed the wrong Khoury, Eliya. Tariq’s Darak units are sealing the block — and I brought the 1998 tape."',
+      title: 'TONY & ALI VS. THE SYNDICATE',
+      dialogue: [
+        { sp: 'ELIYA', text: 'Then let’s see how far brotherhood gets you against my private guard. Finish them!' },
+        { sp: 'ALI',   text: 'Take cover behind the marble pillars, Tony — I’ve got the left flank!' },
+        { sp: 'TONY',  text: 'Just like old times, Ali. Let’s bring him down!' },
+      ],
     },
   ],
 };
 
-// All 10 Story Missions + Stage Objectives, Drive-and-Talk Subtitles & Cliffhanger Hooks
+// All 10 Story Missions + Back-and-Forth Tony & Ali Conversations + Cliffhanger Hooks
 export const STORY_MISSIONS = [
   {
     id: 0, act: 'ACT I', title: 'CARDAMOM & SALT',
     rewardText: '+$500 · +100 RESPECT · 9MM PISTOL UNLOCKED',
-    hook: 'A courier van just pulled out of Zaitunay Marina carrying a sealed wooden crate toward Downtown.',
+    hook: 'A courier van just pulled out of Zaitunay Marina carrying a sealed crate toward Downtown Beirut.',
     stages: [
       {
-        obj: 'Talk to Uncle Fadi & Nadia at Cafe Al-Manara',
+        obj: 'Talk to Uncle Fadi & Nadia at Café Al-Manara',
         prompt: 'TALK TO FADI & NADIA',
         lines: [
-          { sp: 'FADI', text: 'Sit down, Sami. Two minutes with Nadia and you already look like you swallowed a customs audit.' },
-          { sp: 'NADIA', text: 'Container 44-B vanished off Pier 4 without a broken lock — stamped with a retired 1998 code.' },
-          { sp: 'SAMI', text: 'Walk up to the terrace and press [E] to check Nadia’s port file.' },
+          { sp: 'FADI',  text: 'Come over here, Tony and Ali — Nadia’s been pacing my veranda for an hour.' },
+          { sp: 'ALI',   text: 'She only paces like that when she found a story that’ll get us all arrested, Tony.' },
+          { sp: 'NADIA', text: 'Walk up and press [E] — I want you both to see this Pier 4 customs slip.' },
         ],
       },
       {
-        obj: 'Drive Nadia along the Corniche to Raouche Overlook',
+        obj: 'Drive along the Corniche to Raouche Overlook',
         prompt: '',
         lines: [
-          { sp: 'SAMI', text: 'Hop in the car beside the cafe ([E]) — let’s cruise past Pigeon Rocks before rush hour.' },
-          { sp: 'NADIA', text: 'Wait… Georges Khoury worked Pier 4 in ’98? Sami, I didn’t know. We can drop this right now.' },
-          { sp: 'SAMI', text: 'No. Pull up by Raouche Overlook — I want eyes on Zaitunay Marina from the ridge.' },
+          { sp: 'NADIA', text: 'Container 44-B cleared Beirut Port with a 1998 override code — right where your father worked, Tony.' },
+          { sp: 'TONY',  text: 'Hop in our G-Class beside the café ([E]), Ali. Let’s roll down the Corniche to Raouche Overlook.' },
+          { sp: 'ALI',   text: 'Right behind you, bro. And remember — real solid walls out here, don’t clip the limestone!' },
         ],
       },
       {
         obj: 'Inspect Locker 14 at Zaitunay Marina Promenade',
         prompt: 'SEARCH LOCKER 14',
         lines: [
-          { sp: 'SAMI', text: 'White cabin cruiser on Slip 9, no transponder. Nadia says the carbon slip is in Locker 14.' },
-          { sp: 'NADIA', text: 'Grab that manifest before shift change — press [E] at the golden beacon on the marina.' },
+          { sp: 'ALI',   text: 'There’s the white yacht Nadia texted about — Slip 9, transponder off.' },
+          { sp: 'TONY',  text: 'Nadia says the carbon manifest is stashed inside Locker 14. Cover me while I check it ([E]).' },
+          { sp: 'NADIA', text: 'Check the initials at the bottom of that slip — "E.G." Who still uses a 1998 seal?' },
         ],
       },
     ],
@@ -192,38 +279,40 @@ export const STORY_MISSIONS = [
   {
     id: 1, act: 'ACT I', title: 'GHOST LEDGER',
     rewardText: '+$850 · +150 RESPECT · MP5 SMG UNLOCKED',
-    hook: 'Capt. Tariq Mansour texts from the north Darak Checkpoint: "Come alone after dark. Bring the stamp."',
+    hook: 'Capt. Tariq Mansour texts Tony & Ali from the Darak Checkpoint: "Come after dark. Bring that wax stamp."',
     stages: [
       {
-        obj: 'Drive to Downtown Courthouse Notary Plaza',
+        obj: 'Drive to Downtown Beirut Courthouse Plaza',
         prompt: '',
         lines: [
-          { sp: 'SAMI', text: 'Only signature on Container 44-B’s waiver is two initials: "E.G." — Eastern Gate Shipping?' },
-          { sp: 'NADIA', text: 'Their courier van just parked by the old limestone courthouse downtown. Don’t spook them.' },
+          { sp: 'ALI',   text: '"E.G." on Container 44-B’s slip… Eastern Gate Shipping, right Tony?' },
+          { sp: 'TONY',  text: 'Maybe. Nadia tracked their courier van straight to the old Courthouse notary downtown.' },
+          { sp: 'NADIA', text: 'Be careful, you two — press [Tab] anytime if you want Ali taking point.' },
         ],
       },
       {
         obj: 'Inspect the Notary Wax Seal on the Courthouse Steps',
         prompt: 'INSPECT WAX SEAL',
         lines: [
-          { sp: 'SAMI', text: 'Fresh sealing wax — still warm. And a brass state customs die with a hairline crack across the cedar.' },
-          { sp: 'SAMI', text: 'Press [E] to bag the brass die. Wait… unmarked sedans just boxed in the plaza!' },
+          { sp: 'TONY', text: 'Wax is still warm, Ali. A brass state customs die with a hairline crack across the cedar.' },
+          { sp: 'ALI',  text: 'Wait… Tony, black sedans just blocked the plaza exit! Grab the seal ([E])!' },
         ],
       },
       {
         obj: 'Clear the 4 Syndicate Enforcers (Use Cover!)',
         prompt: '',
         lines: [
-          { sp: 'SAMI', text: 'Four armed men over a brass stamp! Use the concrete barriers and marble columns for cover!' },
-          { sp: 'NADIA', text: 'They’re shooting to bury this, Sami! Neutralize all four gunmen!' },
+          { sp: 'ALI',  text: 'Four armed gunmen over a brass stamp! Get behind the stone pillars, Tony!' },
+          { sp: 'TONY', text: 'Covering you, Ali! Take them down cleanly — watch the crossfire!' },
         ],
       },
       {
-        obj: 'Return the Cracked Seal to Uncle Fadi at Cafe Al-Manara',
+        obj: 'Return the Cracked Seal to Uncle Fadi at Café Al-Manara',
         prompt: '',
         lines: [
-          { sp: 'SAMI', text: 'Plaza’s clear. Driving this cracked brass die straight back to Uncle Fadi.' },
-          { sp: 'FADI', text: 'Your father chipped that cedar branch fighting two men on Pier 4 in ’98. Call Tariq at the checkpoint.' },
+          { sp: 'TONY', text: 'Plaza’s clear. You hit, Ali?' },
+          { sp: 'ALI',  text: 'Not a scratch, bro. Let’s drive this cracked brass seal back to Uncle Fadi — he’ll recognize it.' },
+          { sp: 'FADI', text: 'Ya Allah… your father chipped that exact cedar branch fighting two men on Pier 4 in ’98.' },
         ],
       },
     ],
@@ -231,70 +320,71 @@ export const STORY_MISSIONS = [
   {
     id: 2, act: 'ACT I', title: 'CHECKPOINT 98',
     rewardText: '+$1,200 · +200 RESPECT · PUMP SHOTGUN UNLOCKED',
-    hook: 'An unknown calm voice cuts onto Sami’s encrypted car radio as police sirens fade behind him…',
+    hook: 'As Tony & Ali race north out of Beirut, a calm velvet voice hijacks their car radio on Channel 7…',
     stages: [
       {
         obj: 'Drive north to the Darak Corniche Checkpoint',
         prompt: '',
         lines: [
-          { sp: 'SAMI', text: 'Sodium streetlights, empty highway. Tariq never asks for midnight favors unless brass is dirty.' },
-          { sp: 'TARIQ', text: 'Kill your high beams before the concrete barriers, Khoury. Meet me by the cruiser.' },
+          { sp: 'TONY',  text: 'Midnight on the Corniche. Uncle Fadi said Captain Tariq hid the original 1998 file.' },
+          { sp: 'ALI',   text: 'Tariq used to bust us for street-racing in Gemmayzeh — weird seeing him on our side.' },
+          { sp: 'TARIQ', text: 'Kill your high beams before the barriers, Tony and Ali. Meet me by the Darak cruiser.' },
         ],
       },
       {
         obj: 'Speak with Captain Tariq Mansour [E]',
         prompt: 'TALK TO CAPT. TARIQ',
         lines: [
-          { sp: 'TARIQ', text: 'That cracked die matches Exhibit 4 from File 98-04 — your father’s "crane accident."' },
-          { sp: 'TARIQ', text: 'Every signature was redacted by a civilian patron. Press [E] — wait, headlights jumping the median!' },
+          { sp: 'TARIQ', text: 'File 98-04 — your father’s "crane accident." Every signature was wiped by a high-level civilian patron.' },
+          { sp: 'ALI',   text: 'Wait — headlights jumping the median! Hit squad, Tony!' },
         ],
       },
       {
-        obj: 'Defend Capt. Tariq & Eliminate the 5-Man Hit Squad',
+        obj: 'Repel the 5-Man Syndicate Hit Squad',
         prompt: '',
         lines: [
-          { sp: 'TARIQ', text: 'Use the concrete Jersey barriers! Five hitters with no plates trying to burn the booth!' },
-          { sp: 'SAMI', text: 'Stay down, Captain — I’ve got the flank!' },
+          { sp: 'TARIQ', text: 'Take the Jersey barriers for cover, boys! Don’t let them burn File 98-04!' },
+          { sp: 'TONY',  text: 'Ali, flush them on the right! Five hostiles — clear the checkpoint!' },
         ],
       },
       {
-        obj: 'Escape North to Jounieh Bay Overlook',
+        obj: 'Escape north along the coastal highway to Jounieh Bay',
         prompt: '',
         lines: [
-          { sp: 'TARIQ', text: 'Fake APB just hit your plates! Punch it north toward Jounieh Bay!' },
-          { sp: 'BENEFACTOR', text: 'Sami Khoury. Breathe. Your road ahead is clear. Call me a friend of order.' },
-          { sp: 'BENEFACTOR', text: 'Those men belong to greedy brokers who stole 44-B. Find Karim "The Tailor" in Jounieh.' },
+          { sp: 'ALI',        text: 'Checkpoint’s clear! Punch the nitro north toward Jounieh before backup shows up!' },
+          { sp: 'BENEFACTOR', text: 'Impressive work, Tony and Ali. I’ve cleared the road to Jounieh. Meet Karim "The Tailor" under the neon strip.' },
+          { sp: 'TONY',       text: '…Who the hell just hacked our VHF radio?! And how does he know our names, Ali?' },
         ],
       },
     ],
   },
   {
     id: 3, act: 'ACT II', title: 'THE TAILOR OF JOUNIEH',
-    rewardText: '+$1,500 · +220 RESPECT · AK-47 RIFLE UNLOCKED',
-    hook: 'The cornered accountant gasps: "The Benefactor promised us immunity! Why did he send YOU?!"',
+    rewardText: '+$1,500 · +220 RESPECT · AK-47 UNLOCKED',
+    hook: 'The gold gala invite points to an encrypted VHF tower high above Byblos Crusader Citadel.',
     stages: [
       {
-        obj: 'Confront Karim "The Tailor" on Jounieh Strip [E]',
-        prompt: 'CONFRONT KARIM',
+        obj: 'Talk to Karim "The Tailor" Nassar under the Jounieh Strip',
+        prompt: 'TALK TO KARIM',
         lines: [
-          { sp: 'BENEFACTOR', text: 'Park by the neon strip, Sami. Karim launders invitations for everyone who matters on this coast.' },
-          { sp: 'KARIM', text: 'If the velvet hand sent you, keep your voice down. Press [E] and step into the alley.' },
+          { sp: 'KARIM', text: 'Tony and Ali — if the Benefactor sent you, step out of the headlights and talk ([E]).' },
+          { sp: 'ALI',   text: 'Guy talks like he’s selling bespoke tuxedos to the CIA, Tony.' },
         ],
       },
       {
-        obj: 'Recover the Gold Envelope from Karim’s Cabinet [E]',
-        prompt: 'INSPECT CABINET',
+        obj: 'Inspect the Gold Gala Invite inside Karim’s Atelier',
+        prompt: 'INSPECT GALA INVITE',
         lines: [
-          { sp: 'KARIM', text: 'Third drawer — heavy ivory cardstock stamped with a gold cedar crest. Grab it fast!' },
-          { sp: 'SAMI', text: '"The Grand Masquerade — Sidon Sea Citadel." Damn — their accountant just bolted north!' },
+          { sp: 'KARIM', text: 'Look at the wax crest on this invite: "The Grand Masquerade — Sidon Sea Citadel."' },
+          { sp: 'TONY',  text: 'Same cracked cedar seal as my father’s die, Ali! Press [E] to log it in our dossier.' },
         ],
       },
       {
-        obj: 'Intercept the Fleeing Accountant on the Coastal Highway',
+        obj: 'Intercept the Syndicate Accountant on the Coastal Highway',
         prompt: '',
         lines: [
-          { sp: 'KARIM', text: 'Box him in before Byblos! He has the transfer code for their mountain relay!' },
-          { sp: 'SAMI', text: 'Hold it! Wait… you just said The Benefactor promised YOU immunity?!' },
+          { sp: 'ALI',  text: 'Karim says the syndicate accountant just bolted north toward Byblos in a dark sedan!' },
+          { sp: 'TONY', text: 'Get in the Ferrari or G-Class — let’s chase him down before he crosses the coastal tunnel!' },
         ],
       },
     ],
@@ -302,30 +392,30 @@ export const STORY_MISSIONS = [
   {
     id: 4, act: 'ACT II', title: 'SWITCHBACK FREQUENCY',
     rewardText: '+$1,800 · +250 RESPECT · FRAG GRENADES UNLOCKED',
-    hook: 'Nadia calls trembling: "Sami… that cultural trust funding the radio repeater pays my newspaper’s legal defense."',
+    hook: 'The VHF repeater log traces straight to a Beirut philanthropic trust — Nadia wants Tony & Ali in Zahle.',
     stages: [
       {
-        obj: 'Drive at Dawn to Byblos Crusader Citadel',
+        obj: 'Drive at dawn to Byblos Crusader Citadel',
         prompt: '',
         lines: [
-          { sp: 'BENEFACTOR', text: 'Ignore a panicked thief’s lies, Sami. Follow the convoy north to Byblos Citadel.' },
-          { sp: 'SAMI', text: 'You’ve got eyes on every road from Beirut to Keserwan. Who pays for your relay towers?' },
+          { sp: 'TONY', text: 'Dawn over Byblos. The accountant dropped a radio key pointing to a relay dish at the Crusader Citadel.' },
+          { sp: 'ALI',  text: 'We crack that frequency, Tony, we finally learn who this "Benefactor" actually is.' },
         ],
       },
       {
-        obj: 'Clear the 5 Syndicate Guards at Byblos Courtyard',
+        obj: 'Clear the 5 Relay Guards at Byblos Citadel',
         prompt: '',
         lines: [
-          { sp: 'SAMI', text: 'Five guards burning shipping ledgers in oil drums! Clear the stone courtyard!' },
-          { sp: 'BENEFACTOR', text: 'Clean work, Sami. Now smash the VHF radio box too — leave no loose ends.' },
+          { sp: 'ALI',  text: 'Five mercenaries guarding the stone walls — use the ancient arches for cover, Tony!' },
+          { sp: 'TONY', text: 'Moving up on your mark, Ali!' },
         ],
       },
       {
-        obj: 'Inspect the Encrypted VHF Repeater Instead of Burning It [E]',
-        prompt: 'READ VHF LOG',
+        obj: 'Inspect the Encrypted VHF Repeater [E]',
+        prompt: 'DECODE VHF LOG',
         lines: [
-          { sp: 'SAMI', text: 'Smash it? Not a chance. Let’s see where your signal really bounces, "Benefactor."' },
-          { sp: 'SAMI', text: 'Channel 7-Alpha… licensed to a Beirut cultural trust. And they just dispatched trucks east to Baalbek.' },
+          { sp: 'TONY', text: 'Channel 7-Alpha bounces straight through a Beirut cultural foundation repeater.' },
+          { sp: 'ALI',  text: 'Wait… a charity foundation? Grab that frequency log ([E]) and let’s call Nadia!' },
         ],
       },
     ],
@@ -333,38 +423,38 @@ export const STORY_MISSIONS = [
   {
     id: 5, act: 'ACT II', title: 'PILLARS OF JUPITER',
     rewardText: '+$2,100 · +280 RESPECT · SVD SNIPER UNLOCKED',
-    hook: 'The Benefactor’s voice turns glacial on the open radio: "Don’t make me close both Khoury files."',
+    hook: 'Every shell company merges into Goldratt Heritage Trust — and Container 44-B just arrived in Tripoli Port.',
     stages: [
       {
-        obj: 'Rendezvous with Nadia at Zahle Cedar Safehouse [E]',
-        prompt: 'MEET NADIA',
+        obj: 'Meet Nadia at the Zahle Cedar Safehouse',
+        prompt: 'TALK TO NADIA',
         lines: [
-          { sp: 'NADIA', text: 'Drive up the Mount Lebanon pass to Zahle. The cedar forest hides our safehouse.' },
-          { sp: 'NADIA', text: 'Their trucks just unloaded beneath the Roman columns of Baalbek an hour ago.' },
+          { sp: 'NADIA', text: 'Tony! Ali! Thank God you made it up Mount Lebanon — look at the shell registry I pulled.' },
+          { sp: 'ALI',   text: 'She’s got three laptops open and six cups of coffee, Tony. This is big.' },
         ],
       },
       {
-        obj: 'Infiltrate the Temple of Jupiter Ruins in Baalbek',
+        obj: 'Drive into the Bekaa Valley to Baalbek Temple of Jupiter',
         prompt: '',
         lines: [
-          { sp: 'SAMI', text: 'Two thousand years of Roman sandstone, and they’re using it as a bond warehouse.' },
-          { sp: 'BENEFACTOR', text: 'You took an unscheduled detour east, Sami. I didn’t ask you to visit Baalbek.' },
+          { sp: 'TONY', text: 'The syndicate’s physical ledger is stored beneath the Roman columns at Baalbek.' },
+          { sp: 'ALI',  text: 'Highway’s wide open through the Bekaa Valley — let’s fly, Tony!' },
         ],
       },
       {
-        obj: 'Neutralize the 5 Vault Guards Among the Roman Columns',
+        obj: 'Neutralize the 5 Bekaa Syndicate Guards',
         prompt: '',
         lines: [
-          { sp: 'SAMI', text: 'Your men opened fire the second they saw my headlights, Benefactor!' },
-          { sp: 'NADIA', text: 'Use those colossal travertine pillars as cover! Five shooters around the crates!' },
+          { sp: 'ALI',  text: 'Syndicate shooters between the Roman pillars! Watch those sightlines, Tony!' },
+          { sp: 'TONY', text: 'Use the limestone columns as cover — clear all five!' },
         ],
       },
       {
-        obj: 'Inspect the Container 44-B Shadow Registry [E]',
-        prompt: 'INSPECT REGISTRY',
+        obj: 'Inspect the Shadow Registry beneath the Temple [E]',
+        prompt: 'INSPECT LEDGER',
         lines: [
-          { sp: 'SAMI', text: 'Eastern Gate owns zero ships. Every shell account merges into… Goldratt Heritage Trust?!' },
-          { sp: 'BENEFACTOR', text: 'Leave the ledger in the stones, Sami. I let you live out of fondness for your father.' },
+          { sp: 'TONY',  text: 'Eastern Gate Shipping doesn’t own a single boat, Ali. Every shell leads to one name…' },
+          { sp: 'NADIA', text: 'Goldratt Heritage Trust?! Wait — Eliya Goldratt from Uncle Fadi’s café?!' },
         ],
       },
     ],
@@ -372,61 +462,61 @@ export const STORY_MISSIONS = [
   {
     id: 6, act: 'ACT II', title: 'RED DUST RUNWAY',
     rewardText: '+$2,500 · +300 RESPECT · AUTO SHOTGUN UNLOCKED',
-    hook: 'Uncle Fadi calls breathless from Sidon: "They cleared out Café Al-Manara. Come south — I dug up the 1998 tape."',
+    hook: 'Uncle Fadi calls in tears: "Bring Ali and meet Tariq at Sidon Sea Castle. I have a tape from 1998."',
     stages: [
       {
-        obj: 'Intercept Container 44-B Crates at Tripoli Port Yard',
+        obj: 'Intercept Container 44-B at Tripoli Port Container Yard',
         prompt: '',
         lines: [
-          { sp: 'NADIA', text: 'Goldratt’s cleanup crew is moving the 44-B crates through Tripoli Port containers right now!' },
-          { sp: 'SAMI', text: 'Pinning the throttle! If those bearer bonds leave the port, nobody touches him!' },
+          { sp: 'BENEFACTOR', text: 'Well done clearing Baalbek, Tony and Ali. Now finish the brokers at Tripoli Port.' },
+          { sp: 'ALI',        text: 'He’s using us like his personal clean-up crew, Tony! Let’s hit Tripoli and take 44-B ourselves!' },
         ],
       },
       {
-        obj: 'Eliminate the 6 Mercenaries in the Container Yard',
+        obj: 'Clear the 6 Port Mercenaries among the Shipping Containers',
         prompt: '',
         lines: [
-          { sp: 'SAMI', text: 'They shipped the main vault south — left a six-man kill team among the steel containers!' },
-          { sp: 'NADIA', text: 'Watch the heavy with ballistic plates! Clear the yard and get back to Zahle!' },
+          { sp: 'TONY', text: 'Six mercenaries around Container 44-B! Use the steel containers for hard cover, Ali!' },
+          { sp: 'ALI',  text: 'Watch the heavy gunner by the blue stack — I’m flanking!' },
         ],
       },
       {
-        obj: 'Evacuate Back to Zahle Cedar Forest',
+        obj: 'Evacuate back to Nadia’s Zahle Safehouse',
         prompt: '',
         lines: [
-          { sp: 'FADI', text: 'Sami… they raided Café Al-Manara. I’m hiding with Tariq at Sidon Sea Castle.' },
-          { sp: 'FADI', text: 'Bring the Baalbek ledger before sunset. I finally dug up the magnetic tape from 1998.' },
+          { sp: 'TONY', text: 'Container 44-B is empty — just shredded archive servers. Let’s get back to Zahle fast.' },
+          { sp: 'FADI', text: 'Tony, Ali — come straight to Sidon Sea Castle after Zahle. It’s time you heard the 1998 tape.' },
         ],
       },
     ],
   },
   {
     id: 7, act: 'ACT III', title: 'TAPE NINETY-EIGHT',
-    rewardText: '+$2,000 · +320 RESPECT · PKM LMG UNLOCKED · DOSSIER 7/7',
-    hook: 'Karim calls whispering in panic: "Goldratt locked me on the Sea Castle barge — and I hold the Vault keycard!"',
+    rewardText: '+$2,000 · +320 RESPECT · PKM LMG UNLOCKED',
+    hook: 'Eliya Goldratt’s private guards have seized Karim Nassar inside Sidon’s offshore Crusader Sea Castle!',
     stages: [
       {
-        obj: 'Drive South to Sidon Crusader Sea Castle Entrance',
+        obj: 'Drive south to Sidon Sea Castle Causeway',
         prompt: '',
         lines: [
-          { sp: 'NADIA', text: 'If Goldratt owns Eastern Gate, why did he sit at Fadi’s café buying us coffee two days ago?' },
-          { sp: 'SAMI', text: 'Because he wanted to look me in the eye before handing me a leash. And I shook his hand.' },
+          { sp: 'TONY', text: 'Uncle Fadi and Captain Tariq are waiting on the stone causeway in Sidon.' },
+          { sp: 'ALI',  text: 'Whatever’s on that 1998 tape, bro… you’re not listening to it alone.' },
         ],
       },
       {
-        obj: 'Play Uncle Fadi’s 1998 Pier 4 Cassette Tape [E]',
+        obj: 'Listen to Uncle Fadi’s 1998 Pier 4 Tape [E]',
         prompt: 'PLAY 1998 TAPE',
         lines: [
-          { sp: 'TARIQ', text: 'The charter bond shipment landed off Sidon an hour ago. Press [E] — play the reel, Fadi.' },
-          { sp: 'TAPE', text: 'ELIYA: "Pity, Georges. Honest men are rare. Clear the crane cable."' },
+          { sp: 'FADI', text: 'Press [E], Tony. Hear the man who smiled at you over coffee at Café Al-Manara.' },
+          { sp: 'ALI',  text: 'Eliya Goldratt… the Benefactor… the man who killed your father. Wallah, he’s finished.' },
         ],
       },
       {
-        obj: 'Scout the Crusader Sea Castle Courtyard [E]',
-        prompt: 'SCOUT CAUSEWAY',
+        obj: 'Scout the Offshore Sea Castle Jetty [E]',
+        prompt: 'SCOUT CASTLE JETTY',
         lines: [
-          { sp: 'SAMI', text: 'Black yachts under floodlights. Gold masks on the guest list.' },
-          { sp: 'KARIM', text: 'Sami! Goldratt knows I leaked the invite! His men are scuttling my barge at midnight — help!' },
+          { sp: 'TARIQ', text: 'Goldratt’s men grabbed Karim "The Tailor" before he could testify. He’s inside the Sea Castle.' },
+          { sp: 'TONY',  text: 'Walk down the causeway and check the gate ([E]) — tonight we take Karim back.' },
         ],
       },
     ],
@@ -434,69 +524,71 @@ export const STORY_MISSIONS = [
   {
     id: 8, act: 'ACT III', title: 'CAUSEWAY OF GHOSTS',
     rewardText: '+$3,000 · +360 RESPECT · M79 LAUNCHER UNLOCKED',
-    hook: 'Karim hands over the Sovereign Vault keycard. Eliya Goldratt is hosting the gala inside his Beirut Citadel!',
+    hook: 'Karim hands Tony & Ali the Citadel keycard: "Eliya’s waiting in his ivory tuxedo at the Beirut Waterfront."',
     stages: [
       {
-        obj: 'Storm the Moonlit Causeway — Clear 6 Elite Guards',
+        obj: 'Assault Sidon Sea Castle & Clear 6 Elite Guards',
         prompt: '',
         lines: [
-          { sp: 'TARIQ', text: 'My loyal Darak squad sealed the highway, Sami. Get Karim off that Crusader jetty!' },
-          { sp: 'KARIM', text: 'Behind the ashlar stone walls! Six guards with carbines!' },
+          { sp: 'ALI',  text: 'Six of Goldratt’s elite guards holding the moonlit causeway! Ready, Tony?!' },
+          { sp: 'TONY', text: 'Always ready, Ali. Push up the stone bridge and clear them out!' },
         ],
       },
       {
-        obj: 'Free Karim & Take the Sovereign Vault Keycard [E]',
+        obj: 'Free Karim "The Tailor" inside the Sea Castle [E]',
         prompt: 'FREE KARIM',
         lines: [
-          { sp: 'KARIM', text: 'You actually came back for a rat in a navy suit. Press [E] — take the Sovereign Vault bypass key!' },
-          { sp: 'KARIM', text: 'Goldratt flew back to his obsidian Citadel Tower in Beirut in an ivory tuxedo!' },
+          { sp: 'KARIM', text: 'Tony! Ali! Never been happier to see two badly dressed Beirut boys! Press [E]!' },
+          { sp: 'ALI',   text: 'Saved your life and you’re still roasting our jackets, Karim!' },
         ],
       },
       {
-        obj: 'Race Back to Beirut Waterfront — Eliya Citadel Plaza',
+        obj: 'Race north to the 135m Eliya Citadel in Beirut!',
         prompt: '',
         lines: [
-          { sp: 'TARIQ', text: 'If they drop the hydraulic bollards at the Citadel, the gala seals until sunrise! Move!' },
-          { sp: 'SAMI', text: 'Spin up your live uplink, Nadia — tonight all of Lebanon sees behind the mask.' },
+          { sp: 'KARIM', text: 'Eliya’s preparing to wipe the master ledger at his Beirut Citadel penthouse!' },
+          { sp: 'TONY',  text: 'Floor it back to Beirut, Ali — the Grand Masquerade ends tonight!' },
         ],
       },
     ],
   },
   {
     id: 9, act: 'ACT III', title: 'THE GRAND MASQUERADE',
-    rewardText: '+$10,000 · +600 RESPECT · RPG-7 & CAMPAIGN COMPLETE',
-    hook: 'Eliya Goldratt is in Darak custody. Fresh cardamom coffee is waiting at Café Al-Manara. Free Roam unlocked!',
+    rewardText: '+$10,000 · +600 RESPECT · RPG-7 + IVORY GT UNLOCKED',
+    hook: 'CAMPAIGN COMPLETE — Lebanon is free. Enjoy Free Roam with Tony & Ali!',
     stages: [
       {
         obj: 'Confront Eliya Goldratt at the Citadel Atrium [E]',
         prompt: 'CONFRONT ELIYA',
         lines: [
-          { sp: 'ELIYA', text: 'You shook my hand at Café Al-Manara, Sami. Walk forward and hear me out before you ruin order.' },
-          { sp: 'SAMI', text: 'Press [E] to face Eliya Goldratt and end the masquerade.' },
+          { sp: 'ELIYA', text: 'Step forward, Tony and Ali. Let’s speak like civilized Beirut gentlemen before the music stops.' },
+          { sp: 'TONY',  text: 'Walk up to him ([E]), Ali. Let him hear the 1998 tape face-to-face.' },
         ],
       },
       {
-        obj: 'Defeat Eliya Goldratt & His 6 Elite Citadel Guards',
+        obj: 'Defeat Eliya Goldratt & His 6 Citadel Guards!',
         prompt: '',
         lines: [
-          { sp: 'ELIYA', text: 'Half the men cheering you tonight are on page twelve of my ledger!' },
-          { sp: 'SAMI', text: 'Then let them answer for page twelve in daylight!' },
+          { sp: 'ELIYA', text: 'You think one cassette tape topples an empire?! Kill them both!' },
+          { sp: 'ALI',   text: 'Tony, watch Eliya’s heavy fire! Keep moving and drop his guards!' },
+          { sp: 'TONY',  text: 'For Pier 4, for my father, and for Beirut — let’s finish this, Ali!' },
         ],
       },
       {
-        obj: 'Upload the Sovereign Archive to Nadia’s Broadcast [E]',
+        obj: 'Upload Nadia’s Ledger Archive at the Terminal [E]',
         prompt: 'UPLOAD ARCHIVE',
         lines: [
-          { sp: 'SAMI', text: 'Eliya’s down! Press [E] at Container 44-B’s terminal to push the archive live!' },
-          { sp: 'NADIA', text: 'Upload at 100%! Every ledger from 1998 is live across Beirut, Jounieh, Baalbek, and Sidon!' },
+          { sp: 'NADIA', text: 'Eliya’s down! Plug my drive into the atrium terminal ([E]) — every newsroom in Lebanon is live!' },
+          { sp: 'ALI',   text: 'Do it, Tony! Burn the whole masquerade to the ground!' },
         ],
       },
       {
-        obj: 'Dawn Epilogue — Return to Uncle Fadi at Cafe Al-Manara',
+        obj: 'Drive back to Uncle Fadi’s Café Al-Manara at Dawn',
         prompt: '',
         lines: [
-          { sp: 'TARIQ', text: 'Goldratt is in cuffs — no diplomatic immunity, no redactions. Drive safe, Sami.' },
-          { sp: 'FADI', text: 'Two chairs are waiting at Café Al-Manara, habibi. Fresh cardamom. On the house this time.' },
+          { sp: 'TONY', text: 'Dawn over Beirut, Ali. Tariq’s got Goldratt in cuffs and Nadia’s headline just broke.' },
+          { sp: 'ALI',  text: 'Drive us back to Café Al-Manara, bro. Uncle Fadi owes us the strongest cardamom coffee in Lebanon.' },
+          { sp: 'FADI', text: 'Welcome home, Tony and Ali. Your father would be proud of you both.' },
         ],
       },
     ],
