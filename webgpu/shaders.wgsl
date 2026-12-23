@@ -340,23 +340,67 @@ fn xform_instance(
     lp.x += (sin(t * 1.9 + ph) + 0.35 * sin(t * 3.7 + ph * 1.8)) * amp * h_k;
     lp.z += (cos(t * 1.5 + ph) + 0.25 * cos(t * 3.1 + ph * 1.5)) * (amp * 0.72) * h_k;
   }
-  // Real-time Mixamo Bone-Region Limb Animation for 11,376-Tri Tactical Soldier!
-  if (mesh_id == 8 && limb_id > 0) {
-    let sw = col_em.w;
-    var ang = 0.0;
-    var piv_y = 0.02;
-    if (limb_id == 1) { ang = sw; piv_y = 0.02; }
-    else if (limb_id == 2) { ang = -sw; piv_y = 0.02; }
-    else if (limb_id == 3) { ang = -sw * 0.65; piv_y = 0.25; }
-    else if (limb_id == 4) { ang = sw * 0.65; piv_y = 0.25; }
-    let w_blend = clamp((piv_y - lp.y) * 5.0, 0.0, 1.0);
-    let a = ang * w_blend;
-    let cs = cos(a);
-    let sn = sin(a);
-    let dy = lp.y - piv_y;
-    let dz = lp.z;
-    lp = vec3f(lp.x, piv_y + dy * cs - dz * sn, dy * sn + dz * cs);
-    ln = vec3f(ln.x, ln.y * cs - ln.z * sn, ln.y * sn + ln.z * cs);
+  // M9 True Multi-Bone Hierarchical Skeletal Animation for 11,376-Tri Tactical Soldier!
+  if (mesh_id == 8) {
+    let p_anim = max(col_em.w, 0.0);
+    let sw = (fract(p_anim) - 0.5) * 1.53846;
+    let si = floor(p_anim);
+    let aim_k = (si - floor(si / 16.0) * 16.0) / 15.0;
+    let si2 = floor(si / 16.0);
+    let stag_k = (si2 - floor(si2 / 16.0) * 16.0) / 15.0;
+    let spd_k = clamp(floor(si2 / 16.0) / 7.0, 0.0, 1.0);
+    let breath = sin(u.cam_pos.w * 2.4 + pos_rot.x * 0.7 + pos_rot.z * 0.5) * 0.011;
+
+    // Two-Joint Leg Hierarchy (Hip + Knee Flexion!)
+    if (limb_id == 1 || limb_id == 2) {
+      let hip_a = select(-sw, sw, limb_id == 1) - stag_k * 0.16;
+      let knee_w = clamp((-0.21 - lp.y) * 6.5, 0.0, 1.0);
+      if (knee_w > 0.001) {
+        let ka = (max(0.0, hip_a) * 0.90 + abs(hip_a) * 0.28 + aim_k * 0.14) * knee_w;
+        let ck = cos(ka); let sk = sin(ka);
+        let ky = lp.y + 0.21; let kz = lp.z;
+        lp = vec3f(lp.x, -0.21 + ky * ck - kz * sk, ky * sk + kz * ck);
+        ln = vec3f(ln.x, ln.y * ck - ln.z * sk, ln.y * sk + ln.z * ck);
+      }
+      let hip_w = clamp((0.02 - lp.y) * 5.0, 0.0, 1.0);
+      let ha = hip_a * hip_w;
+      let ch = cos(ha); let sh = sin(ha);
+      let hy = lp.y - 0.02; let hz = lp.z;
+      lp = vec3f(lp.x, 0.02 + hy * ch - hz * sh, hy * sh + hz * ch);
+      ln = vec3f(ln.x, ln.y * ch - ln.z * sh, ln.y * sh + ln.z * ch);
+    } else if (limb_id == 3 || limb_id == 4) {
+      // Two-Joint Arm Hierarchy (Shoulder + Elbow Bend + ADS Rifle Raise!)
+      let walk_arm = select(sw * 0.72, -sw * 0.72, limb_id == 3);
+      let elb_w = clamp((0.08 - lp.y) * 6.5, 0.0, 1.0);
+      if (elb_w > 0.001) {
+        let ea = (-0.28 - spd_k * 0.34 - aim_k * 0.62) * elb_w;
+        let ce = cos(ea); let se = sin(ea);
+        let ey = lp.y - 0.08; let ez = lp.z;
+        lp = vec3f(lp.x, 0.08 + ey * ce - ez * se, ey * se + ez * ce);
+        ln = vec3f(ln.x, ln.y * ce - ln.z * se, ln.y * se + ln.z * ce);
+      }
+      let sh_w = clamp((0.27 - lp.y) * 5.0, 0.0, 1.0);
+      let sa_t = mix(walk_arm, -1.08 + stag_k * 0.34, aim_k);
+      let sa_a = sa_t * sh_w;
+      let cs = cos(sa_a); let sn = sin(sa_a);
+      let sy_p = lp.y - 0.27; let sz_p = lp.z;
+      lp = vec3f(lp.x, 0.27 + sy_p * cs - sz_p * sn, sy_p * sn + sz_p * cs);
+      ln = vec3f(ln.x, ln.y * cs - ln.z * sn, ln.y * sn + ln.z * cs);
+    }
+
+    // Upper Spine / Chest / Head: Idle Breathing + Athletic Sprint Lean + ADS Twist + Hit-Stagger Whip-Back!
+    let spine_w = clamp((lp.y - 0.02) * 3.2, 0.0, 1.0);
+    if (spine_w > 0.001) {
+      let sp_pitch = (spd_k * 0.18 + aim_k * 0.06 - stag_k * 0.38) * spine_w;
+      let cp = cos(sp_pitch); let sp_s = sin(sp_pitch);
+      let py_l = lp.y - 0.02; let pz_l = lp.z;
+      lp = vec3f(lp.x, 0.02 + py_l * cp - pz_l * sp_s + breath * spine_w, py_l * sp_s + pz_l * cp + breath * 0.55 * spine_w);
+      ln = vec3f(ln.x, ln.y * cp - ln.z * sp_s, ln.y * sp_s + ln.z * cp);
+      let sp_yaw = (aim_k * 0.24 - stag_k * 0.34) * spine_w;
+      let cy_s = cos(sp_yaw); let sy_s = sin(sp_yaw);
+      lp = vec3f(lp.x * cy_s + lp.z * sy_s, lp.y, -lp.x * sy_s + lp.z * cy_s);
+      ln = vec3f(ln.x * cy_s + ln.z * sy_s, ln.y, -ln.x * sy_s + ln.z * cy_s);
+    }
   }
 
   let scaled = lp * scl_mm.xyz;
