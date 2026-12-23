@@ -407,10 +407,10 @@ fn terrain_fs(in: TerrOut) -> @location(0) vec4f {
   let steep = 1.0 - clamp(N0.y, 0.0, 1.0);
   let layer = select(5, 4, steep > 0.22);
 
-  let diff_srgb = textureSample(pbr_diff, pbr_samp, uv, layer).rgb;
+  let diff_srgb = textureSampleLevel(pbr_diff, pbr_samp, uv, layer, 0.0).rgb;
   let diff_lin = pow(max(diff_srgb, vec3f(0.001)), vec3f(2.2));
-  let nor_ts = textureSample(pbr_nor, pbr_samp, uv, layer).xyz * 2.0 - 1.0;
-  let arm = textureSample(pbr_arm, pbr_samp, uv, layer).rgb;
+  let nor_ts = textureSampleLevel(pbr_nor, pbr_samp, uv, layer, 0.0).xyz * 2.0 - 1.0;
+  let arm = textureSampleLevel(pbr_arm, pbr_samp, uv, layer, 0.0).rgb;
 
   // Blend scanned photogrammetry detail with Lebanon biome tint (sand / urban / cedars / snow / Bekaa)
   let biome_lin = pow(max(in.col, vec3f(0.001)), vec3f(2.2));
@@ -456,8 +456,8 @@ fn inst_vs(v: InstIn) -> InstOut {
 
 // Construct stable world-space TBN for normal mapping on arbitrary sculpted geometry
 fn perturb_normal_world(N: vec3f, uv: vec2f, layer: i32, strength: f32) -> array<vec3f, 2> {
-  let nor_ts = textureSample(pbr_nor, pbr_samp, uv, layer).xyz * 2.0 - 1.0;
-  let arm = textureSample(pbr_arm, pbr_samp, uv, layer).rgb;
+  let nor_ts = textureSampleLevel(pbr_nor, pbr_samp, uv, layer, 0.0).xyz * 2.0 - 1.0;
+  let arm = textureSampleLevel(pbr_arm, pbr_samp, uv, layer, 0.0).rgb;
   let up = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(N.y) > 0.92);
   let T = normalize(cross(up, N));
   let B = cross(N, T);
@@ -485,7 +485,7 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
 
   if (mat == 0) {
     // MAT_BEIRUT: Real Poly Haven clay_plaster (Layer 3) + architectural recessed Levantine windows!
-    let tex = pow(max(textureSample(pbr_diff, pbr_samp, w_uv, 3).rgb, vec3f(0.001)), vec3f(2.2));
+    let tex = pow(max(textureSampleLevel(pbr_diff, pbr_samp, w_uv, 3, 0.0).rgb, vec3f(0.001)), vec3f(2.2));
     let na = perturb_normal_world(N, w_uv, 3, 0.55);
     N = na[0];
     rough = clamp(na[1].g * 0.92, 0.35, 0.92);
@@ -532,7 +532,7 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
     }
   } else if (mat == 2) {
     // MAT_ROMAN: Real Poly Haven large_sandstone_blocks (Layer 1) — Baalbek / Palace of Justice / Tyre!
-    let tex = pow(max(textureSample(pbr_diff, pbr_samp, w_uv * 0.8, 1).rgb, vec3f(0.001)), vec3f(2.2));
+    let tex = pow(max(textureSampleLevel(pbr_diff, pbr_samp, w_uv * 0.8, 1, 0.0).rgb, vec3f(0.001)), vec3f(2.2));
     let na = perturb_normal_world(N, w_uv * 0.8, 1, 0.82);
     N = na[0];
     rough = clamp(na[1].g, 0.45, 0.95);
@@ -541,7 +541,7 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
   } else if (mat == 3) {
     // MAT_CASTLE: Real Poly Haven cliff_side (Layer 4 for Raouche rocks) or castle_brick_07 (Layer 2 for Byblos/Sidon)!
     let layer = select(2, 4, mid == 2 || mid == 7);
-    let tex = pow(max(textureSample(pbr_diff, pbr_samp, w_uv * 0.9, layer).rgb, vec3f(0.001)), vec3f(2.2));
+    let tex = pow(max(textureSampleLevel(pbr_diff, pbr_samp, w_uv * 0.9, layer, 0.0).rgb, vec3f(0.001)), vec3f(2.2));
     let na = perturb_normal_world(N, w_uv * 0.9, layer, 0.88);
     N = na[0];
     rough = clamp(na[1].g, 0.50, 0.96);
@@ -565,7 +565,7 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
   } else if (mat == 6) {
     // MAT_ROAD: Real Poly Haven asphalt_02 (Layer 0) + Wet Puddle Reflections + Lebanese Highway Markings!
     let r_uv = in.wp.xz * 0.18;
-    let tex = pow(max(textureSample(pbr_diff, pbr_samp, r_uv, 0).rgb, vec3f(0.001)), vec3f(2.2));
+    let tex = pow(max(textureSampleLevel(pbr_diff, pbr_samp, r_uv, 0, 0.0).rgb, vec3f(0.001)), vec3f(2.2));
     let na = perturb_normal_world(N, r_uv, 0, 0.52);
     N = na[0];
     // Procedural rain/coastal sea-spray puddles make wet Beirut roads mirror the sunset & sirens!

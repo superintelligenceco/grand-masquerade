@@ -84,9 +84,9 @@ async function boot() {
 
   // 1. Load Pure Blood WASM (`surface.wasm`) + Photoreal PBR/Post WGSL Shaders in parallel!
   const [wasmBytes, wgslCode, postCode] = await Promise.all([
-    fetch('./surface.wasm?v=4').then((r) => r.arrayBuffer()),
-    fetch('./webgpu/shaders.wgsl?v=4').then((r) => r.text()),
-    fetch('./webgpu/post.wgsl?v=4').then((r) => r.text()),
+    fetch('./surface.wasm?v=5').then((r) => r.arrayBuffer()),
+    fetch('./webgpu/shaders.wgsl?v=5').then((r) => r.text()),
+    fetch('./webgpu/post.wgsl?v=5').then((r) => r.text()),
   ]);
 
   const mod = await WebAssembly.compile(wasmBytes);
