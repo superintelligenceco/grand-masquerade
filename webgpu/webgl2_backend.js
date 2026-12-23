@@ -243,6 +243,16 @@ void xform_inst(vec3 lpos, vec3 lnor, vec2 lmeta, vec4 pos_rot, vec4 scl_mm, vec
   int limb = int(floor(lmeta.x / 16.0 + 0.001));
   vec3 lp = lpos;
   vec3 ln = lnor;
+  if ((mid == 3 || mid == 9) && col_em.w > 0.01) {
+    float pitch = (floor(col_em.w) / 200.0) - 0.25;
+    float roll  = (fract(col_em.w) - 0.5) * 2.0;
+    float cp = cos(pitch), spa = sin(pitch);
+    lp = vec3(lp.x, lp.y * cp - lp.z * spa, lp.y * spa + lp.z * cp);
+    ln = vec3(ln.x, ln.y * cp - ln.z * spa, ln.y * spa + ln.z * cp);
+    float cr = cos(roll), sra = sin(roll);
+    lp = vec3(lp.x * cr - lp.y * sra, lp.x * sra + lp.y * cr, lp.z);
+    ln = vec3(ln.x * cr - ln.y * sra, ln.x * sra + ln.y * cr, ln.z);
+  }
   if (mid == 4) {
     float cs = cos(col_em.w), sn = sin(col_em.w);
     lp = vec3(lp.x, lp.y * cs - lp.z * sn, lp.y * sn + lp.z * cs);
@@ -720,7 +730,12 @@ void main() {
     perturb_n(N, w_uv * 0.9, layer, 0.88, arm);
     rough = clamp(arm.g, 0.50, 0.96); ao = mix(0.52, 1.0, arm.r); albedo = albedo * tex * 2.3;
   } else if (mat == 4) {
-    rough = 0.075; metal = 0.84;
+    float fl_h = fract(sin(dot(floor(v_wp * 52.0), vec3(127.1, 311.7, 74.7))) * 43758.5453);
+    float flk = smoothstep(0.84, 0.99, fl_h);
+    float rim_s = pow(1.0 - max(dot(N, normalize(u_cam_pos.xyz - v_wp)), 0.0), 2.8);
+    albedo = albedo * (1.0 - rim_s * 0.22 + flk * 0.24);
+    rough = clamp(0.11 - flk * 0.05, 0.05, 0.22);
+    metal = clamp(0.84 + flk * 0.12, 0.70, 0.96);
   } else if (mat == 5) {
     o_col = vec4(aces_tonemap(albedo * max(v_emis, 1.5) * 1.45), 1.0);
     return;

@@ -312,6 +312,17 @@ fn xform_instance(
   var lp = local_pos;
   var ln = local_n;
 
+  // M8 Real-Time Vehicle Body Pitch (squat/nose-dive) & Roll (corner lean) Suspension!
+  if ((mesh_id == 3 || mesh_id == 9) && col_em.w > 0.01) {
+    let pitch = (floor(col_em.w) / 200.0) - 0.25;
+    let roll  = (fract(col_em.w) - 0.5) * 2.0;
+    let cp = cos(pitch); let sp_a = sin(pitch);
+    lp = vec3f(lp.x, lp.y * cp - lp.z * sp_a, lp.y * sp_a + lp.z * cp);
+    ln = vec3f(ln.x, ln.y * cp - ln.z * sp_a, ln.y * sp_a + ln.z * cp);
+    let cr = cos(roll); let sr_a = sin(roll);
+    lp = vec3f(lp.x * cr - lp.y * sr_a, lp.x * sr_a + lp.y * cr, lp.z);
+    ln = vec3f(ln.x * cr - ln.y * sr_a, ln.x * sr_a + ln.y * cr, ln.z);
+  }
   // Real physical wheel spin around local X axis!
   if (mesh_id == 4) {
     let sp = col_em.w;
@@ -996,9 +1007,16 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
     ao = mix(0.52, 1.0, na[1].r);
     albedo = albedo * tex * 2.3;
   } else if (mat == 4) {
-    // MAT_CAR: Dual-Lobe Metallic Automotive Clearcoat (Ferrari 458 / G-Class / Darak!)
-    rough = 0.16;
-    metal = 0.78;
+    // M8 MAT_CAR: Dual-Lobe Metallic Micro-Flake Clearcoat Paint (Ferrari Rosso Corsa / Obsidian G-Class!)
+    let flake_c = floor(in.wp * 52.0);
+    let fl_h = fract(sin(dot(flake_c, vec3f(127.1, 311.7, 74.7))) * 43758.5453);
+    let flake_glint = smoothstep(0.84, 0.99, fl_h);
+    let V_c = normalize(u.cam_pos.xyz - in.wp);
+    let rim_shift = pow(1.0 - max(dot(N, V_c), 0.0), 2.8);
+    let rocker_dust = smoothstep(0.85, 0.18, fract(in.wp.y * 0.25)) * 0.08;
+    albedo = albedo * (1.0 - rim_shift * 0.22 + flake_glint * 0.24) + vec3f(0.14, 0.12, 0.10) * rocker_dust;
+    rough = clamp(0.15 - flake_glint * 0.07 + rocker_dust * 1.4, 0.06, 0.34);
+    metal = clamp(0.80 + flake_glint * 0.14 - rocker_dust, 0.55, 0.96);
     clearcoat = 1.0;
   } else if (mat == 5) {
     let e_pow = max(in.emis, 1.5);
