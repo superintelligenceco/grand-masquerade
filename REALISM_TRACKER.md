@@ -9,21 +9,21 @@
 
 ---
 
-## Current Verified Score: **67.5 / 100** (`v0.5.7` · `?v=20` · commit `e9eea4a` on `gh-pages`)
+## Current Verified Score: **76.0 / 100** (`v0.5.8` · `?v=21` · commit `e91b35f` on `gh-pages`)
 
 | # | Category | Weight | Current | Target | What's Missing for >= 80% in Category |
 | :-: | :--- | :-: | :-: | :-: | :--- |
-| 1 | **Geometry & Asset Fidelity** | 15 | **10.5** | 12.5 | Articulated multi-bone character rigs, weapon attach socket & combat stance (M9) |
+| 1 | **Geometry & Asset Fidelity** | 15 | **12.0** | 12.5 | Multi-bone articulated character rigs + 4-part rifle weapon socket + 3D golden objective beacon; final silhouette polish (M10) |
 | 2 | **Materials, Textures & Micro-Detail** | 12 | **10.0** | 10.0 | Target achieved! (Metallic micro-flake clearcoat automotive paint on MAT_CAR + persistent twin drift tire skid-mark decals + emissive combat tracers/muzzle starbursts) |
 | 3 | **GI, Shadows & Atmospheric Lighting** | 14 | **11.5** | 11.5 | Target achieved! (16 real-time Pure Blood local PBR lights, dual-cascade 4K CSM, GTAO + contact shadows, analytical volumetric headlight/lamp mist cones, velvet starry Beirut Midnight) |
 | 4 | **Water, Coastline & Time-of-Day** | 8 | **6.5** | 6.5 | Target achieved! (6-octave Gerstner water + Beer-Lambert depth + caustics + lace surf foam + 4 calibrated Time-of-Day lighting rigs) |
 | 5 | **Lebanon World Density & Architecture** | 12 | **9.5** | 9.5 | Target achieved! (4 Lebanese architectural kits + 11 BM3D photogrammetry models + 3D interior parallax rooms + region-adaptive nocturnal lighting across Beirut, Jounieh, Baalbek & Sidon) |
-| 6 | **Animation, Physics & Vehicles** | 12 | **6.5** | 9.5 | **NEXT UP (M9):** Articulated multi-bone skeletal animation (pelvis/spine/head/upper+lower limbs/weapon socket, idle breathing, sprint lean, ADS aim, recoil, hit stagger) |
-| 7 | **Camera, Controls & Landscape UX** | 8 | **2.0** | 7.0 | Camera geometry collision spring-arm (never clips into buildings/ground), velocity-lagged cinematic vehicle chase + hood cam + over-the-shoulder ADS zoom, subtle driving/gunfire micro-shake, crisp diegetic compass & objective beacon |
+| 6 | **Animation, Physics & Vehicles** | 12 | **9.0** | 9.5 | Hierarchical 2-joint hip/knee + shoulder/elbow + breathing/sprint-lean/ADS/recoil/hit-stagger skeletal rig synced to CSM shadows (WebGPU + WebGL2) |
+| 7 | **Camera, Controls & Landscape UX** | 8 | **6.5** | 7.0 | Pure Blood OBB raycast spring-arm camera collision vs buildings & terrain, velocity-lagged drift chase + Driver Hood Cam + Over-The-Shoulder ADS zoom, dynamic FOV, sleek PUBG top-center diegetic compass & golden objective beacon |
 | 8 | **Audio & Spatial Immersion** | 6 | **0.5** | 4.5 | RPM-linked V8/V12 Ferrari + G-Class engine synth with turbo/shift pops, tire screech on lateral slip, surface-aware footsteps (asphalt/limestone/sand), Mediterranean surf loop, punchy layered firearms + outdoor slapback reverb |
 | 9 | **Performance, Boot & Dual-Backend** | 7 | **6.0** | 6.0 | Target achieved! (224-float 16-light UBO, 11/11 BM3D, 0 errors / 0 warnings on both WebGPU & WebGL2) |
 | 10 | **Visual Proof & Strict Critique** | 6 | **4.5** | 4.5 | Target achieved! (Live `chrome-pc00-omarchy` verification + pixel/contrast critique + defect fix loop every milestone) |
-| | **TOTAL** | **100** | **67.5** | **81.5** | **Target: >= 80.0 / 100** |
+| | **TOTAL** | **100** | **76.0** | **81.5** | **Target: >= 80.0 / 100 (4.0 pts left — M10 next!)** |
 
 ---
 
@@ -64,7 +64,7 @@
   - Pure Blood Ackermann front-wheel steering + pitch/roll body suspension + wheel spin speed synced to ground velocity + metallic clearcoat flake car paint.
   - Persistent GPU-instanced drift skid marks, tire smoke, exhaust backfire, muzzle flash dynamic point light, brass shell casings, glowing bullet tracers, and concrete/metal impact sparks.
 
-- [ ] **M9 — True Multi-Bone Skeletal Animation, Ragdoll/Hit Reactions & Camera Collision Spring-Arm** (`+7.0 pts` → `~74.5/100`)
+- [x] **M9 — True Multi-Bone Skeletal Animation, Ragdoll/Hit Reactions & Camera Collision Spring-Arm** (`67.5 -> 76.0 / 100`)
   - Upgrade Soldier & NPC animation from coarse limb masks to clean articulated bone transforms (pelvis, spine, head, upper/lower arms, thighs, calves, weapon attach socket) for idle breathing, sprint lean, ADS aiming, recoil kick, car-entry/exit, and hit stagger.
   - Pure Blood camera raycast spring-arm collision against buildings & terrain + smooth vehicle drift cam + hood cam + over-the-shoulder ADS camera + diegetic compass & objective beacon.
 
