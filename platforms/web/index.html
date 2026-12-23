@@ -200,6 +200,10 @@
     #btn-touch-fire { position: fixed; right: 18px; bottom: 26px; width: 82px; height: 82px; border-radius: 50%; border: 2px solid #fbbf24; background: rgba(225, 29, 72, 0.82); color: #fff; font-weight: 900; font-size: 13px; pointer-events: auto; z-index: 18; }
   }
 </style>
+  <link rel="preload" href="./surface.wasm?v=7" as="fetch" crossorigin>
+  <link rel="preload" href="./webgpu/shaders.wgsl?v=7" as="fetch" crossorigin>
+  <link rel="preload" href="./webgpu/post.wgsl?v=7" as="fetch" crossorigin>
+  <link rel="preload" href="./assets/pbr/sky_sunset.jpg" as="image">
 </head>
 <body>
   <canvas id="viewport"></canvas>
@@ -310,6 +314,6 @@
     </div>
   </div>
 
-  <script type="module" src="./webgpu/gpu_host.js?v=6"></script>
+  <script type="module" src="./webgpu/gpu_host.js?v=7"></script>
 </body>
 </html>
