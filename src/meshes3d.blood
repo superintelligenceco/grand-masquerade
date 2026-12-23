@@ -28,7 +28,10 @@ pub const MESH_COASTAL_TREE: u32 = 14u32
 pub const MESH_CEDAR_TREE: u32   = 15u32
 pub const MESH_ROAD_BARRIER: u32 = 16u32
 pub const MESH_BENCH: u32        = 17u32
-pub const NUM_MESHES: u64        = 18u64
+pub const MESH_GLASS_TOWER: u32  = 18u32
+pub const MESH_LEBANON_VILLA: u32 = 19u32
+pub const MESH_ROMAN_TEMPLE: u32 = 20u32
+pub const NUM_MESHES: u64        = 21u64
 
 const PI_M: f32 = 3.14159265
 const TAU_M: f32 = 6.28318530
@@ -98,6 +101,45 @@ fn mb_box_m(
     mb_quad_m(mut vo, mut io, mut c, cx-hx, cy-hy, cz-hz, cx-hx, cy-hy, cz+hz, cx-hx, cy+hy, cz+hz, cx-hx, cy+hy, cz-hz, meta, rgb565)
     mb_quad_m(mut vo, mut io, mut c, cx-hx, cy+hy, cz+hz, cx+hx, cy+hy, cz+hz, cx+hx, cy+hy, cz-hz, cx-hx, cy+hy, cz-hz, meta, rgb565)
     mb_quad_m(mut vo, mut io, mut c, cx-hx, cy-hy, cz-hz, cx+hx, cy-hy, cz-hz, cx+hx, cy-hy, cz+hz, cx-hx, cy-hy, cz+hz, meta, rgb565)
+}
+
+fn mb_tri_m(
+    mut vo: [f32], mut io: [u32], mut c: MeshCounts,
+    x0: f32, y0: f32, z0: f32, x1: f32, y1: f32, z1: f32, x2: f32, y2: f32, z2: f32,
+    meta: f32, rgb565: f32
+) {
+    let e1x = x1 - x0; let e1y = y1 - y0; let e1z = z1 - z0
+    let e2x = x2 - x0; let e2y = y2 - y0; let e2z = z2 - z0
+    let nx = e1y * e2z - e1z * e2y
+    let ny = e1z * e2x - e1x * e2z
+    let nz = e1x * e2y - e1y * e2x
+    let a = mb_vert_m(mut vo, mut c, x0, y0, z0, nx, ny, nz, 0.0, 0.0, meta, rgb565)
+    let bb = mb_vert_m(mut vo, mut c, x1, y1, z1, nx, ny, nz, 1.0, 0.0, meta, rgb565)
+    let cc = mb_vert_m(mut vo, mut c, x2, y2, z2, nx, ny, nz, 0.5, 1.0, meta, rgb565)
+    mb_tri(mut io, mut c, a, bb, cc)
+}
+
+fn mb_cyl_m(
+    mut vo: [f32], mut io: [u32], mut c: MeshCounts,
+    cx: f32, cy: f32, cz: f32, rb: f32, rt: f32, h: f32, segs: u32, fluted: bool,
+    meta: f32, rgb565: f32
+) {
+    let hy = h * 0.5
+    let y0 = cy - hy
+    let y1 = cy + hy
+    for i in 0u32..segs {
+        let a0 = (i.to_f32() / segs.to_f32()) * TAU_M
+        let a1 = ((i + 1u32).to_f32() / segs.to_f32()) * TAU_M
+        let fl0 = if fluted && (i % 2u32) == 1u32 { 0.92 } else { 1.0 }
+        let fl1 = if fluted && ((i + 1u32) % 2u32) == 1u32 { 0.92 } else { 1.0 }
+        let c0 = std.f32.cos(a0); let s0 = std.f32.sin(a0)
+        let c1 = std.f32.cos(a1); let s1 = std.f32.sin(a1)
+        let v0 = mb_vert_m(mut vo, mut c, cx + c0 * rb * fl0, y0, cz + s0 * rb * fl0, c0, 0.0, s0, i.to_f32() / segs.to_f32(), 0.0, meta, rgb565)
+        let v1 = mb_vert_m(mut vo, mut c, cx + c1 * rb * fl1, y0, cz + s1 * rb * fl1, c1, 0.0, s1, (i + 1u32).to_f32() / segs.to_f32(), 0.0, meta, rgb565)
+        let v2 = mb_vert_m(mut vo, mut c, cx + c1 * rt * fl1, y1, cz + s1 * rt * fl1, c1, 0.0, s1, (i + 1u32).to_f32() / segs.to_f32(), 1.0, meta, rgb565)
+        let v3 = mb_vert_m(mut vo, mut c, cx + c0 * rt * fl0, y1, cz + s0 * rt * fl0, c0, 0.0, s0, i.to_f32() / segs.to_f32(), 1.0, meta, rgb565)
+        mb_quad(mut io, mut c, v0, v1, v2, v3)
+    }
 }
 
 fn mb_tri(mut io: [u32], mut c: MeshCounts, a: u32, bb: u32, cc: u32) {
@@ -376,42 +418,232 @@ fn build_mesh_arch(mut vo: [f32], mut io: [u32], mut c: MeshCounts) {
 /// Recessed tinted glass bays, protruding limestone balcony slabs & dark iron balustrades,
 /// ground-floor commercial awning, top stone cornice, rooftop stairwell & water tanks!
 fn build_mesh_beirut_bldg(mut vo: [f32], mut io: [u32], mut c: MeshCounts) {
-    // 1. Main limestone masonry structural core (recessed slightly so balconies & pilasters pop in 3D!)
-    mb_box_m(mut vo, mut io, mut c, 0.0, 0.0, 0.0, 0.88, 0.96, 0.88, 0.0, 65535.0)
-    // 2. Ground-floor stone podium & dark commercial glass storefront + striped café awning!
-    mb_box_m(mut vo, mut io, mut c, 0.0, -0.43, 0.0, 0.96, 0.14, 0.96, 0.0, 61340.0)
-    mb_box_m(mut vo, mut io, mut c, 0.0, -0.44, 0.0, 0.98, 0.08, 0.72, 1.0, 4226.0)
-    mb_box_m(mut vo, mut io, mut c, 0.0, -0.44, 0.0, 0.72, 0.08, 0.98, 1.0, 4226.0)
-    mb_box_m(mut vo, mut io, mut c, 0.0, -0.35, 0.0, 1.04, 0.025, 1.04, 3.0, 12678.0)
+    // Archetype 1: French-Mandate / Gemmayzeh Arched Sandstone Beirut Townhouse
+    // 1. Main limestone masonry structural core
+    mb_box_m(mut vo, mut io, mut c, 0.0, 0.0, 0.0, 0.88, 0.96, 0.88, 0.0, 59126.0)
+    // 2. Ground-floor rusticated stone podium + parallax shopfront glass + louvered awning + Beirut gold signage!
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.43, 0.0, 0.96, 0.14, 0.96, 0.0, 56817.0)
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.44, 0.0, 0.98, 0.085, 0.72, 8.0, 4226.0)
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.44, 0.0, 0.72, 0.085, 0.98, 8.0, 4226.0)
+    // Slanted striped café/shop awning + crisp illuminated Beirut shop fascia signage (submat=14!)
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.352, 0.0, 1.06, 0.026, 1.06, 13.0, 39173.0)
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.326,  0.505, 0.62, 0.032, 0.022, 14.0, 62918.0)
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.326, -0.505, 0.62, 0.032, 0.022, 14.0, 62918.0)
+    mb_box_m(mut vo, mut io, mut c,  0.505, -0.326, 0.0, 0.022, 0.032, 0.62, 14.0, 62918.0)
+    mb_box_m(mut vo, mut io, mut c, -0.505, -0.326, 0.0, 0.022, 0.032, 0.62, 14.0, 62918.0)
 
-    // 3. Four structural corner limestone pilasters running full height (real 3D depth!)
+    // 3. Four rusticated limestone corner pilasters + central arched-gallery stone piers
     let px: [f32; 4] = [-0.44, 0.44, -0.44, 0.44]
     let pz: [f32; 4] = [-0.44, -0.44, 0.44, 0.44]
     for i in 0u64..4u64 {
-        mb_box_m(mut vo, mut io, mut c, px[i], 0.0, pz[i], 0.12, 0.98, 0.12, 0.0, 63454.0)
+        mb_box_m(mut vo, mut io, mut c, px[i], 0.0, pz[i], 0.125, 0.98, 0.125, 6.0, 61308.0)
     }
 
-    // 4. Five residential floors with REAL 3D protruding balconies, dark railings & reflective glass bays!
+    // 4. Five residential floors: projecting balconies, spaced iron balusters, arched stone headers,
+    //    heritage sage-green wooden louvered shutters (submat=13), parallax interior windows (submat=8), & AC units!
     for fl in 0u32..5u32 {
-        let fy = -0.24 + fl.to_f32() * 0.165
-        // Protruding floor balcony slab wrapping all 4 facades
-        mb_box_m(mut vo, mut io, mut c, 0.0, fy - 0.055, 0.0, 1.02, 0.024, 1.02, 0.0, 63454.0)
-        // Dark iron balcony parapet railings (front/back & left/right)
-        mb_box_m(mut vo, mut io, mut c, 0.0, fy - 0.020,  0.50, 0.86, 0.044, 0.016, 3.0, 8452.0)
-        mb_box_m(mut vo, mut io, mut c, 0.0, fy - 0.020, -0.50, 0.86, 0.044, 0.016, 3.0, 8452.0)
-        mb_box_m(mut vo, mut io, mut c,  0.50, fy - 0.020, 0.0, 0.016, 0.044, 0.86, 3.0, 8452.0)
-        mb_box_m(mut vo, mut io, mut c, -0.50, fy - 0.020, 0.0, 0.016, 0.044, 0.86, 3.0, 8452.0)
-        // Recessed reflective glass window ribbon (meta=1 tinted glass + some warm lit bays meta=8!)
-        let win_m = if (fl % 2u32) == 0u32 { 1.0 } else { 8.0 }
-        mb_box_m(mut vo, mut io, mut c, 0.0, fy + 0.02, 0.0, 0.91, 0.092, 0.72, win_m, 4226.0)
-        mb_box_m(mut vo, mut io, mut c, 0.0, fy + 0.02, 0.0, 0.72, 0.092, 0.91, 1.0, 4226.0)
+        let fy = -0.235 + fl.to_f32() * 0.162
+        // Protruding molded limestone balcony slab
+        mb_box_m(mut vo, mut io, mut c, 0.0, fy - 0.056, 0.0, 1.03, 0.022, 1.03, 6.0, 61308.0)
+        // Top wrought-iron balcony handrail + spaced vertical iron balusters (real open railings!)
+        mb_box_m(mut vo, mut io, mut c, 0.0, fy - 0.002,  0.505, 0.88, 0.011, 0.014, 3.0, 8485.0)
+        mb_box_m(mut vo, mut io, mut c, 0.0, fy - 0.002, -0.505, 0.88, 0.011, 0.014, 3.0, 8485.0)
+        mb_box_m(mut vo, mut io, mut c,  0.505, fy - 0.002, 0.0, 0.014, 0.011, 0.88, 3.0, 8485.0)
+        mb_box_m(mut vo, mut io, mut c, -0.505, fy - 0.002, 0.0, 0.014, 0.011, 0.88, 3.0, 8485.0)
+        for bi in 0u32..5u32 {
+            let bo = -0.34 + bi.to_f32() * 0.17
+            mb_box_m(mut vo, mut io, mut c, bo, fy - 0.028,  0.505, 0.010, 0.044, 0.010, 3.0, 8485.0)
+            mb_box_m(mut vo, mut io, mut c, bo, fy - 0.028, -0.505, 0.010, 0.044, 0.010, 3.0, 8485.0)
+            mb_box_m(mut vo, mut io, mut c,  0.505, fy - 0.028, bo, 0.010, 0.044, 0.010, 3.0, 8485.0)
+            mb_box_m(mut vo, mut io, mut c, -0.505, fy - 0.028, bo, 0.010, 0.044, 0.010, 3.0, 8485.0)
+        }
+        // Recessed 3D Interior Parallax Glass Window Bays (submat=8!)
+        mb_box_m(mut vo, mut io, mut c, 0.0, fy + 0.018, 0.0, 0.905, 0.095, 0.68, 8.0, 4226.0)
+        mb_box_m(mut vo, mut io, mut c, 0.0, fy + 0.018, 0.0, 0.68, 0.095, 0.905, 8.0, 4226.0)
+        // Levantine stone window-bay mullions (creating authentic Triple-Arch French-Mandate rhythm!)
+        for mi in 0u32..2u32 {
+            let mo = if mi == 0u32 { -0.14 } else { 0.14 }
+            mb_box_m(mut vo, mut io, mut c, mo, fy + 0.018,  0.455, 0.036, 0.105, 0.032, 6.0, 59126.0)
+            mb_box_m(mut vo, mut io, mut c, mo, fy + 0.018, -0.455, 0.036, 0.105, 0.032, 6.0, 59126.0)
+            mb_box_m(mut vo, mut io, mut c,  0.455, fy + 0.018, mo, 0.032, 0.105, 0.036, 6.0, 59126.0)
+            mb_box_m(mut vo, mut io, mut c, -0.455, fy + 0.018, mo, 0.032, 0.105, 0.036, 6.0, 59126.0)
+        }
+        // Flanking Heritage Beirut Sage-Green Wooden Louvered Shutters (submat=13!)
+        let sh_col = if (fl % 2u32) == 0u32 { 17356.0 } else { 13200.0 }
+        mb_box_m(mut vo, mut io, mut c, -0.34, fy + 0.018,  0.460, 0.058, 0.092, 0.022, 13.0, sh_col)
+        mb_box_m(mut vo, mut io, mut c,  0.34, fy + 0.018,  0.460, 0.058, 0.092, 0.022, 13.0, sh_col)
+        mb_box_m(mut vo, mut io, mut c, -0.34, fy + 0.018, -0.460, 0.058, 0.092, 0.022, 13.0, sh_col)
+        mb_box_m(mut vo, mut io, mut c,  0.34, fy + 0.018, -0.460, 0.058, 0.092, 0.022, 13.0, sh_col)
+        mb_box_m(mut vo, mut io, mut c,  0.460, fy + 0.018, -0.34, 0.022, 0.092, 0.058, 13.0, sh_col)
+        mb_box_m(mut vo, mut io, mut c,  0.460, fy + 0.018,  0.34, 0.022, 0.092, 0.058, 13.0, sh_col)
+        mb_box_m(mut vo, mut io, mut c, -0.460, fy + 0.018, -0.34, 0.022, 0.092, 0.058, 13.0, sh_col)
+        mb_box_m(mut vo, mut io, mut c, -0.460, fy + 0.018,  0.34, 0.022, 0.092, 0.058, 13.0, sh_col)
+        // Exterior Split-AC Compressor box mounted on alternating balconies (authentic Beirut detail!)
+        if (fl % 2u32) == 1u32 {
+            mb_box_m(mut vo, mut io, mut c, 0.36, fy - 0.032, 0.475, 0.075, 0.036, 0.042, 6.0, 61308.0)
+            mb_box_m(mut vo, mut io, mut c, -0.475, fy - 0.032, -0.32, 0.042, 0.036, 0.075, 6.0, 61308.0)
+        }
     }
 
-    // 5. Heavy Lebanese top stone cornice + rooftop parapet + stairwell + silver water tank & AC units!
-    mb_box_m(mut vo, mut io, mut c, 0.0, 0.49, 0.0, 1.04, 0.045, 1.04, 0.0, 65535.0)
-    mb_box_m(mut vo, mut io, mut c, -0.14, 0.555, -0.10, 0.34, 0.09, 0.30, 0.0, 57083.0)
-    mb_box_m(mut vo, mut io, mut c,  0.24, 0.545,  0.18, 0.14, 0.07, 0.14, 2.0, 54970.0)
-    mb_box_m(mut vo, mut io, mut c,  0.22, 0.530, -0.22, 0.16, 0.045, 0.12, 3.0, 21130.0)
+    // 5. Stepped Lebanese cornice + rooftop parapet + stairwell + Cylindrical Silver Water Tank & AC units!
+    mb_box_m(mut vo, mut io, mut c, 0.0, 0.488, 0.0, 1.05, 0.042, 1.05, 6.0, 61308.0)
+    mb_box_m(mut vo, mut io, mut c, -0.15, 0.555, -0.10, 0.34, 0.095, 0.30, 0.0, 56817.0)
+    // True cylindrical brushed-aluminum Lebanese rooftop water tank on steel tripod legs!
+    mb_cyl_m(mut vo, mut io, mut c, 0.24, 0.562, 0.18, 0.072, 0.072, 0.088, 10u32, false, 2.0, 50810.0)
+    mb_box_m(mut vo, mut io, mut c, 0.24, 0.515, 0.18, 0.12, 0.020, 0.12, 3.0, 8485.0)
+    mb_box_m(mut vo, mut io, mut c, 0.22, 0.532, -0.22, 0.16, 0.045, 0.12, 6.0, 61308.0)
+    mb_box_m(mut vo, mut io, mut c, -0.24, 0.532, 0.24, 0.14, 0.040, 0.11, 6.0, 61308.0)
+}
+
+fn build_mesh_glass_tower(mut vo: [f32], mut io: [u32], mut c: MeshCounts) {
+    // Archetype 2: Modern Downtown Beirut / Zaitunay Bay Luxury Curtain-Wall Glass Tower
+    // 1. Double-height travertine & black granite entrance podium + cantilevered canopy + glowing fascia
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.435, 0.0, 0.98, 0.13, 0.98, 6.0, 61308.0)
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.440, 0.0, 1.00, 0.095, 0.78, 8.0, 4226.0)
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.440, 0.0, 0.78, 0.095, 1.00, 8.0, 4226.0)
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.365, 0.54, 0.58, 0.018, 0.16, 2.0, 50810.0)
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.352, 0.51, 0.48, 0.026, 0.022, 14.0, 32415.0)
+
+    // 2. Lower wide curtain-wall glass shaft (-0.36 .. +0.16) + stepped sleek upper shaft (+0.16 .. +0.46)
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.10, 0.0, 0.90, 0.52, 0.90, 8.0, 4226.0)
+    mb_box_m(mut vo, mut io, mut c, 0.0,  0.31, 0.0, 0.74, 0.30, 0.74, 8.0, 4226.0)
+
+    // 3. Brushed titanium / anodized aluminum vertical structural curtain-wall fins (all 4 sides!)
+    for fi in 0u32..5u32 {
+        let fo = -0.38 + fi.to_f32() * 0.19
+        mb_box_m(mut vo, mut io, mut c, fo, -0.10,  0.462, 0.024, 0.53, 0.028, 2.0, 50810.0)
+        mb_box_m(mut vo, mut io, mut c, fo, -0.10, -0.462, 0.024, 0.53, 0.028, 2.0, 50810.0)
+        mb_box_m(mut vo, mut io, mut c,  0.462, -0.10, fo, 0.028, 0.53, 0.024, 2.0, 50810.0)
+        mb_box_m(mut vo, mut io, mut c, -0.462, -0.10, fo, 0.028, 0.53, 0.024, 2.0, 50810.0)
+    }
+    for fi in 0u32..4u32 {
+        let fo = -0.27 + fi.to_f32() * 0.18
+        mb_box_m(mut vo, mut io, mut c, fo, 0.31,  0.382, 0.022, 0.31, 0.026, 2.0, 50810.0)
+        mb_box_m(mut vo, mut io, mut c, fo, 0.31, -0.382, 0.022, 0.31, 0.026, 2.0, 50810.0)
+        mb_box_m(mut vo, mut io, mut c,  0.382, 0.31, fo, 0.026, 0.31, 0.022, 2.0, 50810.0)
+        mb_box_m(mut vo, mut io, mut c, -0.382, 0.31, fo, 0.026, 0.31, 0.022, 2.0, 50810.0)
+    }
+
+    // 4. Cantilevered white travertine Beirut Terraces sky-deck floor bands & glass balcony rails!
+    for fl in 0u32..4u32 {
+        let fy = -0.28 + fl.to_f32() * 0.145
+        let ext = if (fl % 2u32) == 0u32 { 1.04 } else { 0.96 }
+        mb_box_m(mut vo, mut io, mut c, 0.0, fy, 0.0, ext, 0.024, ext, 6.0, 61308.0)
+    }
+    mb_box_m(mut vo, mut io, mut c, 0.0, 0.17, 0.0, 0.96, 0.032, 0.96, 6.0, 61308.0)
+    mb_box_m(mut vo, mut io, mut c, 0.0, 0.32, 0.0, 0.84, 0.022, 0.84, 6.0, 61308.0)
+
+    // 5. Architectural rooftop crown parapet, helipad deck & brushed metallic penthouse louvres
+    mb_box_m(mut vo, mut io, mut c, 0.0, 0.475, 0.0, 0.80, 0.036, 0.80, 2.0, 50810.0)
+    mb_box_m(mut vo, mut io, mut c, 0.0, 0.520, 0.0, 0.46, 0.065, 0.46, 3.0, 10665.0)
+    mb_box_m(mut vo, mut io, mut c, 0.0, 0.495, 0.405, 0.72, 0.016, 0.016, 14.0, 62918.0)
+    mb_box_m(mut vo, mut io, mut c, 0.0, 0.495, -0.405, 0.72, 0.016, 0.016, 14.0, 62918.0)
+}
+
+fn build_mesh_lebanon_villa(mut vo: [f32], mut io: [u32], mut c: MeshCounts) {
+    // Archetype 3: Iconic Lebanese Red-Terracotta-Roof Coastal & Mountain Villa (Jounieh / Byblos / Zahle / Achrafieh!)
+    // 1. Raised dressed-limestone garden terrace & entry plinth
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.45, 0.0, 1.04, 0.10, 1.04, 6.0, 56817.0)
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.47, 0.56, 0.40, 0.06, 0.14, 6.0, 59126.0)
+
+    // 2. Main 2-story warm Lebanese sandstone villa body + corner rusticated stone quoins
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.10, 0.0, 0.88, 0.62, 0.84, 0.0, 59126.0)
+    let qx: [f32; 4] = [-0.44, 0.44, -0.44, 0.44]
+    let qz: [f32; 4] = [-0.42, -0.42, 0.42, 0.42]
+    for i in 0u64..4u64 {
+        mb_box_m(mut vo, mut io, mut c, qx[i], -0.10, qz[i], 0.085, 0.64, 0.085, 6.0, 61308.0)
+    }
+
+    // 3. Signature Lebanese Triple-Arch ("Mandaloun") Front Veranda + slender marble columns + iron balcony!
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.09, 0.46, 0.82, 0.030, 0.22, 6.0, 61308.0)
+    mb_box_m(mut vo, mut io, mut c, 0.0,  0.19, 0.46, 0.86, 0.036, 0.24, 6.0, 61308.0)
+    // 4 slender carved marble veranda columns on ground & upper loggia
+    for ci in 0u32..4u32 {
+        let cx = -0.33 + ci.to_f32() * 0.22
+        mb_cyl_m(mut vo, mut io, mut c, cx, -0.25, 0.52, 0.026, 0.022, 0.30, 8u32, false, 6.0, 61308.0)
+        mb_cyl_m(mut vo, mut io, mut c, cx,  0.05, 0.52, 0.024, 0.020, 0.26, 8u32, false, 6.0, 61308.0)
+    }
+    // Wrought-iron upper veranda balustrade
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.025, 0.555, 0.78, 0.012, 0.012, 3.0, 8485.0)
+    for bi in 0u32..7u32 {
+        let bx = -0.36 + bi.to_f32() * 0.12
+        mb_box_m(mut vo, mut io, mut c, bx, -0.055, 0.555, 0.010, 0.055, 0.010, 3.0, 8485.0)
+    }
+
+    // 4. Recessed Parallax Interior Windows (submat=8) + Heritage Sage-Green Louvered Shutters (submat=13!)
+    for fl in 0u32..2u32 {
+        let wy = if fl == 0u32 { -0.25 } else { 0.05 }
+        mb_box_m(mut vo, mut io, mut c, 0.0, wy, 0.0, 0.91, 0.17, 0.56, 8.0, 4226.0)
+        mb_box_m(mut vo, mut io, mut c, 0.0, wy, 0.0, 0.62, 0.17, 0.87, 8.0, 4226.0)
+        // Flanking green wooden shutters on all 4 facades
+        mb_box_m(mut vo, mut io, mut c, -0.35, wy,  0.435, 0.075, 0.175, 0.024, 13.0, 17356.0)
+        mb_box_m(mut vo, mut io, mut c,  0.35, wy,  0.435, 0.075, 0.175, 0.024, 13.0, 17356.0)
+        mb_box_m(mut vo, mut io, mut c, -0.35, wy, -0.435, 0.075, 0.175, 0.024, 13.0, 17356.0)
+        mb_box_m(mut vo, mut io, mut c,  0.35, wy, -0.435, 0.075, 0.175, 0.024, 13.0, 17356.0)
+        mb_box_m(mut vo, mut io, mut c,  0.455, wy, -0.30, 0.024, 0.175, 0.075, 13.0, 17356.0)
+        mb_box_m(mut vo, mut io, mut c,  0.455, wy,  0.30, 0.024, 0.175, 0.075, 13.0, 17356.0)
+        mb_box_m(mut vo, mut io, mut c, -0.455, wy, -0.30, 0.024, 0.175, 0.075, 13.0, 17356.0)
+        mb_box_m(mut vo, mut io, mut c, -0.455, wy,  0.30, 0.024, 0.175, 0.075, 13.0, 17356.0)
+    }
+
+    // 5. True 3D 4-Sided Pitched Mediterranean Red Terracotta Hip Roof (submat=12!) + projecting eaves!
+    mb_box_m(mut vo, mut io, mut c, 0.0, 0.22, 0.0, 1.06, 0.032, 1.04, 6.0, 61308.0)
+    let ey = 0.232
+    let py = 0.52
+    let rx = 0.56
+    let rz = 0.55
+    let ridge_x = 0.18
+    // Front (+Z) & Back (-Z) trapezoidal pitched terracotta slopes
+    mb_quad_m(mut vo, mut io, mut c, -rx, ey,  rz,  rx, ey,  rz,  ridge_x, py, 0.0, -ridge_x, py, 0.0, 12.0, 49733.0)
+    mb_quad_m(mut vo, mut io, mut c,  rx, ey, -rz, -rx, ey, -rz, -ridge_x, py, 0.0,  ridge_x, py, 0.0, 12.0, 49733.0)
+    // Left (-X) & Right (+X) triangular pitched terracotta hips
+    mb_tri_m(mut vo, mut io, mut c, -rx, ey, -rz, -rx, ey,  rz, -ridge_x, py, 0.0, 12.0, 49733.0)
+    mb_tri_m(mut vo, mut io, mut c,  rx, ey,  rz,  rx, ey, -rz,  ridge_x, py, 0.0, 12.0, 49733.0)
+    // Terracotta ridge beam cap + chimney
+    mb_box_m(mut vo, mut io, mut c, 0.0, py + 0.012, 0.0, ridge_x * 2.1, 0.032, 0.042, 12.0, 45605.0)
+    mb_box_m(mut vo, mut io, mut c, 0.26, 0.44, -0.18, 0.09, 0.16, 0.09, 6.0, 59126.0)
+}
+
+fn build_mesh_roman_temple(mut vo: [f32], mut io: [u32], mut c: MeshCounts) {
+    // Archetype 4: Monumental Baalbek Roman Temple of Jupiter / Corinthian Peristyle Sanctuary
+    // 1. 3-tier monumental stepped travertine crepidoma podium
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.47, 0.0, 1.04, 0.06, 1.04, 0.0, 56783.0)
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.41, 0.0, 0.96, 0.06, 0.96, 0.0, 56783.0)
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.35, 0.0, 0.88, 0.06, 0.88, 0.0, 59126.0)
+
+    // 2. Inner Roman stone cella sanctuary + recessed monumental dark bronze temple portal
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.02, -0.06, 0.56, 0.60, 0.56, 0.0, 54703.0)
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.14,  0.225, 0.18, 0.34, 0.03, 3.0, 10533.0)
+
+    // 3. 10 Towering Fluted Corinthian Columns (6 across front portico + 2 down each flank!)
+    for i in 0u32..6u32 {
+        let cx = -0.38 + i.to_f32() * 0.152
+        mb_box_m(mut vo, mut io, mut c, cx, -0.30, 0.36, 0.095, 0.04, 0.095, 6.0, 59126.0)
+        mb_cyl_m(mut vo, mut io, mut c, cx, -0.01, 0.36, 0.042, 0.035, 0.54, 10u32, true, 0.0, 56783.0)
+        mb_box_m(mut vo, mut io, mut c, cx,  0.28, 0.36, 0.102, 0.045, 0.102, 6.0, 61308.0)
+    }
+    for side in 0u32..2u32 {
+        let sx = if side == 0u32 { -0.38 } else { 0.38 }
+        for k in 0u32..2u32 {
+            let cz = 0.08 - k.to_f32() * 0.34
+            mb_box_m(mut vo, mut io, mut c, sx, -0.30, cz, 0.095, 0.04, 0.095, 6.0, 59126.0)
+            mb_cyl_m(mut vo, mut io, mut c, sx, -0.01, cz, 0.042, 0.035, 0.54, 10u32, true, 0.0, 56783.0)
+            mb_box_m(mut vo, mut io, mut c, sx,  0.28, cz, 0.102, 0.045, 0.102, 6.0, 61308.0)
+        }
+    }
+
+    // 4. Deeply carved 3-tier Roman Entablature (architrave, frieze, projecting cornice)
+    mb_box_m(mut vo, mut io, mut c, 0.0, 0.325, 0.04, 0.90, 0.055, 0.84, 0.0, 56783.0)
+    mb_box_m(mut vo, mut io, mut c, 0.0, 0.372, 0.04, 0.96, 0.042, 0.90, 6.0, 61308.0)
+
+    // 5. True 3D Sculpted Triangular Roman Pediment (front & back gables + pitched stone roof!)
+    let py0 = 0.392
+    let py1 = 0.565
+    mb_tri_m(mut vo, mut io, mut c, -0.47, py0,  0.45,  0.47, py0,  0.45, 0.0, py1,  0.45, 0.0, 59126.0)
+    mb_tri_m(mut vo, mut io, mut c,  0.47, py0, -0.37, -0.47, py0, -0.37, 0.0, py1, -0.37, 0.0, 59126.0)
+    // Pitched stone/terracotta temple roof planes
+    mb_quad_m(mut vo, mut io, mut c, -0.49, py0, -0.39, -0.49, py0,  0.47, 0.0, py1 + 0.01,  0.47, 0.0, py1 + 0.01, -0.39, 12.0, 54703.0)
+    mb_quad_m(mut vo, mut io, mut c,  0.49, py0,  0.47,  0.49, py0, -0.39, 0.0, py1 + 0.01, -0.39, 0.0, py1 + 0.01,  0.47, 12.0, 54703.0)
 }
 
 fn build_mesh_soldier_fallback(mut vo: [f32], mut io: [u32], mut c: MeshCounts) {
@@ -506,6 +738,9 @@ pub fn build_mesh_3d(mesh_id: u32, mut v_out: [f32], mut i_out: [u32]) -> u64 {
         15u32 => build_mesh_tree_fallback(mut v_out, mut i_out, mut c, true),
         16u32 => build_mesh_barrier_fallback(mut v_out, mut i_out, mut c),
         17u32 => build_mesh_bench_fallback(mut v_out, mut i_out, mut c),
+        18u32 => build_mesh_glass_tower(mut v_out, mut i_out, mut c),
+        19u32 => build_mesh_lebanon_villa(mut v_out, mut i_out, mut c),
+        20u32 => build_mesh_roman_temple(mut v_out, mut i_out, mut c),
         _     => build_mesh_bevel_box(mut v_out, mut i_out, mut c),
     }
     (c.v_cnt.to_u64() << 32u64) | c.i_cnt.to_u64()

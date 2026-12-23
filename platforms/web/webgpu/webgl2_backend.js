@@ -578,10 +578,29 @@ void main() {
     albedo = mix(stex, stex * (vec3(0.35) + team * 1.65), 0.42);
     rough = 0.50; metal = 0.22;
   } else if (submat == 8) {
-    albedo = vec3(0.02, 0.035, 0.065); rough = 0.055; metal = 0.55;
-    float h = fract(sin(floor((v_wp.x + v_wp.z) * 0.20) * 12.98 + floor(v_wp.y * 0.22) * 78.23) * 43758.5);
-    float nk = int(u_sun_dir.w + 0.5) == 1 ? 1.85 : 0.50;
-    if (h > 0.38) emissive = mix(vec3(1.0, 0.68, 0.30), vec3(0.42, 0.80, 1.0), step(0.84, h)) * (0.75 + v_emis * 0.6) * nk;
+    vec3 Vw = normalize(u_cam_pos.xyz - v_wp);
+    vec3 Tw = normalize(cross(vec3(0.0, 1.0, 0.0), N + vec3(0.0001, 0.0, 0.0001)));
+    vec3 Bw = cross(N, Tw);
+    float rxc = dot(v_wp, Tw) * 0.28, ryc = v_wp.y * 0.30;
+    vec2 cell = vec2(floor(rxc), floor(ryc)), uvc = vec2(fract(rxc), fract(ryc));
+    float h = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+    vec3 vts = vec3(dot(-Vw, Tw), dot(-Vw, Bw), max(abs(dot(-Vw, N)), 0.18));
+    float rd = 0.72;
+    vec2 buv = clamp(uvc + (vts.xy / vts.z) * rd, vec2(0.02), vec2(0.98));
+    bool is_ceil = vts.y > 0.02 && ((1.0 - uvc.y) / max(vts.y, 0.001)) < rd;
+    bool is_flr  = vts.y < -0.02 && (-uvc.y / min(vts.y, -0.001)) < rd;
+    float nk = int(u_sun_dir.w + 0.5) == 1 ? 2.20 : 0.55;
+    vec3 rtint = mix(vec3(1.0, 0.74, 0.38), vec3(0.58, 0.84, 1.0), step(0.80, h));
+    vec3 rcol = rtint * (0.48 + 0.42 * (1.0 - abs(buv.x - 0.5) * 1.4));
+    float curt = clamp(smoothstep(0.16, 0.05, buv.x) + smoothstep(0.84, 0.95, buv.x), 0.0, 1.0);
+    rcol *= mix(1.0, 0.50, curt);
+    if (is_ceil) rcol = rtint * (0.75 + 1.45 * smoothstep(0.32, 0.04, length(buv - vec2(0.5, 0.5))));
+    else if (is_flr) rcol = rtint * 0.24;
+    float mk = clamp(smoothstep(0.045, 0.022, min(uvc.x, 1.0 - uvc.x)) + smoothstep(0.050, 0.022, min(uvc.y, 1.0 - uvc.y)), 0.0, 1.0);
+    float gf = pow(1.0 - max(dot(N, Vw), 0.0), 3.0);
+    albedo = mix(vec3(0.018, 0.032, 0.058), vec3(0.06, 0.065, 0.075), mk);
+    rough = mix(0.04, 0.36, mk); metal = mix(0.70, 0.85, mk);
+    if (h > 0.34 && mk < 0.5) emissive = rcol * (1.0 - gf * 0.62) * (0.60 + v_emis * 0.45) * nk;
   } else if (submat == 9) {
     vec2 sw_uv = v_wp.xz * 0.24;
     vec3 stex = pow(max(texture(u_pbr_diff, vec3(sw_uv, 1.0)).rgb, vec3(0.001)), vec3(2.2));
@@ -605,12 +624,43 @@ void main() {
     albedo = vcol * mix(0.86, 1.12, arm.r);
     rough = clamp(0.68 + 0.24 * arm.g, 0.55, 0.94);
     metal = 0.03; ao = mix(0.72, 1.0, arm.r);
+  } else if (submat == 12) {
+    float tx = (v_wp.x + v_wp.z) * 2.2, ty = v_wp.y * 2.4;
+    float wave = sin(tx * 6.28318), crs = fract(ty);
+    float tvar = 0.84 + 0.30 * fract(sin(floor(tx) * 13.7 + floor(ty) * 53.1) * 43758.5453);
+    float sao = smoothstep(0.0, 0.16, crs);
+    vec3 Tr = normalize(cross(vec3(0.0, 1.0, 0.0), N + vec3(0.001, 0.0, 0.001)));
+    N = normalize(N + Tr * (wave * 0.24));
+    albedo = vcol * tvar * mix(0.58, 1.05, sao) * (0.90 + 0.12 * wave);
+    rough = clamp(0.72 - 0.08 * wave, 0.55, 0.88); metal = 0.0;
+    ao = mix(0.52, 1.0, sao) * (0.85 + 0.15 * wave);
+  } else if (submat == 13) {
+    float slat = fract(v_wp.y * 5.8);
+    float sao = smoothstep(0.0, 0.22, slat) * smoothstep(1.0, 0.86, slat);
+    float stripe = step(0.5, fract((v_wp.x + v_wp.z) * 1.1));
+    bool awn = abs(N.y) > 0.55;
+    N = normalize(N + vec3(0.0, awn ? 0.0 : (slat - 0.5) * 0.42, 0.0));
+    albedo = awn ? mix(vcol, vec3(0.92, 0.88, 0.80), stripe * 0.72) : vcol * mix(0.68, 1.06, sao);
+    rough = awn ? 0.78 : 0.58; metal = 0.02; ao = awn ? 0.92 : mix(0.58, 1.0, sao);
+  } else if (submat == 14) {
+    float brd = smoothstep(0.08, 0.03, min(min(v_uv.x, 1.0 - v_uv.x), min(v_uv.y, 1.0 - v_uv.y)));
+    float gly = smoothstep(0.35, 0.55, fract(v_uv.x * 11.0)) * smoothstep(0.20, 0.35, v_uv.y) * smoothstep(0.80, 0.65, v_uv.y);
+    float nb = int(u_sun_dir.w + 0.5) == 1 ? 3.10 : 1.15;
+    albedo = mix(vec3(0.05, 0.06, 0.09), vcol, clamp(brd + gly * 0.85, 0.0, 1.0));
+    rough = 0.24; metal = 0.45;
+    emissive = vcol * (0.28 + 0.95 * gly + 0.65 * brd) * nb;
   } else if (mat == 0) {
     vec3 tex = pow(max(texture(u_pbr_diff, vec3(w_uv, 3.0)).rgb, vec3(0.001)), vec3(2.2));
     perturb_n(N, w_uv, 3.0, 0.55, arm);
     rough = clamp(arm.g * 0.92, 0.35, 0.92); ao = mix(0.60, 1.0, arm.r);
-    albedo = mix(albedo, albedo * tex * 2.3, 0.75);
-    if (abs(N.y) < 0.45 && mid != 10) {
+    float row = floor(v_wp.y * 0.95);
+    float bx = fract((v_wp.x + v_wp.z) * 0.45 + mod(row, 2.0) * 0.5);
+    float by = fract(v_wp.y * 0.95);
+    float mk = clamp(smoothstep(0.035, 0.0, min(bx, 1.0 - bx)) + smoothstep(0.05, 0.0, min(by, 1.0 - by)), 0.0, 1.0);
+    float bvar = 0.91 + 0.16 * fract(sin(floor((v_wp.x + v_wp.z) * 0.45 + mod(row, 2.0) * 0.5) * 19.3 + row * 71.7) * 43758.5);
+    albedo = mix(albedo, albedo * tex * 2.3, 0.75) * bvar * mix(1.0, 0.56, mk);
+    ao *= mix(1.0, 0.62, mk);
+    if (abs(N.y) < 0.45 && mid == 0) {
       float wx = fract((v_wp.x + v_wp.z) * 0.22), wy = fract(v_wp.y * 0.25);
       ao *= mix(0.45, 1.0, smoothstep(0.0, 0.09, wy) * smoothstep(1.0, 0.91, wy));
       if (step(0.18, wx) * step(wx, 0.82) * step(0.20, wy) * step(wy, 0.78) > 0.5) {

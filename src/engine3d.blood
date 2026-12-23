@@ -243,8 +243,8 @@ pub struct World3D {
     pub inst_count: u32
     pub inst_buf: [f32; 24576]   // 2048 * 12 floats
     pub inst_order: [u32; 2048]  // Compact 8KB bucketed index order by mesh_id 0..7!
-    pub mesh_offsets: [u32; 18]
-    pub mesh_counts: [u32; 18]
+    pub mesh_offsets: [u32; 21]
+    pub mesh_counts: [u32; 21]
     pub uniform_buf: [f32; 96]
 }
 
@@ -392,6 +392,27 @@ fn add_beirut_tower(mut w: World3D, x: f32, z: f32, bw: f32, bh: f32, bd: f32, n
     }
 }
 
+fn add_glass_tower(mut w: World3D, x: f32, z: f32, bw: f32, bh: f32, bd: f32, neon_r: f32, neon_g: f32, neon_b: f32) {
+    let y = terrain_h_3d(x, z)
+    // Modern Solidere / Zaitunay Bay Beirut Curtain-Wall Glass Tower (Pure Blood MESH_GLASS_TOWER)
+    push_static_m(mut w, MESH_GLASS_TOWER, x, y + bh * 0.5 + 0.3, z, 0.0, bw, bh, bd, MAT_CITADEL, 0.16, 0.22, 0.30, 1.0)
+    if neon_r + neon_g + neon_b > 0.1 {
+        push_static_m(mut w, MESH_BEVEL_BOX, x, y + bh + 0.4, z, 0.0, bw * 0.80, 0.50, bd * 0.80, MAT_EMISSIVE, neon_r, neon_g, neon_b, 2.8)
+    }
+}
+
+fn add_lebanon_villa(mut w: World3D, x: f32, z: f32, bw: f32, bh: f32, bd: f32, rot: f32) {
+    let y = terrain_h_3d(x, z)
+    // Iconic Red-Terracotta-Roof Lebanese Coastal/Mountain Villa with Triple-Arch Mandaloun Veranda!
+    push_static_m(mut w, MESH_LEBANON_VILLA, x, y + bh * 0.5 + 0.2, z, rot, bw, bh, bd, MAT_BEIRUT, 0.90, 0.82, 0.68, 0.75)
+}
+
+fn add_roman_temple(mut w: World3D, x: f32, z: f32, bw: f32, bh: f32, bd: f32, rot: f32) {
+    let y = terrain_h_3d(x, z)
+    // Monumental Baalbek Roman Peristyle Temple with Fluted Corinthian Columns & Pediment!
+    push_static_m(mut w, MESH_ROMAN_TEMPLE, x, y + bh * 0.5 + 0.2, z, rot, bw, bh, bd, MAT_ROMAN, 0.88, 0.70, 0.50, 0.0)
+}
+
 fn build_lebanon_static_world(mut w: World3D) {
     // ── 1. Connected Coastal & Mountain Highways across All of Lebanon ───────
     add_road_segment(mut w, -165.0, 760.0, -125.0, 375.0, 16.0)
@@ -492,17 +513,22 @@ fn build_lebanon_static_world(mut w: World3D) {
     push_static(mut w, -50.0, jy + 19.8, 71.0, 0.0, 35.0, 2.8, 4.2, MAT_MATTE, 0.92, 0.88, 0.80, 0.0)
     push_static(mut w, -50.0, jy + 20.0, 68.7, 0.0, 20.0, 1.4, 0.4, MAT_EMISSIVE, 0.25, 0.76, 1.0, 2.6)
 
-    // Downtown Beirut Skyline
-    add_beirut_tower(mut w, -45.0, -18.0, 22.0, 34.0, 18.0, 1.0, 0.72, 0.22)
-    add_beirut_tower(mut w, -28.0, 32.0, 24.0, 42.0, 20.0, 0.0, 0.0, 0.0)
-    add_beirut_tower(mut w, 6.0, 58.0, 26.0, 36.0, 22.0, 0.0, 0.0, 0.0)
-    add_beirut_tower(mut w, 38.0, 88.0, 22.0, 28.0, 22.0, 0.0, 0.0, 0.0)
-    add_beirut_tower(mut w, -42.0, -98.0, 26.0, 48.0, 20.0, 0.22, 0.76, 1.0)
-    add_beirut_tower(mut w, -5.0, -112.0, 24.0, 54.0, 22.0, 0.0, 0.0, 0.0)
-    add_beirut_tower(mut w, 55.0, -8.0, 24.0, 38.0, 24.0, 0.0, 0.0, 0.0)
-    add_beirut_tower(mut w, 58.0, -95.0, 28.0, 58.0, 24.0, 1.0, 0.68, 0.18)
-    add_beirut_tower(mut w, -60.0, 138.0, 22.0, 26.0, 20.0, 0.0, 0.0, 0.0)
-    add_beirut_tower(mut w, -12.0, 132.0, 26.0, 34.0, 22.0, 0.0, 0.0, 0.0)
+    // Downtown Beirut Skyline — Authentic Mix of French-Mandate Arched Townhouses,
+    // Modern Zaitunay Bay Glass Towers & Heritage Achrafieh Red-Terracotta Villas!
+    add_beirut_tower(mut w, -45.0, -18.0, 22.0, 32.0, 18.0, 1.0, 0.72, 0.22)
+    add_glass_tower(mut w, -28.0, 32.0, 24.0, 46.0, 20.0, 0.22, 0.78, 1.0)
+    add_beirut_tower(mut w, 6.0, 58.0, 26.0, 34.0, 22.0, 0.0, 0.0, 0.0)
+    add_lebanon_villa(mut w, 38.0, 88.0, 22.0, 15.0, 18.0, -1.57)
+    add_glass_tower(mut w, -42.0, -98.0, 26.0, 52.0, 20.0, 0.22, 0.76, 1.0)
+    add_glass_tower(mut w, -5.0, -112.0, 24.0, 62.0, 22.0, 1.0, 0.72, 0.22)
+    add_beirut_tower(mut w, 55.0, -8.0, 24.0, 36.0, 24.0, 0.0, 0.0, 0.0)
+    add_glass_tower(mut w, 58.0, -95.0, 28.0, 66.0, 24.0, 1.0, 0.68, 0.18)
+    add_lebanon_villa(mut w, -60.0, 138.0, 20.0, 14.0, 18.0, -1.57)
+    add_beirut_tower(mut w, -12.0, 132.0, 26.0, 32.0, 22.0, 0.0, 0.0, 0.0)
+    // Heritage Achrafieh & Corniche Red-Roof Lebanese Villas right beside Beirut Boulevard!
+    add_lebanon_villa(mut w, -52.0, 16.0, 17.5, 13.5, 15.5, -1.57)
+    add_lebanon_villa(mut w, -112.0, 96.0, 16.5, 13.0, 15.0, 1.57)
+    add_lebanon_villa(mut w, 18.0, 14.0, 19.0, 14.5, 16.5, -1.57)
 
     // ── 4. ELIYA CITADEL (135m Obsidian-Gold Beirut Penthouse Skyscraper!) ───
     let ey = terrain_h_3d(25.0, -55.0)
@@ -514,8 +540,10 @@ fn build_lebanon_static_world(mut w: World3D) {
     push_static(mut w, 25.0, ey + 24.0, -73.4, 0.0, 26.0, 2.4, 0.5, MAT_EMISSIVE, 1.0, 0.14, 0.28, 3.2)
 
     // ── 5. JOUNIEH BAY & TELEFERIQUE ─────────────────────────────────────────
-    add_beirut_tower(mut w, -27.0, -231.0, 22.0, 28.0, 18.0, 0.22, 0.78, 1.0)
-    add_beirut_tower(mut w, -21.0, -191.0, 20.0, 24.0, 18.0, 1.0, 0.72, 0.20)
+    add_glass_tower(mut w, -27.0, -231.0, 22.0, 34.0, 18.0, 0.22, 0.78, 1.0)
+    add_lebanon_villa(mut w, -21.0, -191.0, 19.0, 14.5, 16.5, -1.57)
+    add_lebanon_villa(mut w, 14.0, -212.0, 18.0, 14.0, 16.0, -1.57)
+    add_lebanon_villa(mut w, 18.0, -242.0, 18.5, 14.5, 16.0, -1.57)
     let jp1 = terrain_h_3d(-40.0, -215.0)
     let jp2 = terrain_h_3d(80.0, -225.0)
     push_static(mut w, -40.0, jp1 + 12.0, -215.0, 0.0, 2.2, 24.0, 2.2, MAT_CAR, 0.22, 0.25, 0.30, 0.0)
@@ -529,6 +557,8 @@ fn build_lebanon_static_world(mut w: World3D) {
     push_static(mut w, -2.0, byy + 13.0, -449.0, 0.0, 8.0, 26.0, 8.0, MAT_CASTLE, 0.68, 0.62, 0.52, 0.0)
     push_static(mut w, -30.0, byy + 13.0, -421.0, 0.0, 8.0, 26.0, 8.0, MAT_CASTLE, 0.68, 0.62, 0.52, 0.0)
     push_static(mut w, -2.0, byy + 13.0, -421.0, 0.0, 8.0, 26.0, 8.0, MAT_CASTLE, 0.68, 0.62, 0.52, 0.0)
+    add_lebanon_villa(mut w, -58.0, -412.0, 16.0, 12.5, 14.0, -1.57)
+    add_lebanon_villa(mut w, -56.0, -456.0, 16.5, 13.0, 14.5, -1.57)
 
     // ── 7. TRIPOLI PORT & CITADEL OF ST-GILLES ───────────────────────────────
     let try_y = terrain_h_3d(24.0, -690.0)
@@ -538,9 +568,10 @@ fn build_lebanon_static_world(mut w: World3D) {
     push_static(mut w, -44.0, try_y + 2.6, -680.0, 0.0, 14.0, 5.2, 5.2, MAT_CAR, 0.84, 0.54, 0.12, 0.0)
 
     // ── 8. ZAHLE & MOUNT LEBANON CEDAR FOREST ────────────────────────────────
-    add_beirut_tower(mut w, 227.0, -17.0, 18.0, 12.0, 15.0, 0.85, 0.25, 0.18)
-    add_beirut_tower(mut w, 279.0, -21.0, 18.0, 12.0, 15.0, 0.85, 0.25, 0.18)
-    add_beirut_tower(mut w, 291.0, 41.0, 18.0, 12.0, 15.0, 0.85, 0.25, 0.18)
+    add_lebanon_villa(mut w, 227.0, -17.0, 19.0, 14.0, 16.0, 0.25)
+    add_lebanon_villa(mut w, 279.0, -21.0, 19.5, 14.5, 16.5, -0.35)
+    add_lebanon_villa(mut w, 291.0, 41.0, 18.5, 13.5, 16.0, 2.80)
+    add_lebanon_villa(mut w, 232.0, 46.0, 18.0, 13.5, 15.5, 0.45)
     for ci in 0u32..42u32 {
         let cx = 120.0 + ((ci * 53u32) % 210u32).to_f32()
         let cz = -260.0 + ((ci * 89u32) % 520u32).to_f32()
@@ -557,14 +588,10 @@ fn build_lebanon_static_world(mut w: World3D) {
 
     // ── 9. BAALBEK — MONUMENTAL ROMAN TEMPLE OF JUPITER & BACCHUS! ───────────
     let bky = terrain_h_3d(465.0, -265.0)
-    push_static_m(mut w, MESH_BEVEL_BOX, 465.0, bky + 3.2, -265.0, 0.0, 66.0, 6.5, 42.0, MAT_ROMAN, 0.84, 0.66, 0.46, 0.0)
-    for i in 0u32..6u32 {
-        let col_x = 441.0 + i.to_f32() * 9.6
-        push_static_m(mut w, MESH_COLUMN, col_x, bky + 24.8, -275.0, 0.0, 5.2, 38.0, 5.2, MAT_ROMAN, 0.88, 0.70, 0.48, 0.0)
-    }
-    push_static(mut w, 465.0, bky + 46.8, -275.0, 0.0, 60.0, 5.2, 7.6, MAT_ROMAN, 0.86, 0.65, 0.43, 0.0)
-    push_static(mut w, 469.0, bky + 16.0, -253.0, 0.0, 34.0, 22.0, 22.0, MAT_ROMAN, 0.80, 0.58, 0.38, 0.0)
-    push_static(mut w, 465.0, bky + 14.0, -287.0, 0.0, 22.0, 2.2, 0.6, MAT_EMISSIVE, 1.0, 0.52, 0.14, 3.0)
+    // Full Monumental Peristyle Roman Temple of Jupiter + Flanking Temple of Bacchus!
+    add_roman_temple(mut w, 465.0, -268.0, 58.0, 44.0, 46.0, 0.0)
+    add_roman_temple(mut w, 522.0, -242.0, 34.0, 26.0, 28.0, -0.35)
+    push_static(mut w, 465.0, bky + 14.0, -294.0, 0.0, 22.0, 2.2, 0.6, MAT_EMISSIVE, 1.0, 0.52, 0.14, 3.0)
 
     // ── 10. NORTHERN BORDER (AKKAR) & EASTERN BORDER (MASNAA) ────────────────
     let nby = terrain_h_3d(165.0, -915.0)
@@ -638,8 +665,8 @@ pub fn World3D.new() -> World3D {
         inst_count: 0u32,
         inst_buf: [0.0; 24576],
         inst_order: [0u32; 2048],
-        mesh_offsets: [0u32; 18],
-        mesh_counts: [0u32; 18],
+        mesh_offsets: [0u32; 21],
+        mesh_counts: [0u32; 21],
         uniform_buf: [0.0; 96],
     }
     build_lebanon_static_world(mut w)
@@ -1587,7 +1614,7 @@ pub fn step_world3d(
         w.mesh_counts[clamped] += 1u32
     }
     let acc = 0u32
-    let cursors: [u32; 18] = [0u32; 18]
+    let cursors: [u32; 21] = [0u32; 21]
     for m in 0u64..NUM_MESHES {
         w.mesh_offsets[m] = acc
         cursors[m] = acc
