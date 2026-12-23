@@ -3,11 +3,11 @@
 // Blood WASM runs 100% of the 3D Open-World Lebanon simulation, parses high-poly BM3D meshes
 // (Ferrari 458, 11K-tri Soldier, G-Class SUV, Poly Haven Cliffs & Cafe), and packs GPU buffers directly!
 
-import { CinemaAudio } from './audio.js?v=24';
-import { createWebGL2Backend } from './webgl2_backend.js?v=24';
-import { SPEAKERS, CLUES, STORY_CINEMATICS, STORY_MISSIONS } from './story_data.js?v=24';
+import { CinemaAudio } from './audio.js?v=25';
+import { createWebGL2Backend } from './webgl2_backend.js?v=25';
+import { SPEAKERS, CLUES, STORY_CINEMATICS, STORY_MISSIONS } from './story_data.js?v=25';
 
-const NUM_MESHES = 21;
+const NUM_MESHES = 23;
 
 const REGIONS = [
   { id: 0, name: 'BEIRUT', sub: 'Corniche • Raouche • Palace of Justice', accent: '#f59e0b', mx: 0.34, my: 0.48 },
@@ -57,17 +57,19 @@ const CUTSCENES = [
 ];
 
 const BMESH_STREAMS = [
-  { meshId: 3, url: './assets/meshes/ferrari_body.bmesh?v=24' },
-  { meshId: 4, url: './assets/meshes/ferrari_wheel.bmesh?v=24' },
-  { meshId: 8, url: './assets/meshes/soldier.bmesh?v=24' },
-  { meshId: 9, url: './assets/meshes/suv_body.bmesh?v=24' },
-  { meshId: 2, url: './assets/meshes/cliff.bmesh?v=24' },
-  { meshId: 11, url: './assets/meshes/cafe.bmesh?v=24' },
-  { meshId: 13, url: './assets/meshes/street_lamp.bmesh?v=24' },
-  { meshId: 14, url: './assets/meshes/coastal_tree.bmesh?v=24' },
-  { meshId: 15, url: './assets/meshes/cedar_tree.bmesh?v=24' },
-  { meshId: 16, url: './assets/meshes/road_barrier.bmesh?v=24' },
-  { meshId: 17, url: './assets/meshes/bench.bmesh?v=24' },
+  { meshId: 3, url: './assets/meshes/ferrari_body.bmesh?v=25' },
+  { meshId: 4, url: './assets/meshes/ferrari_wheel.bmesh?v=25' },
+  { meshId: 8, url: './assets/meshes/lebanese_man.bmesh?v=25' },
+  { meshId: 21, url: './assets/meshes/lebanese_woman.bmesh?v=25' },
+  { meshId: 22, url: './assets/meshes/lebanese_suit.bmesh?v=25' },
+  { meshId: 9, url: './assets/meshes/suv_body.bmesh?v=25' },
+  { meshId: 2, url: './assets/meshes/cliff.bmesh?v=25' },
+  { meshId: 11, url: './assets/meshes/cafe.bmesh?v=25' },
+  { meshId: 13, url: './assets/meshes/street_lamp.bmesh?v=25' },
+  { meshId: 14, url: './assets/meshes/coastal_tree.bmesh?v=25' },
+  { meshId: 15, url: './assets/meshes/cedar_tree.bmesh?v=25' },
+  { meshId: 16, url: './assets/meshes/road_barrier.bmesh?v=25' },
+  { meshId: 17, url: './assets/meshes/bench.bmesh?v=25' },
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -81,7 +83,7 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
   const texUsage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT;
   const MIP_LEVELS = 7;
   const skyArrTex = device.createTexture({ size: [2048, 1024, 3], mipLevelCount: MIP_LEVELS, format: 'rgba8unorm', usage: texUsage });
-  const diffArrTex = device.createTexture({ size: [512, 512, 8], mipLevelCount: MIP_LEVELS, format: 'rgba8unorm', usage: texUsage });
+  const diffArrTex = device.createTexture({ size: [512, 512, 10], mipLevelCount: MIP_LEVELS, format: 'rgba8unorm', usage: texUsage });
   const norArrTex = device.createTexture({ size: [512, 512, 8], mipLevelCount: MIP_LEVELS, format: 'rgba8unorm', usage: texUsage });
   const armArrTex = device.createTexture({ size: [512, 512, 8], mipLevelCount: MIP_LEVELS, format: 'rgba8unorm', usage: texUsage });
 
@@ -133,11 +135,12 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
       { r: 0.18, g: 0.19, b: 0.21, a: 1 }, { r: 0.72, g: 0.63, b: 0.49, a: 1 },
       { r: 0.54, g: 0.45, b: 0.37, a: 1 }, { r: 0.76, g: 0.65, b: 0.55, a: 1 },
       { r: 0.49, g: 0.46, b: 0.42, a: 1 }, { r: 0.26, g: 0.35, b: 0.19, a: 1 },
-      { r: 0.42, g: 0.45, b: 0.48, a: 1 }, { r: 0.48, g: 0.49, b: 0.50, a: 1 },
+      { r: 0.68, g: 0.52, b: 0.42, a: 1 }, { r: 0.48, g: 0.49, b: 0.50, a: 1 },
+      { r: 0.68, g: 0.52, b: 0.42, a: 1 }, { r: 0.68, g: 0.52, b: 0.42, a: 1 },
     ];
     for (let i = 0; i < 3; i++) clearLayer(skyArrTex, i, skySeeds[i]);
+    for (let i = 0; i < 10; i++) clearLayer(diffArrTex, i, diffSeeds[i]);
     for (let i = 0; i < 8; i++) {
-      clearLayer(diffArrTex, i, diffSeeds[i]);
       clearLayer(norArrTex, i, { r: 0.5, g: 0.5, b: 1.0, a: 1.0 });
       clearLayer(armArrTex, i, { r: 1.0, g: 0.72, b: 0.0, a: 1.0 });
     }
@@ -158,7 +161,9 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
 
     const wave1 = [
       uploadOne('./assets/pbr/sky_sunset.jpg', skyArrTex, 0, 2048, 1024),
-      uploadOne('./assets/pbr/mat6_diff.jpg?v=24', diffArrTex, 6, 512, 512),
+      uploadOne('./assets/pbr/mat6_diff.jpg?v=25', diffArrTex, 6, 512, 512),
+      uploadOne('./assets/pbr/mat8_diff.jpg?v=25', diffArrTex, 8, 512, 512),
+      uploadOne('./assets/pbr/mat9_diff.jpg?v=25', diffArrTex, 9, 512, 512),
       ...[0, 1, 3, 4].flatMap((k) => [
         uploadOne(`./assets/pbr/mat${k}_diff.jpg`, diffArrTex, k, 512, 512),
         uploadOne(`./assets/pbr/mat${k}_nor.jpg`, norArrTex, k, 512, 512),
@@ -545,9 +550,9 @@ async function boot() {
   const forceGL = new URLSearchParams(location.search).get('backend') === 'webgl2';
 
   // 1. ZERO-WATERFALL PARALLEL BOOT
-  const wasmResP = fetch('./surface.wasm?v=24');
+  const wasmResP = fetch('./surface.wasm?v=25');
   const wasmModP = WebAssembly.compileStreaming
-    ? WebAssembly.compileStreaming(wasmResP).catch(() => fetch('./surface.wasm?v=24').then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b)))
+    ? WebAssembly.compileStreaming(wasmResP).catch(() => fetch('./surface.wasm?v=25').then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b)))
     : wasmResP.then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b));
 
   const tryWebGPUDevice = async () => {
@@ -567,8 +572,8 @@ async function boot() {
   const [mod, device, wgslCode, postCode] = await Promise.all([
     wasmModP,
     tryWebGPUDevice(),
-    !forceGL && navigator.gpu ? fetch('./webgpu/shaders.wgsl?v=24').then((r) => r.text()) : Promise.resolve(''),
-    !forceGL && navigator.gpu ? fetch('./webgpu/post.wgsl?v=24').then((r) => r.text()) : Promise.resolve(''),
+    !forceGL && navigator.gpu ? fetch('./webgpu/shaders.wgsl?v=25').then((r) => r.text()) : Promise.resolve(''),
+    !forceGL && navigator.gpu ? fetch('./webgpu/post.wgsl?v=25').then((r) => r.text()) : Promise.resolve(''),
   ]);
 
   const imports = {};

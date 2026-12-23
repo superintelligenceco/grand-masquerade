@@ -352,8 +352,8 @@ pub struct World3D {
     pub inst_count: u32
     pub inst_buf: [f32; 24576]   // 2048 * 12 floats
     pub inst_order: [u32; 2048]  // Compact 8KB bucketed index order by mesh_id 0..7!
-    pub mesh_offsets: [u32; 21]
-    pub mesh_counts: [u32; 21]
+    pub mesh_offsets: [u32; 23]
+    pub mesh_counts: [u32; 23]
     pub uniform_buf: [f32; 224]
 }
 
@@ -914,8 +914,8 @@ pub fn World3D.new() -> World3D {
         inst_count: 0u32,
         inst_buf: [0.0; 24576],
         inst_order: [0u32; 2048],
-        mesh_offsets: [0u32; 21],
-        mesh_counts: [0u32; 21],
+        mesh_offsets: [0u32; 23],
+        mesh_counts: [0u32; 23],
         uniform_buf: [0.0; 224],
     }
     build_lebanon_static_world(mut w)
@@ -1403,7 +1403,7 @@ fn clamp_world_pos(x: f32, z: f32) -> (f32, f32) {
     (cx, cz)
 }
 
-fn pack_character_3d(mut w: World3D, x: f32, y: f32, z: f32, yaw: f32, walk_spd: f32, phase: f32, jr: f32, jg: f32, jb: f32, sc: f32, is_boss: bool, aim_k: f32, stag_k: f32) {
+priv fn pack_character_3d(mut w: World3D, mesh_id: u32, x: f32, y: f32, z: f32, yaw: f32, walk_spd: f32, phase: f32, jr: f32, jg: f32, jb: f32, sc: f32, is_boss: bool, armed: bool, aim_k: f32, stag_k: f32) {
     let s_raw = walk_spd / 13.0
     let s = if s_raw > 1.0 { 1.0 } else if s_raw < 0.0 { 0.0 } else { s_raw }
     let sprint_k = if walk_spd > 14.0 { (walk_spd - 14.0) / 8.0 } else { 0.0 }
@@ -1425,13 +1425,14 @@ fn pack_character_3d(mut w: World3D, x: f32, y: f32, z: f32, yaw: f32, walk_spd:
     let sw_cl = if sw_f < 0.02 { 0.02 } else if sw_f > 0.98 { 0.98 } else { sw_f }
     let anim_pack = ((spd_i * 16.0 + stg_i) * 16.0 + aim_i) + sw_cl
 
-    // 11,376-Triangle Multi-Bone Articulated Tactical Soldier (`MESH_SOLDIER` streamed & parsed in Pure Blood!)
-    let h_sc = 1.92 * sc
-    let crouch = aim_cl * 0.05 * sc + stg_cl * 0.08 * sc
-    push_dyn_m(mut w, MESH_SOLDIER, x, y + (0.50 * h_sc) + bob * sc - crouch, z, yaw, h_sc, h_sc, h_sc, MAT_MATTE, jr, jg, jb, anim_pack)
+    // Photorealistic Rigged Lebanese Humans (`MESH_LEB_MAN` / `MESH_LEB_WOMAN` / `MESH_LEB_SUIT` in Pure Blood!)
+    let base_h = if mesh_id == MESH_LEB_WOMAN { 1.76 } else { 1.86 }
+    let h_sc = base_h * sc
+    let crouch = aim_cl * 0.04 * sc + stg_cl * 0.07 * sc
+    push_dyn_m(mut w, mesh_id, x, y + (0.50 * h_sc) + bob * sc - crouch, z, yaw, h_sc, h_sc, h_sc, MAT_MATTE, jr, jg, jb, anim_pack)
 
-    // Articulated Weapon Attach Socket (Receiver + Extended Barrel + Magazine/Optic) tracked to shoulder & ADS recoil!
-    if sc >= 0.98 {
+    // Articulated Weapon Attach Socket ONLY when armed (NEVER on peaceful Lebanese cast or civilians!)
+    if armed && sc >= 0.95 {
         let breath_w = std.f32.sin(w.time_s * 2.4 + phase) * 0.015
         let w_side = (0.24 - aim_cl * 0.06) * sc
         let w_fwd = (0.44 + aim_cl * 0.14 - stg_cl * 0.12) * sc
@@ -2664,33 +2665,34 @@ pub fn step_world3d(
         let is_tony = match w.core.operator { .Tony => true, .Ali => false }
         let p_aim = if w.ads_blend > 0.05 { w.ads_blend } else if w.recoil_t > 0.01 { 0.85 } else { 0.0 }
         let p_stg = if w.hit_t > 0.0 { w.hit_t / 0.38 } else { 0.0 }
-        let w_aim = if w.w_fire_cd > 0.15 { 0.9 } else { 0.0 }
-        pack_character_3d(mut w, w.px, w.py, w.pz, w.pyaw, w.walk_speed, 0.0, if is_tony { 0.10 } else { 0.16 }, if is_tony { 0.13 } else { 0.24 }, if is_tony { 0.18 } else { 0.18 }, 1.08, false, p_aim, p_stg)
-        pack_character_3d(mut w, w.wx, w.wy, w.wz, w.wyaw, w.walk_speed * 0.9, 1.5, if is_tony { 0.16 } else { 0.10 }, if is_tony { 0.24 } else { 0.13 }, 0.18, 1.02, false, w_aim, 0.0)
+        let w_aim: f32 = if w.w_fire_cd > 0.15 { 0.9 } else { 0.0 }
+        let in_combat = (!w.story_active) || count_alive_enemies_3d(w) > 0u32 || p_aim > 0.05
+        pack_character_3d(mut w, MESH_LEB_MAN, w.px, w.py, w.pz, w.pyaw, w.walk_speed, 0.0, if is_tony { 0.18 } else { 0.22 }, if is_tony { 0.24 } else { 0.34 }, if is_tony { 0.34 } else { 0.26 }, 1.02, false, in_combat, p_aim, p_stg)
+        pack_character_3d(mut w, MESH_LEB_MAN, w.wx, w.wy, w.wz, w.wyaw, w.walk_speed * 0.9, 1.5, if is_tony { 0.28 } else { 0.18 }, if is_tony { 0.34 } else { 0.24 }, 0.24, 1.00, false, in_combat && w_aim > 0.1, w_aim, 0.0)
     }
 
-    // Live 3D Story Cast Actors positioned at verified Lebanese landmarks (visible in cinematics & gameplay!)
-    let cafe_y = terrain_h_3d(-126.0, 52.0) + 1.25
-    // Uncle Fadi (crisp white cafe apron) & Nadia Haddad (burgundy blazer) on the sunlit Cafe Al-Manara veranda!
-    pack_character_3d(mut w, -130.5, cafe_y, 50.8, -1.57, 0.0, 0.4, 0.92, 0.90, 0.86, 0.97, false, 0.0, 0.0)
-    pack_character_3d(mut w, -131.2, cafe_y, 53.6, -1.95, 0.0, 1.2, 0.62, 0.14, 0.24, 0.96, false, 0.0, 0.0)
-    // In M01 / Opening Cafe Cinematic: Mr. Goldratt casually in warm cream linen (ZERO villain aura!)
+    // Live 3D Photorealistic Lebanese Cast Actors at verified landmarks (visible in cinematics & gameplay!)
+    let cafe_y = terrain_h_3d(-126.0, 52.0) + 1.28
+    // Uncle Fadi (crisp white cafe linen shirt) & Nadia Haddad (Lebanese woman in burgundy blazer!) on the Cafe Al-Manara veranda
+    pack_character_3d(mut w, MESH_LEB_MAN,   -130.5, cafe_y, 50.8, -1.57, 0.0, 0.4, 0.95, 0.94, 0.90, 0.98, false, false, 0.0, 0.0)
+    pack_character_3d(mut w, MESH_LEB_WOMAN, -131.2, cafe_y, 53.6, -1.95, 0.0, 1.2, 0.66, 0.16, 0.26, 0.98, false, false, 0.0, 0.0)
+    // In M01 / Opening Cafe Cinematic: Mr. Goldratt casually in warm cream Mediterranean linen suit (ZERO villain aura!)
     if w.story_active && w.story_mission == 0u32 {
-        pack_character_3d(mut w, -133.2, cafe_y, 48.2, 0.70, 0.0, 2.0, 0.92, 0.86, 0.72, 1.02, false, 0.0, 0.0)
+        pack_character_3d(mut w, MESH_LEB_SUIT, -133.2, cafe_y, 48.2, 0.70, 0.0, 2.0, 0.94, 0.88, 0.74, 1.02, false, false, 0.0, 0.0)
     }
-    // Captain Tariq Mansour (pressed Darak navy uniform) at Beirut North Darak Checkpoint & Sidon Souk!
-    pack_character_3d(mut w, -82.0, terrain_h_3d(-82.0, -110.0), -110.0, 0.0, 0.0, 0.8, 0.12, 0.20, 0.36, 1.02, false, 0.0, 0.0)
-    // Karim "The Tailor" Nassar (midnight-navy suit) at Jounieh Neon Casino Strip!
-    pack_character_3d(mut w, -48.0, terrain_h_3d(-48.0, -218.0), -218.0, -1.57, 0.0, 1.6, 0.10, 0.14, 0.30, 0.99, false, 0.0, 0.0)
-    // Nadia at Zahle Cedar Forest Safehouse
-    pack_character_3d(mut w, 255.0, terrain_h_3d(255.0, 15.0), 15.0, -1.57, 0.0, 0.9, 0.62, 0.14, 0.24, 0.96, false, 0.0, 0.0)
+    // Captain Tariq Mansour (pressed Darak navy uniform) at Beirut North Darak Checkpoint!
+    pack_character_3d(mut w, MESH_LEB_MAN,  -82.0, terrain_h_3d(-82.0, -110.0), -110.0, 0.0, 0.0, 0.8, 0.14, 0.24, 0.42, 1.02, false, false, 0.0, 0.0)
+    // Karim "The Tailor" Nassar (midnight-navy tailored Beirut suit) at Jounieh Neon Casino Strip!
+    pack_character_3d(mut w, MESH_LEB_SUIT, -48.0, terrain_h_3d(-48.0, -218.0), -218.0, -1.57, 0.0, 1.6, 0.14, 0.20, 0.36, 1.00, false, false, 0.0, 0.0)
+    // Nadia Haddad at Zahle Cedar Forest Safehouse
+    pack_character_3d(mut w, MESH_LEB_WOMAN, 255.0, terrain_h_3d(255.0, 15.0), 15.0, -1.57, 0.0, 0.9, 0.66, 0.16, 0.26, 0.98, false, false, 0.0, 0.0)
     // Uncle Fadi, Capt. Tariq & Karim at Sidon Sea Castle Causeway (Act III!)
-    pack_character_3d(mut w, -146.5, 3.8, 374.2, 1.57, 0.0, 0.5, 0.92, 0.90, 0.86, 0.97, false, 0.0, 0.0)
-    pack_character_3d(mut w, -148.0, 3.8, 376.4, 1.40, 0.0, 1.1, 0.12, 0.20, 0.36, 1.02, false, 0.0, 0.0)
-    pack_character_3d(mut w, -182.0, 3.8, 375.0, 1.57, 0.0, 2.2, 0.10, 0.14, 0.30, 0.99, false, 0.0, 0.0)
+    pack_character_3d(mut w, MESH_LEB_MAN,  -146.5, 3.8, 374.2, 1.57, 0.0, 0.5, 0.95, 0.94, 0.90, 0.98, false, false, 0.0, 0.0)
+    pack_character_3d(mut w, MESH_LEB_MAN,  -148.0, 3.8, 376.4, 1.40, 0.0, 1.1, 0.14, 0.24, 0.42, 1.02, false, false, 0.0, 0.0)
+    pack_character_3d(mut w, MESH_LEB_SUIT, -182.0, 3.8, 375.0, 1.57, 0.0, 2.2, 0.14, 0.20, 0.36, 1.00, false, false, 0.0, 0.0)
     // M10 Pre-Fight Confrontation: Eliya Goldratt in bespoke ivory tuxedo at Citadel Atrium!
     if w.story_active && w.story_mission == 9u32 && w.story_stage == 0u32 {
-        pack_character_3d(mut w, 25.0, terrain_h_3d(25.0, -80.5), -80.5, 3.14159, 0.0, 0.0, 0.96, 0.94, 0.90, 1.06, false, 0.0, 0.0)
+        pack_character_3d(mut w, MESH_LEB_SUIT, 25.0, terrain_h_3d(25.0, -80.5), -80.5, 3.14159, 0.0, 0.0, 0.97, 0.95, 0.91, 1.05, false, false, 0.0, 0.0)
     }
 
     // Syndicate Hostiles & Eliya Goldratt Boss (distance-culled at 260m for max FPS!)
@@ -2708,7 +2710,8 @@ pub fn step_world3d(
         }
         let e_aim = if w.enemies[e].aim_t > 0.0 { 1.0 } else { 0.0 }
         let e_stg = if w.enemies[e].hit_t > 0.0 { w.enemies[e].hit_t / 0.44 } else { 0.0 }
-        pack_character_3d(mut w, w.enemies[e].x, w.enemies[e].y, w.enemies[e].z, w.enemies[e].yaw, w.enemies[e].move_spd, e.to_f32(), er, eg, eb, if w.enemies[e].is_boss { 1.28 } else { 1.04 }, w.enemies[e].is_boss, e_aim, e_stg)
+        let emesh = if w.enemies[e].is_boss { MESH_LEB_SUIT } else { MESH_LEB_MAN }
+        pack_character_3d(mut w, emesh, w.enemies[e].x, w.enemies[e].y, w.enemies[e].z, w.enemies[e].yaw, w.enemies[e].move_spd, e.to_f32(), er, eg, eb, if w.enemies[e].is_boss { 1.12 } else { 1.02 }, w.enemies[e].is_boss, true, e_aim, e_stg)
     }
 
     // Simulate M8 GPU-Instanced Particles (Tire Smoke, Brass Casings, Impact Sparks, Dust)
@@ -2800,10 +2803,16 @@ pub fn step_world3d(
         let ddz = cz - w.cam_z
         if ddx * ddx + ddz * ddz < 175.0 * 175.0 {
             let cy = terrain_h_3d(cx, cz)
-            let cr = 0.22 + ((pi * 17u32) % 7u32).to_f32() * 0.10
-            let cg = 0.20 + ((pi * 29u32) % 7u32).to_f32() * 0.09
-            let cb = 0.24 + ((pi * 43u32) % 7u32).to_f32() * 0.09
-            pack_character_3d(mut w, cx, cy, cz, if dir > 0.0 { 0.0 } else { 3.14159 }, 3.2, pf * 1.3, cr, cg, cb, 0.92, false, 0.0, 0.0)
+            let pmesh = if (pi % 3u32) == 0u32 { MESH_LEB_WOMAN } else if (pi % 5u32) == 0u32 { MESH_LEB_SUIT } else { MESH_LEB_MAN }
+            let (cr, cg, cb): (f32, f32, f32) = match pi % 6u32 {
+                0u32 => (0.90, 0.87, 0.80), // Crisp Mediterranean white linen
+                1u32 => (0.68, 0.24, 0.28), // Beirut terracotta / burgundy blazer
+                2u32 => (0.18, 0.30, 0.46), // Coastal navy shirt
+                3u32 => (0.28, 0.44, 0.36), // Lebanese cedar-olive linen
+                4u32 => (0.82, 0.68, 0.48), // Warm golden sand jacket
+                _    => (0.24, 0.26, 0.32), // Charcoal tailored Beirut suit
+            }
+            pack_character_3d(mut w, pmesh, cx, cy, cz, if dir > 0.0 { 0.0 } else { 3.14159 }, 2.6, pf * 1.3, cr, cg, cb, 0.96, false, false, 0.0, 0.0)
         }
     }
 
@@ -2827,7 +2836,7 @@ pub fn step_world3d(
         w.mesh_counts[clamped] += 1u32
     }
     let acc = 0u32
-    let cursors: [u32; 21] = [0u32; 21]
+    let cursors: [u32; 23] = [0u32; 23]
     for m in 0u64..NUM_MESHES {
         w.mesh_offsets[m] = acc
         cursors[m] = acc

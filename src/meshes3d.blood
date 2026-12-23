@@ -19,6 +19,7 @@ pub const MESH_PALM_CANOPY: u32 = 5u32
 pub const MESH_CAPSULE: u32     = 6u32
 pub const MESH_ARCH: u32        = 7u32
 pub const MESH_SOLDIER: u32     = 8u32
+pub const MESH_LEB_MAN: u32     = 8u32
 pub const MESH_SUV_BODY: u32    = 9u32
 pub const MESH_BEIRUT_BLDG: u32 = 10u32
 pub const MESH_CAFE_SET: u32    = 11u32
@@ -31,7 +32,9 @@ pub const MESH_BENCH: u32        = 17u32
 pub const MESH_GLASS_TOWER: u32  = 18u32
 pub const MESH_LEBANON_VILLA: u32 = 19u32
 pub const MESH_ROMAN_TEMPLE: u32 = 20u32
-pub const NUM_MESHES: u64        = 21u64
+pub const MESH_LEB_WOMAN: u32    = 21u32
+pub const MESH_LEB_SUIT: u32     = 22u32
+pub const NUM_MESHES: u64        = 23u64
 
 const PI_M: f32 = 3.14159265
 const TAU_M: f32 = 6.28318530
@@ -741,6 +744,8 @@ pub fn build_mesh_3d(mesh_id: u32, mut v_out: [f32], mut i_out: [u32]) -> u64 {
         18u32 => build_mesh_glass_tower(mut v_out, mut i_out, mut c),
         19u32 => build_mesh_lebanon_villa(mut v_out, mut i_out, mut c),
         20u32 => build_mesh_roman_temple(mut v_out, mut i_out, mut c),
+        21u32 => build_mesh_soldier_fallback(mut v_out, mut i_out, mut c),
+        22u32 => build_mesh_soldier_fallback(mut v_out, mut i_out, mut c),
         _     => build_mesh_bevel_box(mut v_out, mut i_out, mut c),
     }
     (c.v_cnt.to_u64() << 32u64) | c.i_cnt.to_u64()
