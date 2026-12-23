@@ -264,7 +264,7 @@ void xform_inst(vec3 lpos, vec3 lnor, vec2 lmeta, vec4 pos_rot, vec4 scl_mm, vec
     float amp = (limb == 5) ? 0.022 : 0.045;
     lp.x += (sin(t * 1.9 + ph) + 0.35 * sin(t * 3.7 + ph * 1.8)) * amp * k;
     lp.z += (cos(t * 1.5 + ph) + 0.25 * cos(t * 3.1 + ph * 1.5)) * (amp * 0.72) * k;
-  } else if (mid == 8) {
+  } else if (mid == 8 || mid == 21 || mid == 22) {
     float p_anim = max(col_em.w, 0.0);
     float sw = (fract(p_anim) - 0.5) * 1.53846;
     float si = floor(p_anim);
@@ -655,10 +655,16 @@ void main() {
   } else if (submat == 6) {
     albedo = vcol; rough = 0.26; metal = 0.35;
   } else if (submat == 7) {
-    vec3 stex = pow(max(texture(u_pbr_diff, vec3(v_uv, 6.0)).rgb, vec3(0.001)), vec3(2.2));
-    vec3 team = pow(max(v_col, vec3(0.06)), vec3(1.3));
-    albedo = mix(stex, stex * (vec3(0.35) + team * 1.65), 0.42);
-    rough = 0.50; metal = 0.22;
+    float h_layer = (mid == 21) ? 8.0 : ((mid == 22) ? 9.0 : 6.0);
+    vec3 stex = pow(max(texture(u_pbr_diff, vec3(v_uv, h_layer)).rgb, vec3(0.001)), vec3(2.2));
+    if (vcol.b > 0.65) {
+      albedo = stex; rough = 0.56; metal = 0.0;
+    } else if (vcol.b < 0.08) {
+      vec3 outfit = pow(max(v_col, vec3(0.04)), vec3(2.0));
+      albedo = stex * (vec3(0.10) + outfit * 1.55); rough = 0.84; metal = 0.0;
+    } else {
+      albedo = stex * vec3(0.14, 0.16, 0.22); rough = 0.88; metal = 0.0;
+    }
   } else if (submat == 8) {
     vec3 Vw = normalize(u_cam_pos.xyz - v_wp);
     vec3 Tw = normalize(cross(vec3(0.0, 1.0, 0.0), N + vec3(0.0001, 0.0, 0.0001)));
@@ -905,9 +911,10 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
     return tex;
   };
 
-  const diffTex = makeArr(1, 512, 512, 8, gl.REPEAT, gl.REPEAT, [
+  const diffTex = makeArr(1, 512, 512, 10, gl.REPEAT, gl.REPEAT, [
     [0.18, 0.19, 0.21, 1], [0.72, 0.63, 0.49, 1], [0.54, 0.45, 0.37, 1], [0.76, 0.65, 0.55, 1],
-    [0.49, 0.46, 0.42, 1], [0.26, 0.35, 0.19, 1], [0.42, 0.45, 0.48, 1], [0.48, 0.49, 0.50, 1],
+    [0.49, 0.46, 0.42, 1], [0.26, 0.35, 0.19, 1], [0.68, 0.52, 0.42, 1], [0.48, 0.49, 0.50, 1],
+    [0.68, 0.52, 0.42, 1], [0.68, 0.52, 0.42, 1],
   ]);
   const norTex = makeArr(2, 512, 512, 8, gl.REPEAT, gl.REPEAT, [[0.5, 0.5, 1.0, 1.0]]);
   const armTex = makeArr(3, 512, 512, 8, gl.REPEAT, gl.REPEAT, [[1.0, 0.72, 0.0, 1.0]]);
@@ -930,7 +937,9 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
 
   const wave1 = [
     uploadLayer('./assets/pbr/sky_sunset.jpg', 4, skyTex, 0, 2048, 1024),
-    uploadLayer('./assets/pbr/mat6_diff.jpg?v=12', 1, diffTex, 6, 512, 512),
+    uploadLayer('./assets/pbr/mat6_diff.jpg?v=25', 1, diffTex, 6, 512, 512),
+    uploadLayer('./assets/pbr/mat8_diff.jpg?v=25', 1, diffTex, 8, 512, 512),
+    uploadLayer('./assets/pbr/mat9_diff.jpg?v=25', 1, diffTex, 9, 512, 512),
     ...[0, 1, 3, 4].flatMap((k) => [
       uploadLayer(`./assets/pbr/mat${k}_diff.jpg`, 1, diffTex, k, 512, 512),
       uploadLayer(`./assets/pbr/mat${k}_nor.jpg`, 2, norTex, k, 512, 512),

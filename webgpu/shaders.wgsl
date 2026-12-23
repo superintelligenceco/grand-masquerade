@@ -341,7 +341,7 @@ fn xform_instance(
     lp.z += (cos(t * 1.5 + ph) + 0.25 * cos(t * 3.1 + ph * 1.5)) * (amp * 0.72) * h_k;
   }
   // M9 True Multi-Bone Hierarchical Skeletal Animation for 11,376-Tri Tactical Soldier!
-  if (mesh_id == 8) {
+  if (mesh_id == 8 || mesh_id == 21 || mesh_id == 22) {
     let p_anim = max(col_em.w, 0.0);
     let sw = (fract(p_anim) - 0.5) * 1.53846;
     let si = floor(p_anim);
@@ -860,12 +860,26 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
     metal = 0.35;
     clearcoat = 0.35;
   } else if (submat == 7) {
-    // Real Textured Rigged Tactical Soldier (`VanguardBodyMat` in PBR Layer 6!)
-    let stex = pow(max(textureSampleGrad(pbr_diff, pbr_samp, in.uv, 6, uv_dx, uv_dy).rgb, vec3f(0.001)), vec3f(2.2));
-    let team = pow(max(in.col, vec3f(0.06)), vec3f(1.3));
-    albedo = mix(stex, stex * (vec3f(0.35) + team * 1.65), 0.42);
-    rough = 0.48;
-    metal = 0.22;
+    // Photorealistic Lebanese Human Characters (Layer 6=Man, Layer 8=Woman, Layer 9=Tailored Suit!)
+    let h_layer = select(select(6, 9, mid == 22), 8, mid == 21);
+    let stex = pow(max(textureSampleGrad(pbr_diff, pbr_samp, in.uv, h_layer, uv_dx, uv_dy).rgb, vec3f(0.001)), vec3f(2.2));
+    if (vcol.b > 0.65) {
+      // Untinted authentic Mediterranean olive skin, face, eyes, eyebrows, hair & leather shoes!
+      albedo = stex;
+      rough = 0.56;
+      metal = 0.0;
+    } else if (vcol.b < 0.08) {
+      // Matte tailored linen shirt / Beirut blazer / bespoke suit cleanly dyed by instance outfit color!
+      let outfit = pow(max(in.col, vec3f(0.04)), vec3f(2.0));
+      albedo = stex * (vec3f(0.10) + outfit * 1.55);
+      rough = 0.84;
+      metal = 0.0;
+    } else {
+      // Dark tailored trousers / denim
+      albedo = stex * vec3f(0.14, 0.16, 0.22);
+      rough = 0.88;
+      metal = 0.0;
+    }
   } else if (submat == 8) {
     // M6 True 3D Interior Room Parallax Mapping behind Beirut Architectural Glass!
     let V_w = normalize(u.cam_pos.xyz - in.wp);
