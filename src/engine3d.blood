@@ -21,6 +21,8 @@ pub const MAX_CARS_3D: u64 = 15u64
 pub const MAX_ENEMIES_3D: u64 = 55u64
 pub const MAX_PROJ_3D: u64 = 64u64
 pub const MAX_BLASTS_3D: u64 = 16u64
+pub const MAX_SKIDS_3D: u64 = 96u64
+pub const MAX_FX_3D: u64 = 128u64
 
 // Material IDs decoded natively in WebGPU WGSL fragment shader (0 texture fetches!)
 pub const MAT_BEIRUT: f32 = 0.0   // Levantine limestone + warm glowing arched windows
@@ -44,12 +46,47 @@ pub struct Car3D {
     pub z: f32
     pub heading: f32
     pub speed: f32
+    pub prev_speed: f32
     pub roll: f32
+    pub pitch: f32
     pub steer: f32
+    pub slip: f32
     pub wheel_rot: f32
+    pub skid_cd: f32
+    pub backfire_t: f32
     pub kind: u32     // 0=G-Class, 1=Darak, 2=Crimson GT, 3=Technical, 4=Taxi
     pub max_speed: f32
     pub accel: f32
+}
+
+@derive(Copy)
+pub struct SkidMark3D {
+    pub active: bool
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub yaw: f32
+    pub len: f32
+    pub age: f32
+}
+
+@derive(Copy)
+pub struct FxPart3D {
+    pub active: bool
+    pub kind: u32  // 0=tire smoke, 1=exhaust flame, 2=impact spark, 3=brass casing, 4=dust puff
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub vx: f32
+    pub vy: f32
+    pub vz: f32
+    pub yaw: f32
+    pub size: f32
+    pub age: f32
+    pub max_age: f32
+    pub r: f32
+    pub g: f32
+    pub b: f32
 }
 
 @derive(Copy)
@@ -236,6 +273,11 @@ pub struct World3D {
     pub region_kills: [u32; 11]
     pub projs: [Proj3D; 64]
     pub blasts: [Blast3D; 16]
+    pub skids: [SkidMark3D; 96]
+    pub skid_head: u64
+    pub fx: [FxPart3D; 128]
+    pub fx_head: u64
+    pub fx_rng: u32
 
     // GPU Output Buffers (directly copied to WebGPU with ZERO JS allocations!)
     pub static_count: u32
@@ -249,7 +291,37 @@ pub struct World3D {
 }
 
 fn empty_car() -> Car3D {
-    Car3D { x: 0.0, y: 0.0, z: 0.0, heading: 0.0, speed: 0.0, roll: 0.0, steer: 0.0, wheel_rot: 0.0, kind: 0u32, max_speed: 60.0, accel: 38.0 }
+    Car3D { x: 0.0, y: 0.0, z: 0.0, heading: 0.0, speed: 0.0, prev_speed: 0.0, roll: 0.0, pitch: 0.0, steer: 0.0, slip: 0.0, wheel_rot: 0.0, skid_cd: 0.0, backfire_t: 0.0, kind: 0u32, max_speed: 60.0, accel: 38.0 }
+}
+
+fn empty_skid() -> SkidMark3D {
+    SkidMark3D { active: false, x: 0.0, y: 0.0, z: 0.0, yaw: 0.0, len: 1.0, age: 0.0 }
+}
+
+fn empty_fx() -> FxPart3D {
+    FxPart3D { active: false, kind: 0u32, x: 0.0, y: 0.0, z: 0.0, vx: 0.0, vy: 0.0, vz: 0.0, yaw: 0.0, size: 0.2, age: 0.0, max_age: 1.0, r: 1.0, g: 1.0, b: 1.0 }
+}
+
+fn fx_rand(mut w: World3D) -> f32 {
+    let x = w.fx_rng
+    let x1 = x ^ (x << 13u32)
+    let x2 = x1 ^ (x1 >> 17u32)
+    let x3 = x2 ^ (x2 << 5u32)
+    w.fx_rng = if x3 == 0u32 { 0xBEEF1943u32 } else { x3 }
+    ((w.fx_rng >> 8u32) & 0xFFFFu32).to_f32() / 65535.0
+}
+
+fn spawn_skid(mut w: World3D, x: f32, y: f32, z: f32, yaw: f32, len: f32) {
+    let idx = w.skid_head % MAX_SKIDS_3D
+    w.skid_head += 1u64
+    w.skids[idx] = SkidMark3D { active: true, x, y, z, yaw, len, age: 0.0 }
+}
+
+fn spawn_fx(mut w: World3D, kind: u32, x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, size: f32, max_age: f32, r: f32, g: f32, b: f32) {
+    let idx = w.fx_head % MAX_FX_3D
+    w.fx_head += 1u64
+    let yaw = fx_rand(mut w) * 6.28318
+    w.fx[idx] = FxPart3D { active: true, kind, x, y, z, vx, vy, vz, yaw, size, age: 0.0, max_age, r, g, b }
 }
 
 fn empty_enemy3d() -> Enemy3D {
@@ -636,7 +708,7 @@ fn spawn_car(mut w: World3D, idx: u64, kind: u32, x: f32, z: f32, heading: f32) 
         _    => 38.0,
     }
     w.cars[idx] = Car3D {
-        x, y: terrain_h_3d(x, z), z, heading, speed: 0.0, roll: 0.0, steer: 0.0, wheel_rot: 0.0,
+        x, y: terrain_h_3d(x, z), z, heading, speed: 0.0, prev_speed: 0.0, roll: 0.0, pitch: 0.0, steer: 0.0, slip: 0.0, wheel_rot: 0.0, skid_cd: 0.0, backfire_t: 0.0,
         kind, max_speed: max_s, accel: acc,
     }
 }
@@ -660,6 +732,11 @@ pub fn World3D.new() -> World3D {
         region_kills: [0u32; 11],
         projs: [empty_proj3d(); 64],
         blasts: [empty_blast3d(); 16],
+        skids: [empty_skid(); 96],
+        skid_head: 0u64,
+        fx: [empty_fx(); 128],
+        fx_head: 0u64,
+        fx_rng: 0xBEEF1943u32,
         static_count: 0u32,
         static_buf: [0.0; 12288],
         inst_count: 0u32,
@@ -907,6 +984,14 @@ fn spawn_blast_3d(mut w: World3D, x: f32, y: f32, z: f32, radius: f32, dmg: f32,
 fn damage_enemy_3d(mut w: World3D, idx: u64, dmg: f32) {
     if !w.enemies[idx].alive { return }
     w.enemies[idx].hp -= dmg
+    let ex = w.enemies[idx].x
+    let ey = w.enemies[idx].y + 1.35
+    let ez = w.enemies[idx].z
+    for spk in 0u32..5u32 {
+        let a = fx_rand(mut w) * 6.28318
+        let spd = 5.0 + fx_rand(mut w) * 9.0
+        spawn_fx(mut w, 2u32, ex, ey, ez, std.f32.cos(a) * spd, 2.5 + fx_rand(mut w) * 5.0, std.f32.sin(a) * spd, 0.14, 0.28 + fx_rand(mut w) * 0.18, 1.0, 0.72, 0.24)
+    }
     if w.enemies[idx].hp <= 0.0 {
         w.enemies[idx].alive = false
         w.enemies[idx].respawn_t = if w.enemies[idx].is_boss { 40.0 } else { 28.0 }
@@ -954,7 +1039,17 @@ fn fire_weapon_3d(mut w: World3D, ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, d
         w.muzzle_x = ox
         w.muzzle_y = oy
         w.muzzle_z = oz
-        w.muzzle_t = 0.08
+        w.muzzle_t = 0.09
+        // Eject gleaming spinning brass shell casing + subtle muzzle smoke wisp!
+        if wid != 4u32 && wid != 9u32 {
+            let rx = dz
+            let rz = -dx
+            let rl = std.f32.sqrt(rx * rx + rz * rz)
+            let rinv = if rl > 0.001 { 1.0 / rl } else { 1.0 }
+            let ej = 3.2 + fx_rand(mut w) * 1.8
+            spawn_fx(mut w, 3u32, ox - dx * 0.35, oy + 0.05, oz - dz * 0.35, rx * rinv * ej, 2.6 + fx_rand(mut w) * 1.4, rz * rinv * ej, 0.065, 1.35, 0.96, 0.78, 0.28)
+        }
+        spawn_fx(mut w, 4u32, ox + dx * 0.25, oy, oz + dz * 0.25, dx * 3.5, 1.2 + fx_rand(mut w) * 0.8, dz * 3.5, 0.28, 0.42, 0.78, 0.76, 0.72)
     }
     let pellets = if from_player { sp.pellets } else { 1u32 }
     let spd = if from_player {
@@ -1041,20 +1136,36 @@ fn pack_car_3d(mut w: World3D, c: Car3D) {
     // 1. Real High-Poly Ferrari 458 (31,351 tris) or Luxury SUV (`MESH_SUV_BODY`) with built-in
     // tinted glass (submat 1), chrome (submat 2), Xenon headlights (submat 4) & crimson taillights (submat 5)!
     let body_mesh = if use_suv { MESH_SUV_BODY } else { MESH_CAR_BODY }
-    let body_y = c.y + wr * 0.34 + bh * 0.50 + susp
-    push_dyn_m(mut w, body_mesh, c.x, body_y, c.z, c.heading, bw, bh, bl, MAT_CAR, br, bg, bb, 0.0)
+    let body_y = c.y + wr * 0.34 + bh * 0.50 + susp - std.f32.abs(c.roll) * 0.18
+    // Pack live body pitch & roll suspension into col_em.w -> decoded in WGSL & GLSL xform_instance!
+    let p_cl = if c.pitch < -0.14 { -0.14 } else if c.pitch > 0.14 { 0.14 } else { c.pitch }
+    let r_cl = if c.roll < -0.16 { -0.16 } else if c.roll > 0.16 { 0.16 } else { c.roll }
+    let p_code = std.f32.floor((p_cl + 0.25) * 200.0 + 0.5)
+    let r_frac = r_cl * 0.5 + 0.5
+    let pr_packed = p_code + (if r_frac < 0.02 { 0.02 } else if r_frac > 0.98 { 0.98 } else { r_frac })
+    push_dyn_m(mut w, body_mesh, c.x, body_y, c.z, c.heading, bw, bh, bl, MAT_CAR, br, bg, bb, pr_packed)
 
-    // 2. Four Independent 7,066-Tri 5-Spoke Ferrari Wheels (tire + chrome rim + red brake caliper!)
+    // 2. Four Independent 7,066-Tri 5-Spoke Ferrari Wheels with True Ackermann Front Steering Geometry!
     let wx_off = bw * (if use_suv { 0.44 } else { 0.43 })
     let wz_front = bl * (if use_suv { 0.31 } else { 0.30 })
     let wz_rear = -bl * (if use_suv { 0.30 } else { 0.31 })
     let wy = c.y + wr * 0.49
     let w_thick = if use_suv { 0.36 } else { 0.32 }
-    let f_yaw = c.heading + c.steer * 0.38
-    push_dyn_m(mut w, MESH_WHEEL, c.x - cs * wx_off + sn * wz_front, wy, c.z + sn * wx_off + cs * wz_front, f_yaw, w_thick, wr, wr, MAT_CAR, 0.12, 0.13, 0.15, c.wheel_rot)
-    push_dyn_m(mut w, MESH_WHEEL, c.x + cs * wx_off + sn * wz_front, wy, c.z - sn * wx_off + cs * wz_front, f_yaw, w_thick, wr, wr, MAT_CAR, 0.12, 0.13, 0.15, c.wheel_rot)
+    let st_l = if c.steer > 0.0 { c.steer * 0.46 } else { c.steer * 0.34 }
+    let st_r = if c.steer < 0.0 { c.steer * 0.46 } else { c.steer * 0.34 }
+    push_dyn_m(mut w, MESH_WHEEL, c.x - cs * wx_off + sn * wz_front, wy, c.z + sn * wx_off + cs * wz_front, c.heading + st_l, w_thick, wr, wr, MAT_CAR, 0.12, 0.13, 0.15, c.wheel_rot)
+    push_dyn_m(mut w, MESH_WHEEL, c.x + cs * wx_off + sn * wz_front, wy, c.z - sn * wx_off + cs * wz_front, c.heading + st_r, w_thick, wr, wr, MAT_CAR, 0.12, 0.13, 0.15, c.wheel_rot)
     push_dyn_m(mut w, MESH_WHEEL, c.x - cs * wx_off + sn * wz_rear,  wy, c.z + sn * wx_off + cs * wz_rear,  c.heading, w_thick, wr, wr, MAT_CAR, 0.12, 0.13, 0.15, c.wheel_rot)
     push_dyn_m(mut w, MESH_WHEEL, c.x + cs * wx_off + sn * wz_rear,  wy, c.z - sn * wx_off + cs * wz_rear,  c.heading, w_thick, wr, wr, MAT_CAR, 0.12, 0.13, 0.15, c.wheel_rot)
+
+    // 2B. Twin Titanium Exhaust Backfire Afterburner Flames on Nitro / Downshift Pop!
+    if c.backfire_t > 0.01 {
+        let fl = 0.55 + c.backfire_t * 2.4
+        let ex_y = c.y + 0.42 + susp
+        let ex_z = -bl * 0.52 - fl * 0.35
+        push_dyn_m(mut w, MESH_CAPSULE, c.x - cs * 0.42 + sn * ex_z, ex_y, c.z + sn * 0.42 + cs * ex_z, c.heading, 0.18, 0.18, fl, MAT_EMISSIVE, 0.42, 0.76, 1.0, 6.2)
+        push_dyn_m(mut w, MESH_CAPSULE, c.x + cs * 0.42 + sn * ex_z, ex_y, c.z - sn * 0.42 + cs * ex_z, c.heading, 0.18, 0.18, fl, MAT_EMISSIVE, 1.0, 0.62, 0.16, 6.2)
+    }
 
     // 3. Darak Alternating Volumetric Red/Blue Lightbar or Taxi Roof Sign!
     if c.kind == 1u32 {
@@ -1153,19 +1264,66 @@ pub fn step_world3d(
             if w.cars[ci].speed < -22.0 { w.cars[ci].speed = -22.0 }
 
             let spd_abs = std.f32.abs(w.cars[ci].speed)
-            w.cars[ci].steer = w.cars[ci].steer * (1.0 - dt * 8.0) - side_in * dt * 8.0
-            w.cars[ci].wheel_rot += w.cars[ci].speed * dt * 2.4
+            let accel_now = (w.cars[ci].speed - w.cars[ci].prev_speed) / dt
+            w.cars[ci].prev_speed = w.cars[ci].speed
+
+            // Smooth Ackermann steering + spring-damper Pitch (squat/nose-dive) & Roll (corner lean)!
+            w.cars[ci].steer = w.cars[ci].steer * (1.0 - dt * 8.5) - side_in * dt * 8.5
+            let wr_eff = if w.cars[ci].kind == 2u32 || w.cars[ci].kind == 4u32 { 0.37 } else { 0.44 }
+            w.cars[ci].wheel_rot += (w.cars[ci].speed / wr_eff) * dt
+            let t_pitch_raw = -accel_now * 0.0019
+            let t_pitch = if t_pitch_raw < -0.095 { -0.095 } else if t_pitch_raw > 0.095 { 0.095 } else { t_pitch_raw }
+            let spd_norm = if spd_abs > 38.0 { 1.0 } else { spd_abs / 38.0 }
+            let t_roll = -w.cars[ci].steer * spd_norm * (if w.cars[ci].speed >= 0.0 { 0.105 } else { -0.06 })
+            let sp_k = if dt * 9.5 > 1.0 { 1.0 } else { dt * 9.5 }
+            w.cars[ci].pitch += (t_pitch - w.cars[ci].pitch) * sp_k
+            w.cars[ci].roll += (t_roll - w.cars[ci].roll) * sp_k
+
+            // Lateral drift slip + burnout + hard brake detection!
+            let braking_hard = fwd_in < -0.2 && w.cars[ci].speed > 14.0
+            let drift_slip = std.f32.abs(w.cars[ci].steer) * (if spd_abs > 14.0 { (spd_abs - 14.0) / 26.0 } else { 0.0 })
+            let burnout = if boost && spd_abs < 26.0 && fwd_in > 0.2 { 0.72 } else { 0.0 }
+            let raw_slip = drift_slip + (if braking_hard { 0.65 } else { 0.0 }) + burnout
+            w.cars[ci].slip = if raw_slip > 1.0 { 1.0 } else { raw_slip }
+
+            // Exhaust backfire pop on Nitro boost or high-speed throttle lift-off!
+            if w.cars[ci].backfire_t > 0.0 {
+                w.cars[ci].backfire_t = if w.cars[ci].backfire_t > dt { w.cars[ci].backfire_t - dt } else { 0.0 }
+            }
+            if (boost && fwd_in > 0.2 && spd_abs > 8.0) || (accel_now < -22.0 && spd_abs > 28.0) {
+                w.cars[ci].backfire_t = 0.16
+            }
+
             if spd_abs > 0.8 {
                 let sf = if spd_abs > 14.0 { 1.0 } else { spd_abs / 14.0 }
                 let ds = if w.cars[ci].speed >= 0.0 { 1.0 } else { -1.0 }
                 w.cars[ci].heading -= side_in * 2.15 * sf * ds * dt
             }
-            let nx = w.cars[ci].x + std.f32.sin(w.cars[ci].heading) * w.cars[ci].speed * dt
-            let nz = w.cars[ci].z + std.f32.cos(w.cars[ci].heading) * w.cars[ci].speed * dt
+            let sn_d = std.f32.sin(w.cars[ci].heading)
+            let cs_d = std.f32.cos(w.cars[ci].heading)
+            let nx = w.cars[ci].x + sn_d * w.cars[ci].speed * dt
+            let nz = w.cars[ci].z + cs_d * w.cars[ci].speed * dt
             let (clx, clz) = clamp_world_pos(nx, nz)
             w.cars[ci].x = clx
             w.cars[ci].z = clz
             w.cars[ci].y = terrain_h_3d(clx, clz)
+
+            // Stamp persistent twin rubber Drift Skid Marks & billow Tire Smoke behind rear wheels!
+            if w.cars[ci].skid_cd > 0.0 { w.cars[ci].skid_cd -= dt }
+            if w.cars[ci].slip > 0.24 && w.cars[ci].skid_cd <= 0.0 {
+                w.cars[ci].skid_cd = 0.045
+                let rw_x = 0.96
+                let rw_z = -1.52
+                let lx1 = clx - cs_d * rw_x + sn_d * rw_z
+                let lz1 = clz + sn_d * rw_x + cs_d * rw_z
+                let rx1 = clx + cs_d * rw_x + sn_d * rw_z
+                let rz1 = clz - sn_d * rw_x + cs_d * rw_z
+                let slen = 0.75 + spd_abs * 0.045
+                spawn_skid(mut w, lx1, terrain_h_3d(lx1, lz1) + 0.07, lz1, w.cars[ci].heading, slen)
+                spawn_skid(mut w, rx1, terrain_h_3d(rx1, rz1) + 0.07, rz1, w.cars[ci].heading, slen)
+                spawn_fx(mut w, 0u32, lx1, terrain_h_3d(lx1, lz1) + 0.28, lz1, -sn_d * 2.5 + (fx_rand(mut w) - 0.5) * 2.0, 1.6 + fx_rand(mut w) * 1.4, -cs_d * 2.5 + (fx_rand(mut w) - 0.5) * 2.0, 0.42 + w.cars[ci].slip * 0.35, 0.95, 0.82, 0.80, 0.78)
+                spawn_fx(mut w, 0u32, rx1, terrain_h_3d(rx1, rz1) + 0.28, rz1, -sn_d * 2.5 + (fx_rand(mut w) - 0.5) * 2.0, 1.6 + fx_rand(mut w) * 1.4, -cs_d * 2.5 + (fx_rand(mut w) - 0.5) * 2.0, 0.42 + w.cars[ci].slip * 0.35, 0.95, 0.82, 0.80, 0.78)
+            }
             w.px = clx
             w.py = w.cars[ci].y
             w.pz = clz
@@ -1376,9 +1534,18 @@ pub fn step_world3d(
                 }
             }
             if hit {
+                let hx = w.projs[i].x
+                let hy = w.projs[i].y + 0.14
+                let hz = w.projs[i].z
                 if w.projs[i].blast_r > 0.0 {
-                    spawn_blast_3d(mut w, w.projs[i].x, w.projs[i].y, w.projs[i].z, w.projs[i].blast_r, w.projs[i].dmg, w.projs[i].from_player)
+                    spawn_blast_3d(mut w, hx, hy, hz, w.projs[i].blast_r, w.projs[i].dmg, w.projs[i].from_player)
                 }
+                for sk in 0u32..4u32 {
+                    let a = fx_rand(mut w) * 6.28318
+                    let sv = 4.0 + fx_rand(mut w) * 8.0
+                    spawn_fx(mut w, 2u32, hx, hy, hz, std.f32.cos(a) * sv, 3.5 + fx_rand(mut w) * 5.5, std.f32.sin(a) * sv, 0.12, 0.32, 1.0, 0.78, 0.32)
+                }
+                spawn_fx(mut w, 4u32, hx, hy + 0.2, hz, (fx_rand(mut w) - 0.5) * 2.0, 1.8, (fx_rand(mut w) - 0.5) * 2.0, 0.45, 0.65, 0.72, 0.66, 0.56)
                 w.projs[i].active = false
             }
         }
@@ -1716,13 +1883,81 @@ pub fn step_world3d(
         pack_character_3d(mut w, w.enemies[e].x, w.enemies[e].y, w.enemies[e].z, w.enemies[e].yaw, 4.0, e.to_f32(), er, eg, eb, if w.enemies[e].is_boss { 1.28 } else { 1.04 }, w.enemies[e].is_boss)
     }
 
-    // Glowing 3D Tracers & RPG-7 Rockets
+    // Simulate M8 GPU-Instanced Particles (Tire Smoke, Brass Casings, Impact Sparks, Dust)
+    for fi in 0u64..MAX_FX_3D {
+        if !w.fx[fi].active { continue }
+        w.fx[fi].age += dt
+        if w.fx[fi].age >= w.fx[fi].max_age {
+            w.fx[fi].active = false
+            continue
+        }
+        let k = w.fx[fi].kind
+        if k == 2u32 || k == 3u32 {
+            w.fx[fi].vy -= 18.5 * dt
+            w.fx[fi].x += w.fx[fi].vx * dt
+            w.fx[fi].y += w.fx[fi].vy * dt
+            w.fx[fi].z += w.fx[fi].vz * dt
+            w.fx[fi].yaw += 14.0 * dt
+            let gy = terrain_h_3d(w.fx[fi].x, w.fx[fi].z) + 0.08
+            if w.fx[fi].y < gy {
+                w.fx[fi].y = gy
+                w.fx[fi].vy = -w.fx[fi].vy * 0.42
+                w.fx[fi].vx *= 0.65
+                w.fx[fi].vz *= 0.65
+            }
+        } else {
+            w.fx[fi].vx *= (1.0 - dt * 2.2)
+            w.fx[fi].vz *= (1.0 - dt * 2.2)
+            w.fx[fi].vy *= (1.0 - dt * 0.9)
+            w.fx[fi].x += w.fx[fi].vx * dt
+            w.fx[fi].y += w.fx[fi].vy * dt
+            w.fx[fi].z += w.fx[fi].vz * dt
+            w.fx[fi].size += dt * (if k == 0u32 { 1.45 } else { 0.85 })
+        }
+    }
+
+    // Persistent GPU-Instanced Drift Rubber Tire Skid Marks (96-slot ring buffer!)
+    for si in 0u64..MAX_SKIDS_3D {
+        if !w.skids[si].active { continue }
+        w.skids[si].age += dt
+        if w.skids[si].age > 32.0 {
+            w.skids[si].active = false
+            continue
+        }
+        push_dyn_m(mut w, MESH_BEVEL_BOX, w.skids[si].x, w.skids[si].y, w.skids[si].z, w.skids[si].yaw, 0.30, 0.03, w.skids[si].len, MAT_MATTE, 0.04, 0.04, 0.045, 0.0)
+    }
+
+    // 3D Muzzle Flash Starburst (Twin Crossed HDR Blades at Barrel Tip!)
+    if w.muzzle_t > 0.015 {
+        let mf_s = 0.45 + w.muzzle_t * 6.5
+        push_dyn_m(mut w, MESH_CAPSULE, w.muzzle_x, w.muzzle_y, w.muzzle_z, w.pyaw, mf_s * 0.35, mf_s * 0.35, mf_s * 1.6, MAT_EMISSIVE, 1.0, 0.84, 0.36, 7.2)
+        push_dyn_m(mut w, MESH_CAPSULE, w.muzzle_x, w.muzzle_y, w.muzzle_z, w.pyaw + 1.57, mf_s * 0.72, mf_s * 0.25, mf_s * 0.25, MAT_EMISSIVE, 1.0, 0.62, 0.16, 6.4)
+    }
+
+    // Emit Active GPU-Instanced FX Particles (Tire Smoke, Impact Sparks, Brass Shell Casings, Dust)
+    for fi in 0u64..MAX_FX_3D {
+        if !w.fx[fi].active { continue }
+        let u_f = w.fx[fi].age / w.fx[fi].max_age
+        let fade = 1.0 - u_f
+        let k = w.fx[fi].kind
+        if k == 2u32 {
+            let syaw = std.f32.atan2(w.fx[fi].vx, w.fx[fi].vz)
+            push_dyn_m(mut w, MESH_CAPSULE, w.fx[fi].x, w.fx[fi].y, w.fx[fi].z, syaw, 0.07, 0.07, 0.48 * fade + 0.12, MAT_EMISSIVE, w.fx[fi].r, w.fx[fi].g, w.fx[fi].b, 6.0 * fade)
+        } else if k == 3u32 {
+            push_dyn_m(mut w, MESH_BEVEL_BOX, w.fx[fi].x, w.fx[fi].y, w.fx[fi].z, w.fx[fi].yaw, 0.04, 0.04, 0.11, MAT_CAR, w.fx[fi].r, w.fx[fi].g, w.fx[fi].b, 0.0)
+        } else {
+            let s_p = w.fx[fi].size * (0.65 + 0.55 * fade)
+            push_dyn_m(mut w, MESH_CAPSULE, w.fx[fi].x, w.fx[fi].y, w.fx[fi].z, w.fx[fi].yaw, s_p, s_p * 0.72, s_p, MAT_MATTE, w.fx[fi].r * (0.7 + 0.3 * fade), w.fx[fi].g * (0.7 + 0.3 * fade), w.fx[fi].b * (0.7 + 0.3 * fade), 0.0)
+        }
+    }
+
+    // Glowing 3D High-Velocity Tracer Bolts & RPG-7 Rockets
     for i in 0u64..MAX_PROJ_3D {
         if !w.projs[i].active { continue }
         let yaw = std.f32.atan2(w.projs[i].vx, w.projs[i].vz)
-        let sz = if w.projs[i].blast_r > 0.0 { 1.8 } else { 2.6 }
-        let sx = if w.projs[i].blast_r > 0.0 { 0.34 } else { 0.18 }
-        push_dyn(mut w, w.projs[i].x, w.projs[i].y, w.projs[i].z, yaw, sx, sx, sz, MAT_EMISSIVE, w.projs[i].r, w.projs[i].g, w.projs[i].b, 4.2)
+        let sz = if w.projs[i].blast_r > 0.0 { 2.1 } else { 3.6 }
+        let sx = if w.projs[i].blast_r > 0.0 { 0.36 } else { 0.13 }
+        push_dyn(mut w, w.projs[i].x, w.projs[i].y, w.projs[i].z, yaw, sx, sx, sz, MAT_EMISSIVE, w.projs[i].r, w.projs[i].g, w.projs[i].b, 5.8)
     }
 
     // Living Beirut — 20 Ambient Lebanese Pedestrians strolling the Corniche & Ahwet El Oumara!
