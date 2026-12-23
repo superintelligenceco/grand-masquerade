@@ -463,16 +463,26 @@ void main() {
   vec3 diff_lin = pow(max(texture(u_pbr_diff, vec3(uv, layer)).rgb, vec3(0.001)), vec3(2.2));
   vec3 nor_ts = texture(u_pbr_nor, vec3(uv, layer)).xyz * 2.0 - 1.0;
   vec3 arm = texture(u_pbr_arm, vec3(uv, layer)).rgb;
+  float tm = u_cam_pos.w;
+  float da = 1.0 / (1.0 + length(v_wp - u_cam_pos.xyz) * 0.0020);
+  float w1 = sin(dot(v_wp.xz, vec2(0.92, 0.39)) * 0.15 + tm * 1.35) * 0.34;
+  float w2 = sin(dot(v_wp.xz, vec2(0.74, -0.67)) * 0.26 + tm * 1.72) * 0.22;
+  float wave_y = (w1 + w2) * (0.30 + 0.70 * da);
+  if (v_wp.y < wave_y - 0.03) discard;
   vec3 biome_lin = pow(max(v_col, vec3(0.001)), vec3(2.2));
   vec3 albedo = mix(biome_lin * 1.15, diff_lin * biome_lin * 2.6, 0.72);
   vec3 N = normalize(N0 + vec3(nor_ts.x * 0.42, 0.0, nor_ts.y * 0.42));
   float rough = clamp(arm.g * 0.95, 0.35, 0.95);
   float cgap = abs(v_wp.x - coast_curve(v_wp.z));
-  float wzone = smoothstep(2.2, 0.15, v_wp.y) * smoothstep(26.0, 2.0, cgap);
+  float above_w = max(v_wp.y - wave_y, 0.0);
+  float wzone = smoothstep(2.4, 0.0, above_w) * smoothstep(32.0, 2.0, cgap);
   if (wzone > 0.01) {
-    float wk = clamp(wzone * (0.75 + 0.25 * sin(v_wp.z * 0.18 - u_cam_pos.w * 2.2)), 0.0, 1.0);
-    albedo *= mix(1.0, 0.48, wk);
-    rough = mix(rough, 0.11, wk);
+    float wk = clamp(wzone * (0.75 + 0.25 * sin(v_wp.z * 0.18 - tm * 2.2)), 0.0, 1.0);
+    albedo *= mix(1.0, 0.45, wk);
+    rough = mix(rough, 0.10, wk);
+    float lap = smoothstep(0.34, 0.0, above_w) * (0.55 + 0.45 * sin(v_wp.z * 0.72 - tm * 2.4 + v_wp.x * 0.35));
+    albedo = mix(albedo, vec3(0.86, 0.90, 0.94), clamp(lap * 0.75, 0.0, 0.80));
+    rough = mix(rough, 0.28, lap * 0.55);
   }
   vec3 lit = apply_pbr_lighting(v_wp, N, albedo, rough, 0.0, mix(0.65, 1.0, arm.r), vec3(0.0));
   o_col = vec4(aces_tonemap(lit), 1.0);

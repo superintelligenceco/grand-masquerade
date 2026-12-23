@@ -617,21 +617,31 @@ fn terrain_fs(in: TerrOut) -> @location(0) vec4f {
   let nor_ts = textureSampleGrad(pbr_nor, pbr_samp, uv, layer, ddx, ddy).xyz * 2.0 - 1.0;
   let arm = textureSampleGrad(pbr_arm, pbr_samp, uv, layer, ddx, ddy).rgb;
 
+  // Clip underwater seabed triangles below the animated Gerstner sea surface
+  // so near-shore Mediterranean turquoise water, caustics & surf foam are NEVER occluded!
+  let dist_cam = length(in.wp - u.cam_pos.xyz);
+  let wave_y = gerstner_field(in.wp.xz, u.cam_pos.w, 1.0 / (1.0 + dist_cam * 0.0020)).y;
+  if (in.wp.y < wave_y - 0.03) { discard; }
+
   let biome_lin = pow(max(in.col, vec3f(0.001)), vec3f(2.2));
   var albedo = mix(biome_lin * 1.15, diff_lin * biome_lin * 2.6, 0.72);
   let N = normalize(N0 + vec3f(nor_ts.x * 0.45, 0.0, nor_ts.y * 0.45));
   var rough = clamp(arm.g * 0.95, 0.35, 0.95);
   let ao = mix(0.65, 1.0, arm.r);
   var clearcoat = 0.0;
-  // Wet Mediterranean shoreline wave-wash sheen where sea meets coastal sand & cliffs!
+  // Wet Mediterranean shoreline wave-wash sheen + frothy lapping surf lip!
   let coast_gap = abs(in.wp.x - coast_curve(in.wp.z));
-  let wet_zone = smoothstep(2.2, 0.15, in.wp.y) * smoothstep(26.0, 2.0, coast_gap);
+  let above_w = max(in.wp.y - wave_y, 0.0);
+  let wet_zone = smoothstep(2.4, 0.0, above_w) * smoothstep(32.0, 2.0, coast_gap);
   if (wet_zone > 0.01) {
     let wash = 0.75 + 0.25 * sin(in.wp.z * 0.18 - u.cam_pos.w * 2.2);
     let wk = clamp(wet_zone * wash, 0.0, 1.0);
-    albedo *= mix(1.0, 0.48, wk);
-    rough = mix(rough, 0.11, wk);
-    clearcoat = wk * 0.85;
+    albedo *= mix(1.0, 0.45, wk);
+    rough = mix(rough, 0.10, wk);
+    clearcoat = wk * 0.88;
+    let lap = smoothstep(0.34, 0.0, above_w) * (0.45 + 0.55 * sea_fbm(in.wp.xz * 0.45 + vec2f(u.cam_pos.w * 0.35, -u.cam_pos.w * 0.20)));
+    albedo = mix(albedo, vec3f(0.86, 0.90, 0.94), clamp(lap * 0.78, 0.0, 0.82));
+    rough = mix(rough, 0.28, lap * 0.55);
   }
 
   let lit = apply_pbr_lighting(in.wp, N, albedo, rough, 0.0, ao, vec3f(0.0), clearcoat, in.clip.xy);
