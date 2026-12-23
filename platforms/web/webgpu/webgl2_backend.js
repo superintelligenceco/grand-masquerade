@@ -227,12 +227,13 @@ void xform_inst(vec3 lpos, vec3 lnor, vec2 lmeta, vec4 pos_rot, vec4 scl_mm, vec
     float cs = cos(col_em.w), sn = sin(col_em.w);
     lp = vec3(lp.x, lp.y * cs - lp.z * sn, lp.y * sn + lp.z * cs);
     ln = vec3(ln.x, ln.y * cs - ln.z * sn, ln.y * sn + ln.z * cs);
-  } else if (mid == 5) {
+  } else if (mid == 5 || limb == 5) {
     float t = u_cam_pos.w;
-    float ph = pos_rot.x * 0.17 + pos_rot.z * 0.13;
-    float k = max(0.0, lp.y + 0.35);
-    lp.x += sin(t * 1.9 + ph) * 0.045 * k;
-    lp.z += cos(t * 1.5 + ph) * 0.03 * k;
+    float ph = pos_rot.x * 0.17 + pos_rot.z * 0.13 + lp.y * 2.4;
+    float k = max(0.0, lp.y + 0.42);
+    float amp = (limb == 5) ? 0.022 : 0.045;
+    lp.x += (sin(t * 1.9 + ph) + 0.35 * sin(t * 3.7 + ph * 1.8)) * amp * k;
+    lp.z += (cos(t * 1.5 + ph) + 0.25 * cos(t * 3.1 + ph * 1.5)) * (amp * 0.72) * k;
   } else if (mid == 8 && limb > 0) {
     float sw = col_em.w;
     float ang = 0.0, piv_y = 0.02;
@@ -493,6 +494,19 @@ void main() {
     albedo = vcol * stex * 2.1 * tvar * mix(1.0, 0.42, joint);
     rough = clamp(mix(arm.g * 0.88, 0.96, joint), 0.42, 0.96);
     ao = mix(0.68, 1.0, arm.r) * mix(1.0, 0.48, joint);
+  } else if (submat == 10) {
+    float lvar = 0.86 + 0.28 * fract(sin(dot(floor(v_wp.xz * 3.0), vec2(12.9898, 78.233))) * 43758.5453);
+    albedo = vcol * mix(vec3(1.0), pow(max(v_col, vec3(0.1)), vec3(1.4)), 0.35) * lvar;
+    rough = 0.56; metal = 0.0; clearcoat = 0.12;
+    ao = clamp(0.55 + 0.45 * (N.y * 0.5 + 0.5), 0.48, 1.0);
+    vec3 Vf = normalize(u_cam_pos.xyz - v_wp), Lf = normalize(u_sun_dir.xyz);
+    float sss = pow(max(dot(-Vf, Lf), 0.0), 3.0) * max(Lf.y + 0.15, 0.0);
+    emissive = albedo * sun_color_hdr() * (0.28 * sss);
+  } else if (submat == 11) {
+    perturb_n(N, w_uv * 1.4, 1.0, 0.34, arm);
+    albedo = vcol * mix(0.86, 1.12, arm.r);
+    rough = clamp(0.68 + 0.24 * arm.g, 0.55, 0.94);
+    metal = 0.03; ao = mix(0.72, 1.0, arm.r);
   } else if (mat == 0) {
     vec3 tex = pow(max(texture(u_pbr_diff, vec3(w_uv, 3.0)).rgb, vec3(0.001)), vec3(2.2));
     perturb_n(N, w_uv, 3.0, 0.55, arm);

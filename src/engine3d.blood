@@ -12,7 +12,7 @@
 /// - Packs contiguous GPU instance & uniform buffers directly for 3-draw-call native WebGPU!
 namespace grand_masquerade
 
-pub const MAX_STATIC_INST: u64 = 1024u64
+pub const MAX_STATIC_INST: u64 = 1536u64
 pub const MAX_TOTAL_INST: u64 = 2048u64
 pub const INST_FLOATS: u64 = 12u64
 pub const UNIFORM_FLOATS: u64 = 96u64
@@ -243,8 +243,8 @@ pub struct World3D {
     pub inst_count: u32
     pub inst_buf: [f32; 24576]   // 2048 * 12 floats
     pub inst_order: [u32; 2048]  // Compact 8KB bucketed index order by mesh_id 0..7!
-    pub mesh_offsets: [u32; 13]
-    pub mesh_counts: [u32; 13]
+    pub mesh_offsets: [u32; 18]
+    pub mesh_counts: [u32; 18]
     pub uniform_buf: [f32; 96]
 }
 
@@ -345,20 +345,41 @@ fn add_palm_static(mut w: World3D, x: f32, z: f32, sc: f32) {
     push_static_m(mut w, MESH_PALM_CANOPY, x, y + 10.8 * sc, z, rot + 0.42, 6.8 * sc, 3.6 * sc, 6.8 * sc, MAT_MATTE, 0.20, 0.50, 0.22, 0.0)
 }
 
+fn add_coastal_tree_static(mut w: World3D, x: f32, z: f32, sc: f32) {
+    let y = terrain_h_3d(x, z)
+    let rot = std.f32.sin(x * 0.19 + z * 0.11) * 3.14159
+    let h = 10.6 * sc
+    // Real 19,750-tri Poly Haven Mediterranean photogrammetry tree with wind-swaying sunlit foliage!
+    push_static_m(mut w, MESH_COASTAL_TREE, x, y + h * 0.5 - 0.15, z, rot, h, h, h, MAT_MATTE, 0.94, 1.0, 0.92, 0.0)
+}
+
 fn add_cedar_static(mut w: World3D, x: f32, z: f32, sc: f32) {
     let y = terrain_h_3d(x, z)
-    let rot = std.f32.cos(x * 0.07 - z * 0.11) * 3.14
-    push_static_m(mut w, MESH_COLUMN, x, y + 3.8 * sc, z, rot, 1.3 * sc, 7.8 * sc, 1.3 * sc, MAT_CASTLE, 0.38, 0.26, 0.18, 0.0)
-    push_static_m(mut w, MESH_PALM_CANOPY, x, y + 6.4 * sc, z, rot, 11.4 * sc, 3.4 * sc, 11.4 * sc, MAT_MATTE, 0.10, 0.34, 0.19, 0.0)
-    push_static_m(mut w, MESH_PALM_CANOPY, x, y + 8.8 * sc, z, rot + 0.5, 8.6 * sc, 3.0 * sc, 8.6 * sc, MAT_MATTE, 0.12, 0.38, 0.21, 0.0)
-    push_static_m(mut w, MESH_PALM_CANOPY, x, y + 11.0 * sc, z, rot + 1.0, 5.6 * sc, 2.4 * sc, 5.6 * sc, MAT_MATTE, 0.14, 0.42, 0.23, 0.0)
+    let rot = std.f32.cos(x * 0.07 - z * 0.11) * 3.14159
+    let h = 16.5 * sc
+    // Real 17,508-tri Poly Haven photogrammetry Lebanese Cedar / mountain conifer!
+    push_static_m(mut w, MESH_CEDAR_TREE, x, y + h * 0.5 - 0.25, z, rot, h * 1.15, h, h * 1.15, MAT_MATTE, 0.90, 0.98, 0.92, 0.0)
 }
 
 fn add_lamp_static(mut w: World3D, x: f32, z: f32) {
     let y = terrain_h_3d(x, z)
-    push_static_m(mut w, MESH_COLUMN, x, y + 4.4, z, 0.0, 0.32, 8.8, 0.32, MAT_CAR, 0.14, 0.16, 0.20, 0.0)
-    push_static_m(mut w, MESH_BEVEL_BOX, x + 1.1, y + 8.6, z, 0.0, 2.4, 0.20, 0.20, MAT_CAR, 0.14, 0.16, 0.20, 0.0)
-    push_static_m(mut w, MESH_CAPSULE, x + 2.1, y + 8.35, z, 0.0, 0.75, 0.48, 0.75, MAT_EMISSIVE, 1.0, 0.74, 0.32, 3.8)
+    let h = 7.4
+    // Real 12,846-tri Poly Haven ornate cast-iron Mediterranean streetlamp with glowing warm lantern!
+    push_static_m(mut w, MESH_STREET_LAMP, x, y + h * 0.5, z, 1.5708, h, h, h, MAT_CAR, 0.18, 0.20, 0.22, 0.0)
+}
+
+fn add_bench_static(mut w: World3D, x: f32, z: f32, rot: f32) {
+    let y = terrain_h_3d(x, z)
+    let h = 1.25
+    // Real Poly Haven photogrammetry slatted wood & cast-iron seaside bench!
+    push_static_m(mut w, MESH_BENCH, x, y + h * 0.5, z, rot, h, h, h, MAT_MATTE, 0.96, 0.94, 0.90, 0.0)
+}
+
+fn add_barrier_static(mut w: World3D, x: f32, z: f32, rot: f32) {
+    let y = terrain_h_3d(x, z)
+    let h = 1.28
+    // Real 9,158-tri Poly Haven weathered concrete Jersey road barrier!
+    push_static_m(mut w, MESH_ROAD_BARRIER, x, y + h * 0.5, z, rot, h, h, h, MAT_CASTLE, 0.92, 0.90, 0.86, 0.0)
 }
 
 fn add_beirut_tower(mut w: World3D, x: f32, z: f32, bw: f32, bh: f32, bd: f32, neon_r: f32, neon_g: f32, neon_b: f32) {
@@ -398,22 +419,49 @@ fn build_lebanon_static_world(mut w: World3D) {
     push_static_m(mut w, MESH_ROCK, rx - 34.0, 4.5, rz + 18.0, 1.2, 16.0, 12.0, 14.0, MAT_CASTLE, 0.74, 0.66, 0.54, 0.0)
 
     // ── 3. BEIRUT CORNICHE, AHWET EL OUMARA & PALACE OF JUSTICE ──────────────
-    for i in 0u32..14u32 {
-        let pz = -150.0 + i.to_f32() * 25.0
+    for i in 0u32..16u32 {
+        let pz = -175.0 + i.to_f32() * 25.0
         let cx = coast_x_3d(pz) + 12.0
-        add_palm_static(mut w, cx, pz, 1.12)
-        if (i % 2u32) == 0u32 { add_lamp_static(mut w, cx + 11.0, pz + 7.0) }
-        // Corniche limestone promenade sea-wall parapet + coping cap + coastal railing & seaside bench!
+        if (i % 3u32) == 1u32 {
+            add_coastal_tree_static(mut w, cx + 1.2, pz, 0.92 + ((i * 5u32) % 3u32).to_f32() * 0.12)
+        } else {
+            add_palm_static(mut w, cx, pz, 1.12)
+        }
+        // Ornate Mediterranean photogrammetry streetlamps along BOTH sides of the Corniche boulevard!
+        add_lamp_static(mut w, cx + 10.5, pz + 7.0)
+        if (i % 2u32) == 0u32 {
+            add_lamp_static(mut w, cx + 36.5, pz + 12.0)
+            add_coastal_tree_static(mut w, cx + 43.0, pz + 4.0, 0.88 + ((i * 7u32) % 3u32).to_f32() * 0.10)
+        }
+        // Corniche limestone promenade sea-wall parapet + coping cap + coastal railing & photogrammetry benches!
         let wy = terrain_h_3d(cx - 5.0, pz)
         push_static_m(mut w, MESH_BEVEL_BOX, cx - 5.5, wy + 0.65, pz, 0.0, 1.15, 1.15, 24.4, MAT_ROMAN, 0.86, 0.82, 0.74, 0.0)
         push_static_m(mut w, MESH_BEVEL_BOX, cx - 5.5, wy + 1.30, pz, 0.0, 1.42, 0.22, 24.6, MAT_ROMAN, 0.92, 0.88, 0.80, 0.0)
         push_static_m(mut w, MESH_BEVEL_BOX, cx - 5.9, wy + 1.78, pz, 0.0, 0.12, 0.10, 24.4, MAT_CAR, 0.16, 0.18, 0.22, 0.0)
         if (i % 2u32) == 1u32 {
-            // Iconic Beirut Corniche limestone & wood seaside bench
-            push_static_m(mut w, MESH_BEVEL_BOX, cx - 3.1, wy + 0.52, pz, 0.0, 0.95, 0.16, 3.2, MAT_CASTLE, 0.44, 0.30, 0.20, 0.0)
-            push_static_m(mut w, MESH_BEVEL_BOX, cx - 2.7, wy + 0.95, pz, 0.0, 0.16, 0.72, 3.2, MAT_CASTLE, 0.40, 0.27, 0.18, 0.0)
+            add_bench_static(mut w, cx - 2.6, pz - 4.0, -1.5708)
+            add_bench_static(mut w, cx - 2.6, pz + 4.5, -1.5708)
         }
     }
+    // Authentic Lebanese concrete Jersey barriers at Beirut Courthouse, Corniche Security Checkpoint & Port!
+    for bi in 0u32..4u32 {
+        let bf = bi.to_f32()
+        add_barrier_static(mut w, -74.0 + bf * 3.2, 64.0, 0.0)
+        add_barrier_static(mut w, -38.0 + bf * 3.2, 64.0, 0.0)
+    }
+    add_barrier_static(mut w, -112.0, -24.0, 0.22)
+    add_barrier_static(mut w, -110.5, -20.5, 0.22)
+    add_barrier_static(mut w, -80.0, -48.0, -0.25)
+    add_barrier_static(mut w, -78.2, -44.8, -0.25)
+    // Lush photogrammetry coastal trees flanking Ahwet El Oumara & Downtown Beirut Plaza!
+    add_coastal_tree_static(mut w, -112.0, 74.0, 1.05)
+    add_coastal_tree_static(mut w, -114.0, 26.0, 0.96)
+    add_coastal_tree_static(mut w, -66.0, 56.0, 0.92)
+    add_coastal_tree_static(mut w, -32.0, 56.0, 1.02)
+    add_coastal_tree_static(mut w, -18.0, 4.0, 1.08)
+    add_coastal_tree_static(mut w, 12.0, -20.0, 0.98)
+    add_bench_static(mut w, -62.0, 62.0, 3.14159)
+    add_bench_static(mut w, -42.0, 62.0, 3.14159)
 
     // Ahwet El Oumara Seaside Café overlooking Raouche Rocks (Lebanese Arched Arcade!)
     let cy = terrain_h_3d(-126.0, 52.0)
@@ -493,12 +541,18 @@ fn build_lebanon_static_world(mut w: World3D) {
     add_beirut_tower(mut w, 227.0, -17.0, 18.0, 12.0, 15.0, 0.85, 0.25, 0.18)
     add_beirut_tower(mut w, 279.0, -21.0, 18.0, 12.0, 15.0, 0.85, 0.25, 0.18)
     add_beirut_tower(mut w, 291.0, 41.0, 18.0, 12.0, 15.0, 0.85, 0.25, 0.18)
-    for ci in 0u32..24u32 {
-        let cx = 135.0 + ((ci * 53u32) % 185u32).to_f32()
-        let cz = -220.0 + ((ci * 89u32) % 440u32).to_f32()
-        if std.f32.abs(cx - 255.0) + std.f32.abs(cz - 15.0) > 55.0 {
-            add_cedar_static(mut w, cx, cz, 1.15)
+    for ci in 0u32..42u32 {
+        let cx = 120.0 + ((ci * 53u32) % 210u32).to_f32()
+        let cz = -260.0 + ((ci * 89u32) % 520u32).to_f32()
+        if std.f32.abs(cx - 255.0) + std.f32.abs(cz - 15.0) > 52.0 {
+            let sc = 0.90 + ((ci * 17u32) % 5u32).to_f32() * 0.14
+            add_cedar_static(mut w, cx, cz, sc)
         }
+    }
+    // Concrete Jersey roadblocks at Akkar Northern & Masnaa Eastern borders!
+    for bi in 0u32..3u32 {
+        add_barrier_static(mut w, 152.0 + bi.to_f32() * 3.4, -906.0, 0.08)
+        add_barrier_static(mut w, 552.0 + bi.to_f32() * 3.4, 114.0, -0.08)
     }
 
     // ── 9. BAALBEK — MONUMENTAL ROMAN TEMPLE OF JUPITER & BACCHUS! ───────────
@@ -584,8 +638,8 @@ pub fn World3D.new() -> World3D {
         inst_count: 0u32,
         inst_buf: [0.0; 24576],
         inst_order: [0u32; 2048],
-        mesh_offsets: [0u32; 13],
-        mesh_counts: [0u32; 13],
+        mesh_offsets: [0u32; 18],
+        mesh_counts: [0u32; 18],
         uniform_buf: [0.0; 96],
     }
     build_lebanon_static_world(mut w)
@@ -1381,10 +1435,66 @@ pub fn step_world3d(
     w.uniform_buf[70u64] = 2048.0
     w.uniform_buf[71u64] = 1.15
 
-    // ── Pack GPU Instance Buffer (Static Lebanon + All Dynamic 3D Entities) ──
-    let sc_floats = w.static_count.to_u64() * INST_FLOATS
-    for i in 0u64..sc_floats { w.inst_buf[i] = w.static_buf[i] }
-    w.inst_count = w.static_count
+    // ── Pure Blood Camera Frustum + Distance LOD Culling (keeps 60 FPS with dense Lebanon!) ──
+    let cfdx = look_x - w.cam_x
+    let cfdy = look_y - w.cam_y
+    let cfdz = look_z - w.cam_z
+    let cflen = std.f32.sqrt(cfdx * cfdx + cfdy * cfdy + cfdz * cfdz)
+    let cfinv = if cflen > 0.001 { 1.0 / cflen } else { 1.0 }
+    let cfx = cfdx * cfinv
+    let cfy = cfdy * cfinv
+    let cfz = cfdz * cfinv
+
+    let vis_count = 0u64
+    let sc_cnt = w.static_count.to_u64()
+    for si in 0u64..sc_cnt {
+        let sb = si * INST_FLOATS
+        let ix = w.static_buf[sb + 0u64]
+        let iy = w.static_buf[sb + 1u64]
+        let iz = w.static_buf[sb + 2u64]
+        let sx = w.static_buf[sb + 4u64]
+        let sy = w.static_buf[sb + 5u64]
+        let sz = w.static_buf[sb + 6u64]
+        let code = w.static_buf[sb + 7u64]
+        let mid = (code / 16.0).to_u32()
+
+        let dx = ix - w.cam_x
+        let dy = iy - w.cam_y
+        let dz = iz - w.cam_z
+        let d2 = dx * dx + dy * dy + dz * dz
+
+        let max_d = if mid == MESH_BENCH || mid == MESH_ROAD_BARRIER || mid == MESH_CAFE_SET || mid == MESH_STREET_LAMP {
+            340.0
+        } else if mid == MESH_COASTAL_TREE || mid == MESH_CEDAR_TREE || mid == MESH_PALM_CANOPY {
+            580.0
+        } else if mid == MESH_ROAD_DECK {
+            780.0
+        } else {
+            1450.0
+        }
+        if d2 > max_d * max_d { continue }
+
+        let mxy = if sx > sy { sx } else { sy }
+        let mxyz = if mxy > sz { mxy } else { sz }
+        let rad = mxyz * 0.85 + 10.0
+        let near_r = 68.0 + rad
+        if d2 > near_r * near_r {
+            let fwd = dx * cfx + dy * cfy + dz * cfz
+            if fwd < -rad { continue }
+            let cone_r = 120.0 + rad
+            if d2 > cone_r * cone_r {
+                let fwd_p = fwd + rad
+                if fwd_p * fwd_p < d2 * 0.25 { continue }
+            }
+        }
+
+        let db = vis_count * INST_FLOATS
+        for k in 0u64..INST_FLOATS {
+            w.inst_buf[db + k] = w.static_buf[sb + k]
+        }
+        vis_count += 1u64
+    }
+    w.inst_count = vis_count.to_u32()
 
     // Animated Jounieh Teleferique Cable Car + Eliya Citadel Rotating Searchlight
     let u_cab = (std.f32.sin(w.time_s * 0.38) + 1.0) * 0.5
@@ -1477,7 +1587,7 @@ pub fn step_world3d(
         w.mesh_counts[clamped] += 1u32
     }
     let acc = 0u32
-    let cursors: [u32; 13] = [0u32; 13]
+    let cursors: [u32; 18] = [0u32; 18]
     for m in 0u64..NUM_MESHES {
         w.mesh_offsets[m] = acc
         cursors[m] = acc

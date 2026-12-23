@@ -289,13 +289,14 @@ fn xform_instance(
     lp = vec3f(lp.x, lp.y * cs - lp.z * sn, lp.y * sn + lp.z * cs);
     ln = vec3f(ln.x, ln.y * cs - ln.z * sn, ln.y * sn + ln.z * cs);
   }
-  // Mediterranean coastal wind sway on palm & cedar frond canopies!
-  if (mesh_id == 5) {
+  // Mediterranean sea-breeze wind sway (Palms + Photogrammetry Coastal Trees & Lebanese Cedars!)
+  if (mesh_id == 5 || limb_id == 5) {
     let t = u.cam_pos.w;
-    let ph = pos_rot.x * 0.17 + pos_rot.z * 0.13;
-    let sway = sin(t * 1.9 + ph) * 0.045 * max(0.0, lp.y + 0.35);
-    lp.x += sway;
-    lp.z += cos(t * 1.5 + ph) * 0.03 * max(0.0, lp.y + 0.35);
+    let ph = pos_rot.x * 0.17 + pos_rot.z * 0.13 + lp.y * 2.4;
+    let h_k = max(0.0, lp.y + 0.42);
+    let amp = select(0.045, 0.022, limb_id == 5);
+    lp.x += (sin(t * 1.9 + ph) + 0.35 * sin(t * 3.7 + ph * 1.8)) * amp * h_k;
+    lp.z += (cos(t * 1.5 + ph) + 0.25 * cos(t * 3.1 + ph * 1.5)) * (amp * 0.72) * h_k;
   }
   // Real-time Mixamo Bone-Region Limb Animation for 11,376-Tri Tactical Soldier!
   if (mesh_id == 8 && limb_id > 0) {
@@ -638,6 +639,28 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
     albedo = vcol * stex * 2.1 * tile_var * mix(1.0, 0.42, joint);
     rough = clamp(mix(sna[1].g * 0.88, 0.96, joint), 0.42, 0.96);
     ao = mix(0.68, 1.0, sna[1].r) * mix(1.0, 0.48, joint);
+  } else if (submat == 10) {
+    // M4 Photogrammetry Mediterranean Foliage (Coastal Trees & Lebanese Cedars + Sunlit Subsurface!)
+    let leaf_var = 0.86 + 0.28 * fract(sin(dot(floor(in.wp.xz * 3.0), vec2f(12.9898, 78.233))) * 43758.5453);
+    albedo = vcol * mix(vec3f(1.0), pow(max(in.col, vec3f(0.1)), vec3f(1.4)), 0.35) * leaf_var;
+    rough = 0.56;
+    metal = 0.0;
+    clearcoat = 0.12;
+    ao = clamp(0.55 + 0.45 * (N.y * 0.5 + 0.5), 0.48, 1.0);
+    // Warm sunlit leaf subsurface scattering when looking toward Mediterranean sun!
+    let V_f = normalize(u.cam_pos.xyz - in.wp);
+    let L_f = normalize(u.sun_dir.xyz);
+    let sss = pow(max(dot(-V_f, L_f), 0.0), 3.0) * max(L_f.y + 0.15, 0.0);
+    emissive = albedo * sun_color_hdr() * (0.28 * sss);
+  } else if (submat == 11) {
+    // M4 Photogrammetry Bark / Weathered Concrete Barrier / Painted Wooden Bench (Real PBR Grain!)
+    let b_uv = w_uv * 1.4;
+    let bna = perturb_normal_grad(N, b_uv, w_dx * 1.4, w_dy * 1.4, 1, 0.34);
+    N = bna[0];
+    albedo = vcol * mix(0.86, 1.12, bna[1].r);
+    rough = clamp(0.68 + 0.24 * bna[1].g, 0.55, 0.94);
+    metal = 0.03;
+    ao = mix(0.72, 1.0, bna[1].r);
   } else if (mat == 0) {
     // MAT_BEIRUT: Real Poly Haven clay_plaster (Layer 3)
     let tex = pow(max(textureSampleGrad(pbr_diff, pbr_samp, w_uv, 3, w_dx, w_dy).rgb, vec3f(0.001)), vec3f(2.2));

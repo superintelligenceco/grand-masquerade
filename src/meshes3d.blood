@@ -22,8 +22,13 @@ pub const MESH_SOLDIER: u32     = 8u32
 pub const MESH_SUV_BODY: u32    = 9u32
 pub const MESH_BEIRUT_BLDG: u32 = 10u32
 pub const MESH_CAFE_SET: u32    = 11u32
-pub const MESH_ROAD_DECK: u32   = 12u32
-pub const NUM_MESHES: u64       = 13u64
+pub const MESH_ROAD_DECK: u32    = 12u32
+pub const MESH_STREET_LAMP: u32  = 13u32
+pub const MESH_COASTAL_TREE: u32 = 14u32
+pub const MESH_CEDAR_TREE: u32   = 15u32
+pub const MESH_ROAD_BARRIER: u32 = 16u32
+pub const MESH_BENCH: u32        = 17u32
+pub const NUM_MESHES: u64        = 18u64
 
 const PI_M: f32 = 3.14159265
 const TAU_M: f32 = 6.28318530
@@ -454,6 +459,31 @@ fn build_mesh_road_deck(mut vo: [f32], mut io: [u32], mut c: MeshCounts) {
     }
 }
 
+fn build_mesh_lamp_fallback(mut vo: [f32], mut io: [u32], mut c: MeshCounts) {
+    // Instant cast-iron Corniche lamp fallback until 12,846-tri street_lamp.bmesh swaps in!
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.05, 0.0, 0.055, 0.90, 0.055, 3.0, 8452.0)
+    mb_box_m(mut vo, mut io, mut c, 0.0,  0.42, 0.0, 0.13,  0.16, 0.13,  4.0, 65320.0)
+}
+
+fn build_mesh_tree_fallback(mut vo: [f32], mut io: [u32], mut c: MeshCounts, is_cedar: bool) {
+    // Instant Mediterranean tree / Lebanese cedar fallback until photogrammetry .bmesh swaps in!
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.22, 0.0, 0.09, 0.56, 0.09, 11.0, 21060.0)
+    let fcol = if is_cedar { 9062.0 } else { 15460.0 }
+    let w0 = if is_cedar { 0.44 } else { 0.62 }
+    mb_box_m(mut vo, mut io, mut c, 0.0, 0.18, 0.0, w0, 0.42, w0, 90.0, fcol)
+    mb_box_m(mut vo, mut io, mut c, 0.0, 0.38, 0.0, w0 * 0.68, 0.24, w0 * 0.68, 90.0, fcol)
+}
+
+fn build_mesh_barrier_fallback(mut vo: [f32], mut io: [u32], mut c: MeshCounts) {
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.28, 0.0, 1.75, 0.44, 0.68, 11.0, 42228.0)
+    mb_box_m(mut vo, mut io, mut c, 0.0,  0.18, 0.0, 1.72, 0.54, 0.30, 11.0, 44341.0)
+}
+
+fn build_mesh_bench_fallback(mut vo: [f32], mut io: [u32], mut c: MeshCounts) {
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.05, 0.0, 1.25, 0.10, 0.48, 11.0, 27332.0)
+    mb_box_m(mut vo, mut io, mut c, 0.0,  0.24, -0.20, 1.25, 0.44, 0.08, 11.0, 27332.0)
+}
+
 /// Builds mesh archetype `mesh_id` into caller-provided vertex (`10 f32/vert`) and index (`u32`) slices.
 /// Returns packed u64: `(v_cnt << 32) | i_cnt`.
 pub fn build_mesh_3d(mesh_id: u32, mut v_out: [f32], mut i_out: [u32]) -> u64 {
@@ -471,6 +501,11 @@ pub fn build_mesh_3d(mesh_id: u32, mut v_out: [f32], mut i_out: [u32]) -> u64 {
         9u32  => build_mesh_car_body(mut v_out, mut i_out, mut c),
         10u32 => build_mesh_beirut_bldg(mut v_out, mut i_out, mut c),
         12u32 => build_mesh_road_deck(mut v_out, mut i_out, mut c),
+        13u32 => build_mesh_lamp_fallback(mut v_out, mut i_out, mut c),
+        14u32 => build_mesh_tree_fallback(mut v_out, mut i_out, mut c, false),
+        15u32 => build_mesh_tree_fallback(mut v_out, mut i_out, mut c, true),
+        16u32 => build_mesh_barrier_fallback(mut v_out, mut i_out, mut c),
+        17u32 => build_mesh_bench_fallback(mut v_out, mut i_out, mut c),
         _     => build_mesh_bevel_box(mut v_out, mut i_out, mut c),
     }
     (c.v_cnt.to_u64() << 32u64) | c.i_cnt.to_u64()
