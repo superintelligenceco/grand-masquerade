@@ -1097,6 +1097,7 @@ fn damage_enemy_3d(mut w: World3D, idx: u64, dmg: f32) {
     if !w.enemies[idx].alive { return }
     w.enemies[idx].hp -= dmg
     w.enemies[idx].hit_t = 0.44
+    w.sfx_bits |= 16384u32
     let kx = w.enemies[idx].x - w.px
     let kz = w.enemies[idx].z - w.pz
     let kl = std.f32.sqrt(kx * kx + kz * kz)
@@ -2362,6 +2363,7 @@ pub fn apply_world3d_action(mut w: World3D, cmd: u32, arg: i32) -> i32 {
                 w.py = terrain_h_3d(w.px, w.pz)
                 w.cars[ci].speed *= 0.25
                 w.active_car = -1
+                w.sfx_bits |= 32768u32
                 0
             } else {
                 let best: i32 = -1
@@ -2383,6 +2385,7 @@ pub fn apply_world3d_action(mut w: World3D, cmd: u32, arg: i32) -> i32 {
                 w.active_car = best
                 let ci = best.to_u64()
                 w.cam_yaw = w.cars[ci].heading + 3.1415926
+                w.sfx_bits |= 32768u32
                 if w.cars[ci].kind == 1u32 { w.sfx_bits |= 4096u32 }
                 w.cars[ci].kind.to_i32() + 1
             }
@@ -2491,6 +2494,15 @@ pub fn read_world3d_stat(mut w: World3D, field: u32) -> i32 {
         23u32 => w.obj_z.to_i32(),
         24u32 => w.cam_mode.to_i32(),
         25u32 => (w.ads_blend * 100.0).to_i32(),
+        26u32 => if w.active_car >= 0 { (w.cars[w.active_car.to_u64()].slip * 100.0).to_i32() } else { 0 },
+        27u32 => if w.active_car >= 0 && w.cars[w.active_car.to_u64()].backfire_t > 0.11 { 1 } else { 0 },
+        28u32 => if w.active_car < 0 { (w.walk_speed * 10.0).to_i32() } else { 0 },
+        29u32 => {
+            let inl = w.px - coast_x_3d(w.pz)
+            let d_sea = if inl < 0.0 { 0 } else if inl > 400.0 { 400 } else { inl.to_i32() }
+            let surf = if w.region_id == 4u32 || w.region_id == 5u32 { 2 } else if inl < 24.0 { 1 } else { 0 }
+            d_sea + surf * 1024
+        },
         _     => 0,
     }
 }
