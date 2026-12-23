@@ -1477,7 +1477,7 @@ pub fn step_world3d(
         w.mesh_counts[clamped] += 1u32
     }
     let acc = 0u32
-    let cursors: [u32; 12] = [0u32; 12]
+    let cursors: [u32; 13] = [0u32; 13]
     for m in 0u64..NUM_MESHES {
         w.mesh_offsets[m] = acc
         cursors[m] = acc

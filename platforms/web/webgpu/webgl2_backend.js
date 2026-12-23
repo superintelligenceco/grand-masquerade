@@ -681,7 +681,7 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
 
   const wave1 = [
     uploadLayer('./assets/pbr/sky_sunset.jpg', 4, skyTex, 0, 2048, 1024),
-    uploadLayer('./assets/pbr/mat6_diff.jpg?v=11', 1, diffTex, 6, 512, 512),
+    uploadLayer('./assets/pbr/mat6_diff.jpg?v=12', 1, diffTex, 6, 512, 512),
     ...[0, 1, 3, 4].flatMap((k) => [
       uploadLayer(`./assets/pbr/mat${k}_diff.jpg`, 1, diffTex, k, 512, 512),
       uploadLayer(`./assets/pbr/mat${k}_nor.jpg`, 2, norTex, k, 512, 512),
