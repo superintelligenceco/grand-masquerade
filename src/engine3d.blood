@@ -15,7 +15,7 @@ namespace grand_masquerade
 pub const MAX_STATIC_INST: u64 = 1536u64
 pub const MAX_TOTAL_INST: u64 = 2048u64
 pub const INST_FLOATS: u64 = 12u64
-pub const UNIFORM_FLOATS: u64 = 96u64
+pub const UNIFORM_FLOATS: u64 = 224u64
 
 pub const MAX_CARS_3D: u64 = 15u64
 pub const MAX_ENEMIES_3D: u64 = 55u64
@@ -245,7 +245,7 @@ pub struct World3D {
     pub inst_order: [u32; 2048]  // Compact 8KB bucketed index order by mesh_id 0..7!
     pub mesh_offsets: [u32; 21]
     pub mesh_counts: [u32; 21]
-    pub uniform_buf: [f32; 96]
+    pub uniform_buf: [f32; 224]
 }
 
 fn empty_car() -> Car3D {
@@ -667,7 +667,7 @@ pub fn World3D.new() -> World3D {
         inst_order: [0u32; 2048],
         mesh_offsets: [0u32; 21],
         mesh_counts: [0u32; 21],
-        uniform_buf: [0.0; 96],
+        uniform_buf: [0.0; 224],
     }
     build_lebanon_static_world(mut w)
 
@@ -858,6 +858,24 @@ fn write_shadow_matrix_at(
     w.uniform_buf[base + 14u64] = tz
     w.uniform_buf[base + 15u64] = 1.0
 }
+
+fn set_local_light(
+    mut w: World3D, idx: u64,
+    x: f32, y: f32, z: f32, rad: f32,
+    r: f32, g: f32, b: f32, spec_k: f32
+) {
+    let pb = 96u64 + idx * 4u64
+    let cb = 160u64 + idx * 4u64
+    w.uniform_buf[pb + 0u64] = x
+    w.uniform_buf[pb + 1u64] = y
+    w.uniform_buf[pb + 2u64] = z
+    w.uniform_buf[pb + 3u64] = rad
+    w.uniform_buf[cb + 0u64] = r
+    w.uniform_buf[cb + 1u64] = g
+    w.uniform_buf[cb + 2u64] = b
+    w.uniform_buf[cb + 3u64] = spec_k
+}
+
 
 fn spawn_blast_3d(mut w: World3D, x: f32, y: f32, z: f32, radius: f32, dmg: f32, from_player: bool) {
     w.sfx_bits |= 32u32
@@ -1449,18 +1467,150 @@ pub fn step_world3d(
     w.uniform_buf[63u64] = w.cars[hl_ci].heading
 
     // Nearest Beirut Corniche Sodium Lamppost + Wetness Factor -> uniform_buf[64..68]
-    let lamp_z = std.f32.floor((w.pz + 25.0) / 50.0) * 50.0 + 7.0
-    let lamp_x = coast_x_3d(lamp_z) + 25.0
+    let base_slot = std.f32.floor((look_z + 175.0) / 25.0 + 0.5)
+    let lamp_pz0 = -175.0 + base_slot * 25.0
+    let lamp_x = coast_x_3d(lamp_pz0) + 22.5
+    let lamp_z = lamp_pz0 + 7.0
     w.uniform_buf[64u64] = lamp_x
-    w.uniform_buf[65u64] = terrain_h_3d(lamp_x, lamp_z) + 8.3
+    w.uniform_buf[65u64] = terrain_h_3d(lamp_x, lamp_z) + 7.0
     w.uniform_buf[66u64] = lamp_z
-    w.uniform_buf[67u64] = if w.time_preset == 1u32 { 0.85 } else { 0.52 }
+    let wetness: f32 = match w.time_preset {
+        1u32 => 0.92, // Rain-slicked Beirut Neon Night Corniche!
+        2u32 => 0.58, // Mediterranean Dawn coastal dew
+        3u32 => 0.24, // Dry High Noon sun-baked asphalt
+        _    => 0.52, // Golden Hour sea-spray sheen
+    }
+    w.uniform_buf[67u64] = wetness
 
     // Viewport / Shadow / Exposure Params -> uniform_buf[68..72]
     w.uniform_buf[68u64] = 0.5
     w.uniform_buf[69u64] = 2800.0
     w.uniform_buf[70u64] = 2048.0
-    w.uniform_buf[71u64] = 1.15
+    w.uniform_buf[71u64] = if w.time_preset == 1u32 { 0.96 } else { 1.12 }
+
+    // Time-of-Day Mood Weights -> uniform_buf[72..76] (pad0: night, sunset, dawn, noon)
+    let is_night = w.time_preset == 1u32
+    w.uniform_buf[72u64] = if is_night { 1.0 } else { 0.0 }
+    w.uniform_buf[73u64] = if w.time_preset == 0u32 { 1.0 } else { 0.0 }
+    w.uniform_buf[74u64] = if w.time_preset == 2u32 { 1.0 } else { 0.0 }
+    w.uniform_buf[75u64] = if w.time_preset == 3u32 { 1.0 } else { 0.0 }
+
+    // ── M7: 16 Real-Time Local Point/Spot Lights Packed in Pure Blood ([96..224]) ──
+    let night_m: f32 = match w.time_preset {
+        1u32 => 1.0,
+        2u32 => 0.36,
+        0u32 => 0.28,
+        _    => 0.06,
+    }
+    let h_yaw = w.cars[hl_ci].heading
+    let h_sn = std.f32.sin(h_yaw)
+    let h_cs = std.f32.cos(h_yaw)
+    let hl_gain = if is_night { 1.0 } else if w.time_preset == 0u32 { 0.38 } else { 0.14 }
+
+    // Lights 0 & 1: Dual Xenon Headlight Forward Ground/Facade Throw Pools (10m & 24m ahead)
+    let hp1x = w.cars[hl_ci].x + h_sn * 10.5
+    let hp1z = w.cars[hl_ci].z + h_cs * 10.5
+    set_local_light(mut w, 0u64, hp1x, terrain_h_3d(hp1x, hp1z) + 1.4, hp1z, 22.0, 4.2 * hl_gain, 4.0 * hl_gain, 3.6 * hl_gain, 1.4)
+    let hp2x = w.cars[hl_ci].x + h_sn * 24.0
+    let hp2z = w.cars[hl_ci].z + h_cs * 24.0
+    set_local_light(mut w, 1u64, hp2x, terrain_h_3d(hp2x, hp2z) + 1.8, hp2z, 26.0, 2.8 * hl_gain, 2.7 * hl_gain, 2.5 * hl_gain, 1.1)
+
+    // Light 2: Crimson Taillight / Brake-Light Ground Spill Behind Active Hero Car
+    let braking = (keys_mask & 2u32) != 0u32 || w.cars[hl_ci].speed < -0.5
+    let brk_k = (if braking { 2.4 } else { 1.0 }) * (if is_night { 1.25 } else { 0.45 })
+    let tpx = w.cars[hl_ci].x - h_sn * 3.1
+    let tpz = w.cars[hl_ci].z - h_cs * 3.1
+    set_local_light(mut w, 2u64, tpx, w.cars[hl_ci].y + 0.95, tpz, 12.0, 2.9 * brk_k, 0.14 * brk_k, 0.10 * brk_k, 1.5)
+
+    // Light 3: Darak Police Cruiser Alternating Electric-Blue / Crimson Lightbar Strobe
+    let strobe_red = std.f32.sin(w.time_s * 14.0) > 0.0
+    let st_k = if is_night { 1.35 } else { 0.65 }
+    set_local_light(
+        mut w, 3u64,
+        w.cars[1u64].x, w.cars[1u64].y + 2.8, w.cars[1u64].z, 28.0,
+        (if strobe_red { 4.8 } else { 0.35 }) * st_k,
+        (if strobe_red { 0.25 } else { 1.75 }) * st_k,
+        (if strobe_red { 0.45 } else { 5.2 }) * st_k,
+        1.6
+    )
+
+    // Light 4: Muzzle Flash / RPG Fireball Transient Dynamic Light
+    let mz_k = w.muzzle_t * 3.8
+    set_local_light(mut w, 4u64, w.muzzle_x, w.muzzle_y, w.muzzle_z, if mz_k > 0.02 { 34.0 } else { 0.1 }, 7.5 * mz_k, 3.8 * mz_k, 1.1 * mz_k, 1.0)
+
+    // Lights 5..8: 4 Nearest West-Side Corniche Promenade Sodium/Gold Streetlamps (exact 25m grid!)
+    for li in 0u64..4u64 {
+        let slot = base_slot + li.to_f32() - 1.5
+        let pz_l = -175.0 + slot * 25.0
+        let lx = coast_x_3d(pz_l) + 22.5
+        let lz = pz_l + 7.0
+        let ly = terrain_h_3d(lx, lz) + 6.9
+        let warm_alt = if (li % 2u64) == 0u64 { 0.0 } else { 1.0 }
+        let lg = 4.6 * night_m
+        set_local_light(mut w, 5u64 + li, lx, ly, lz, 29.0, lg * 1.0, lg * (0.64 + 0.12 * warm_alt), lg * (0.24 + 0.14 * warm_alt), 1.35)
+    }
+
+    // Lights 9..10: 2 Nearest East-Side Boulevard Streetlamps (exact 50m even-slot grid!)
+    let even_slot = std.f32.floor((look_z + 175.0) / 50.0 + 0.5) * 2.0
+    for ei in 0u64..2u64 {
+        let pz_e = -175.0 + (even_slot + (ei.to_f32() - 0.5) * 2.0) * 25.0
+        let lx = coast_x_3d(pz_e) + 48.5
+        let lz = pz_e + 12.0
+        let ly = terrain_h_3d(lx, lz) + 6.9
+        let lg = 4.4 * night_m
+        set_local_light(mut w, 9u64 + ei, lx, ly, lz, 31.0, lg * 1.0, lg * 0.70, lg * 0.32, 1.3)
+    }
+
+    // Lights 11..14: 4 Region-Adaptive Neon Beirut Café / Jounieh Casino / Baalbek Temple / Sidon Castle Lights!
+    if look_x > 340.0 {
+        // Baalbek: Monumental Golden Archaeological Uplighting on Temple of Jupiter & Bacchus!
+        let by0 = terrain_h_3d(465.0, -268.0) + 5.5
+        let bg = 6.2 * (if is_night { 1.15 } else { 0.25 })
+        set_local_light(mut w, 11u64, 446.0, by0, -252.0, 44.0, bg * 1.0, bg * 0.68, bg * 0.28, 1.0)
+        set_local_light(mut w, 12u64, 484.0, by0, -252.0, 44.0, bg * 1.0, bg * 0.68, bg * 0.28, 1.0)
+        set_local_light(mut w, 13u64, 465.0, by0 + 6.0, -284.0, 48.0, bg * 1.0, bg * 0.58, bg * 0.22, 1.0)
+        set_local_light(mut w, 14u64, 522.0, terrain_h_3d(522.0, -242.0) + 5.0, -242.0, 38.0, bg * 0.95, bg * 0.62, bg * 0.26, 1.0)
+    } else if look_z > 240.0 {
+        // Sidon Sea Castle: Warm Amber Fortress Torches & Harbor Floods!
+        let sg = 5.4 * night_m
+        set_local_light(mut w, 11u64, -195.0, 8.5, 368.0, 42.0, sg * 1.0, sg * 0.60, sg * 0.20, 1.2)
+        set_local_light(mut w, 12u64, -208.0, 10.0, 384.0, 42.0, sg * 1.0, sg * 0.64, sg * 0.24, 1.2)
+        set_local_light(mut w, 13u64, -162.0, 6.5, 375.0, 36.0, sg * 0.40, sg * 0.78, sg * 1.0, 1.2)
+        set_local_light(mut w, 14u64, -148.0, 7.0, 350.0, 36.0, sg * 1.0, sg * 0.68, sg * 0.28, 1.2)
+    } else if look_z < -125.0 {
+        // Jounieh Bay Casino Strip: Vibrant Electric Cyan, Magenta & Champagne Neon!
+        let jg = 5.4 * night_m
+        let jz = look_z
+        let jx = coast_x_3d(jz) + 46.0
+        set_local_light(mut w, 11u64, jx, terrain_h_3d(jx, jz - 18.0) + 7.0, jz - 18.0, 36.0, jg * 0.22, jg * 0.85, jg * 1.0, 1.4)
+        set_local_light(mut w, 12u64, jx, terrain_h_3d(jx, jz + 18.0) + 7.0, jz + 18.0, 36.0, jg * 1.0, jg * 0.22, jg * 0.62, 1.4)
+        set_local_light(mut w, 13u64, jx + 22.0, terrain_h_3d(jx + 22.0, jz) + 11.0, jz, 40.0, jg * 1.0, jg * 0.72, jg * 0.24, 1.3)
+        set_local_light(mut w, 14u64, coast_x_3d(jz) + 18.0, terrain_h_3d(coast_x_3d(jz) + 18.0, jz) + 5.5, jz, 32.0, jg * 0.35, jg * 0.90, jg * 0.85, 1.3)
+    } else {
+        // Downtown Beirut, Ahwet El Oumara & Eliya Citadel: Rich Levantine Gold + Neon Boulevard Signage!
+        let ng = 5.2 * night_m
+        let bz = std.f32.floor(look_z / 44.0 + 0.5) * 44.0
+        let bx = coast_x_3d(bz) + 54.0
+        // 11: Warm amber Beirut café awning & terrace glow
+        set_local_light(mut w, 11u64, bx, terrain_h_3d(bx, bz - 16.0) + 6.5, bz - 16.0, 36.0, ng * 1.0, ng * 0.58, ng * 0.18, 1.3)
+        // 12: Beirut nightlife magenta/rose neon shop sign spill
+        set_local_light(mut w, 12u64, bx, terrain_h_3d(bx, bz + 20.0) + 8.5, bz + 20.0, 36.0, ng * 1.0, ng * 0.20, ng * 0.48, 1.4)
+        // 13: Zaitunay Bay / glass tower cyan-teal architectural lobby uplight
+        set_local_light(mut w, 13u64, bx + 26.0, terrain_h_3d(bx + 26.0, bz) + 12.0, bz, 44.0, ng * 0.22, ng * 0.78, ng * 1.0, 1.3)
+        // 14: Ahwet El Oumara Corniche Terrace / Eliya Citadel Crimson-Gold Landmark Beacon
+        let c_x = if look_z < -15.0 { 25.0 } else { -126.0 }
+        let c_z = if look_z < -15.0 { -55.0 } else { 42.0 }
+        let c_y = terrain_h_3d(c_x, c_z) + (if look_z < -15.0 { 22.0 } else { 6.5 })
+        set_local_light(mut w, 14u64, c_x, c_y, c_z, 52.0, ng * 1.15, ng * (if look_z < -15.0 { 0.18 } else { 0.68 }), ng * (if look_z < -15.0 { 0.28 } else { 0.22 }), 1.3)
+    }
+
+    // Light 15: Secondary Nearby Vehicle Headlight / Ferrari Accent Glow
+    let alt_ci = if hl_ci == 2u64 { 0u64 } else { 2u64 }
+    let as_sn = std.f32.sin(w.cars[alt_ci].heading)
+    let as_cs = std.f32.cos(w.cars[alt_ci].heading)
+    let ax = w.cars[alt_ci].x + as_sn * 8.0
+    let az = w.cars[alt_ci].z + as_cs * 8.0
+    set_local_light(mut w, 15u64, ax, terrain_h_3d(ax, az) + 1.5, az, 22.0, 3.2 * hl_gain, 3.0 * hl_gain, 2.7 * hl_gain, 1.3)
 
     // ── Pure Blood Camera Frustum + Distance LOD Culling (keeps 60 FPS with dense Lebanon!) ──
     let cfdx = look_x - w.cam_x

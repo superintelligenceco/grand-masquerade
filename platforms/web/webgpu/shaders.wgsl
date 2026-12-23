@@ -18,6 +18,8 @@ struct Uniforms {
   pad0          : vec4f,   // [72..76]
   pad1          : vec4f,   // [76..80]
   light_vp_near : mat4x4f, // [80..96] Near Ultra-Crisp Cascade (+-30m, 2.9cm/texel, computed in Pure Blood!)
+  lights_pos    : array<vec4f, 16>, // [96..160] xyz = world pos, w = radius
+  lights_col    : array<vec4f, 16>, // [160..224] rgb = linear HDR radiance, w = spec boost
 };
 
 @group(0) @binding(0) var<uniform> u : Uniforms;
@@ -42,22 +44,28 @@ fn sample_hdri_sky_lod(dir_in: vec3f, lod: f32) -> vec3f {
   var gain = 1.68;
   var tint = vec3f(1.08, 0.95, 0.88);
   if (preset == 1) {
-    layer = 2;   // Night pure sky (kloppenheim_02_puresky)
-    gain = 0.74;
-    tint = vec3f(0.65, 0.78, 1.15);
+    layer = 2;   // True Moody Velvet Levantine Midnight Sky!
+    gain = 0.135;
+    tint = vec3f(0.32, 0.48, 0.95);
   } else if (preset == 2) {
-    layer = 0;   // Dawn warm pink-gold sky
-    gain = 1.52;
-    tint = vec3f(1.12, 0.86, 0.96);
+    layer = 0;   // Dawn warm rose-gold Mediterranean sky
+    gain = 1.48;
+    tint = vec3f(1.14, 0.84, 0.96);
   } else if (preset == 3) {
-    layer = 1;   // Mediterranean midday pure sky (aristea_wreck_puresky)
+    layer = 1;   // Crisp High Noon Mediterranean sky
     gain = 1.88;
     tint = vec3f(1.00, 1.02, 1.05);
   }
   let srgb = textureSampleLevel(sky_tex, sky_samp, vec2f(u_eq, v_eq), layer, lod).rgb;
   let lin = pow(max(srgb, vec3f(0.0005)), vec3f(2.2));
-  let hdr_boost = mix(2.35, 0.75, clamp(lod / 6.0, 0.0, 1.0));
-  return lin * gain * tint * (1.0 + pow(max(lin.r, max(lin.g, lin.b)), 2.3) * hdr_boost);
+  let hdr_boost = mix(select(2.35, 0.25, preset == 1), select(0.75, 0.12, preset == 1), clamp(lod / 6.0, 0.0, 1.0));
+  var out_sky = lin * gain * tint * (1.0 + pow(max(lin.r, max(lin.g, lin.b)), 2.3) * hdr_boost);
+  if (preset == 1) {
+    // Subtle warm Beirut coastal city light-pollution glow hugging the low horizon
+    let horizon_glow = exp(-max(d.y, 0.0) * 9.5) * 0.065;
+    out_sky += vec3f(0.45, 0.28, 0.18) * horizon_glow;
+  }
+  return out_sky;
 }
 
 fn sample_hdri_sky(dir_in: vec3f) -> vec3f {
@@ -66,7 +74,7 @@ fn sample_hdri_sky(dir_in: vec3f) -> vec3f {
 
 fn sun_color_hdr() -> vec3f {
   let p = i32(u.sun_dir.w + 0.5);
-  if (p == 1) { return vec3f(0.45, 0.62, 1.05) * 1.1; }
+  if (p == 1) { return vec3f(0.32, 0.48, 0.92) * 0.44; }
   if (p == 2) { return vec3f(1.00, 0.68, 0.52) * 3.9; }
   if (p == 3) { return vec3f(1.00, 0.97, 0.90) * 4.5; }
   return vec3f(1.00, 0.62, 0.30) * 4.3;
@@ -74,7 +82,7 @@ fn sun_color_hdr() -> vec3f {
 
 fn fog_color_hdr() -> vec3f {
   let p = i32(u.sun_dir.w + 0.5);
-  if (p == 1) { return vec3f(0.03, 0.05, 0.11); }
+  if (p == 1) { return vec3f(0.014, 0.024, 0.058); }
   if (p == 2) { return vec3f(0.58, 0.36, 0.42); }
   if (p == 3) { return vec3f(0.52, 0.68, 0.86); }
   return vec3f(0.72, 0.40, 0.27);
@@ -214,47 +222,43 @@ fn apply_pbr_lighting(
     col += cc_env * cc_fres * 1.25 * spec_ao;
   }
 
-  // 1. Darak Cruiser Alternating Red/Blue Strobe Point Light
-  let sd = u.siren_pos.xyz - wp;
-  let sdist2 = dot(sd, sd);
-  if (sdist2 < 2400.0) {
-    let sdir = normalize(sd);
-    let satt = 1.0 / (1.0 + sdist2 * 0.012);
-    let sc = select(vec3f(0.12, 0.55, 1.0), vec3f(1.0, 0.12, 0.22), u.siren_pos.w > 0.0);
-    col += sc * (albedo * max(dot(N, sdir), 0.15) + vec3f(0.35) * pow(max(dot(N, normalize(sdir + V)), 0.0), 24.0)) * satt * 5.2;
+  // ── M7: 16 Real-Time Local Point/Spot Lights (Lagarde Smooth Radius Falloff + Glossy Specular!) ──
+  let is_night = i32(u.sun_dir.w + 0.5) == 1;
+  let gloss_exp = mix(10.0, 64.0, (1.0 - rough) * (1.0 - rough));
+  let spec_scale = (0.14 + 0.72 * (1.0 - rough) + clearcoat * 0.45);
+  for (var li = 0; li < 16; li = li + 1) {
+    let lp = u.lights_pos[li];
+    let lc = u.lights_col[li];
+    let rad = lp.w;
+    if (rad > 0.5) {
+      let dv = lp.xyz - wp;
+      let d2 = dot(dv, dv);
+      let r2 = rad * rad;
+      if (d2 < r2) {
+        let ratio = d2 / r2;
+        let win = max(1.0 - ratio, 0.0);
+        let att = (win * win) / (1.0 + d2 * 0.016);
+        let ldir = dv * inverseSqrt(max(d2, 0.001));
+        let ndl_l = max(dot(N, ldir), 0.06);
+        let hl_v = normalize(ldir + V);
+        let spec_l = pow(max(dot(N, hl_v), 0.0), gloss_exp) * spec_scale * lc.w;
+        col += lc.rgb * (kd * albedo * ndl_l + vec3f(spec_l)) * att;
+      }
+    }
   }
 
-  // 2. Active Vehicle Dual Xenon Headlight Cone illuminating wet Beirut roads!
+  // Sharp Directional Dual Xenon Headlight Spot Cone illuminating wet Beirut roads & facades!
   let hd = wp - u.headlight_pos.xyz;
   let hdist2 = dot(hd, hd);
-  if (hdist2 < 3600.0 && hdist2 > 0.2) {
-    let hdir = normalize(hd);
+  if (hdist2 < 5200.0 && hdist2 > 0.25) {
+    let hdir = hd * inverseSqrt(hdist2);
     let hyaw = u.headlight_pos.w;
-    let cfwd = normalize(vec3f(sin(hyaw), -0.08, cos(hyaw)));
-    let cone = smoothstep(0.68, 0.96, dot(hdir, cfwd));
-    let hatt = cone / (1.0 + hdist2 * 0.0045);
-    let hl_boost = select(1.4, 4.2, i32(u.sun_dir.w + 0.5) == 1);
-    col += vec3f(1.0, 0.96, 0.86) * (albedo * max(dot(N, -hdir), 0.2) + vec3f(0.5) * (1.0 - rough)) * hatt * hl_boost;
-  }
-
-  // 3. Nearest Beirut Corniche Warm Sodium Lamppost Pool
-  let ld = u.lamp_pos.xyz - wp;
-  let ldist2 = dot(ld, ld);
-  if (ldist2 < 1400.0) {
-    let ldir = normalize(ld);
-    let latt = 1.0 / (1.0 + ldist2 * 0.014);
-    let night_boost = select(0.9, 3.2, i32(u.sun_dir.w + 0.5) == 1);
-    col += vec3f(1.0, 0.68, 0.28) * (albedo * max(dot(N, ldir), 0.15) + vec3f(0.25) * (1.0 - rough)) * latt * night_boost;
-  }
-
-  // 4. Muzzle Flash / RPG Fireball Explosion Light
-  if (u.muzzle_pos.w > 0.01) {
-    let md = u.muzzle_pos.xyz - wp;
-    let mdist2 = dot(md, md);
-    if (mdist2 < 4500.0) {
-      let matt = u.muzzle_pos.w / (1.0 + mdist2 * 0.008);
-      col += vec3f(1.0, 0.55, 0.16) * albedo * matt * 5.0;
-    }
+    let cfwd = normalize(vec3f(sin(hyaw), -0.09, cos(hyaw)));
+    let cone = smoothstep(0.72, 0.96, dot(hdir, cfwd));
+    let hatt = cone / (1.0 + hdist2 * 0.0032);
+    let hl_boost = select(1.3, 6.2, is_night);
+    let hl_spec = pow(max(dot(N, normalize(-hdir + V)), 0.0), gloss_exp) * spec_scale;
+    col += vec3f(0.96, 0.97, 1.0) * (kd * albedo * max(dot(N, -hdir), 0.18) + vec3f(hl_spec * 1.4)) * hatt * hl_boost;
   }
 
   col += emissive;
@@ -266,8 +270,35 @@ fn apply_pbr_lighting(
   let fog = 1.0 - exp(-pow(dist * fog_d * height_mist, 1.28));
   let mie = pow(max(dot(-V, L), 0.0), 6.0);
   let horizon_sky = sample_hdri_sky_lod(normalize(vec3f(-V.x, max(-V.y, 0.04), -V.z)), 4.2);
-  let fog_c = mix(mix(fog_color_hdr(), horizon_sky * 0.72, 0.45), sun_c * 0.34, mie * 0.52);
+  let fog_c = mix(mix(fog_color_hdr(), horizon_sky * select(0.72, 0.38, is_night), 0.45), sun_c * select(0.34, 0.16, is_night), mie * 0.52);
   col = mix(col, fog_c, clamp(fog, 0.0, 0.90));
+
+  // Analytical Volumetric Sea-Mist Light Cones & Streetlamp Halos (especially dramatic in Beirut Neon Night!)
+  let vol_k = select(0.14, 1.0, is_night);
+  if (vol_k > 0.05) {
+    let rd_v = -V;
+    // Headlight volumetric beam shaft (closest approach along view ray to beam center 14m ahead of car)
+    let hyaw_v = u.headlight_pos.w;
+    let h_mid = u.headlight_pos.xyz + vec3f(sin(hyaw_v) * 12.0, -0.5, cos(hyaw_v) * 12.0);
+    let to_h = h_mid - u.cam_pos.xyz;
+    let th = clamp(dot(to_h, rd_v), 0.0, min(dist, 95.0));
+    let ch_p = u.cam_pos.xyz + rd_v * th;
+    let d_beam = length(ch_p - h_mid);
+    let beam_glow = exp(-d_beam * 0.13) * smoothstep(2.0, 12.0, dist) * 0.22 * vol_k;
+    col += vec3f(0.86, 0.93, 1.0) * beam_glow;
+
+    // 4 nearest Corniche streetlamp mist halos along camera ray!
+    for (var si = 5; si < 9; si = si + 1) {
+      let sp = u.lights_pos[si].xyz;
+      let sc = u.lights_col[si].rgb;
+      let to_s = sp - u.cam_pos.xyz;
+      let ts = clamp(dot(to_s, rd_v), 0.0, min(dist, 140.0));
+      let cs_p = u.cam_pos.xyz + rd_v * ts;
+      let ds2 = dot(cs_p - sp, cs_p - sp);
+      let halo = (1.0 / (1.0 + ds2 * 0.24)) * smoothstep(1.5, 8.0, dist) * 0.048 * vol_k;
+      col += sc * halo;
+    }
+  }
   return col;
 }
 
@@ -474,7 +505,23 @@ fn sky_fs(in: SkyOut) -> @location(0) vec4f {
 
   let sun_dot = max(dot(rd, L), 0.0);
   let sun_c = sun_color_hdr();
-  col += sun_c * (pow(sun_dot, 16.0) * 0.28 + smoothstep(0.9985, 0.9996, sun_dot) * 4.8);
+  let sky_preset = i32(u.sun_dir.w + 0.5);
+  if (sky_preset == 1) {
+    // Crisp Silver Moon + Atmospheric Moon Halo + Twinkling Levantine Starfield!
+    let moon_disk = smoothstep(0.9988, 0.9995, sun_dot);
+    col += vec3f(0.75, 0.86, 1.0) * (pow(sun_dot, 22.0) * 0.24 + moon_disk * 3.4);
+    if (rd.y > 0.03) {
+      let s_uv = floor(vec2f(atan2(rd.z, rd.x) * 145.0, asin(clamp(rd.y, 0.0, 1.0)) * 220.0));
+      let sh = fract(sin(dot(s_uv, vec2f(127.1, 311.7))) * 43758.5453);
+      if (sh > 0.992) {
+        let tw = 0.65 + 0.35 * sin(u.cam_pos.w * 2.4 + sh * 628.0);
+        let star_b = smoothstep(0.992, 0.9995, sh) * smoothstep(0.03, 0.28, rd.y) * tw * 1.15;
+        col += mix(vec3f(0.82, 0.90, 1.0), vec3f(1.0, 0.92, 0.78), fract(sh * 91.3)) * star_b;
+      }
+    }
+  } else {
+    col += sun_c * (pow(sun_dot, 16.0) * 0.28 + smoothstep(0.9985, 0.9996, sun_dot) * 4.8);
+  }
 
   if (rd.y < -0.0004 && u.cam_pos.y > 0.05) {
     var t = -u.cam_pos.y / rd.y;
@@ -779,7 +826,7 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
     let back_uv = clamp(uv_c + (v_ts.xy / v_ts.z) * room_d, vec2f(0.02), vec2f(0.98));
     let is_ceil  = v_ts.y > 0.02 && ((1.0 - uv_c.y) / max(v_ts.y, 0.001)) < room_d;
     let is_floor = v_ts.y < -0.02 && (-uv_c.y / min(v_ts.y, -0.001)) < room_d;
-    let night_k = select(0.55, 2.20, i32(u.sun_dir.w + 0.5) == 1);
+    let night_k = select(0.55, 2.95, i32(u.sun_dir.w + 0.5) == 1);
     let room_tint = mix(vec3f(1.0, 0.74, 0.38), vec3f(0.58, 0.84, 1.0), step(0.80, h));
     var room_col = room_tint * (0.48 + 0.42 * (1.0 - abs(back_uv.x - 0.5) * 1.4));
     let curtain = clamp(smoothstep(0.16, 0.05, back_uv.x) + smoothstep(0.84, 0.95, back_uv.x), 0.0, 1.0);
@@ -868,7 +915,7 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
     // M6 Crisp Illuminated Beirut Boulevard & Shop Fascia Signage!
     let border = smoothstep(0.08, 0.03, min(min(in.uv.x, 1.0 - in.uv.x), min(in.uv.y, 1.0 - in.uv.y)));
     let glyph = smoothstep(0.35, 0.55, fract(in.uv.x * 11.0)) * smoothstep(0.20, 0.35, in.uv.y) * smoothstep(0.80, 0.65, in.uv.y);
-    let night_b = select(1.15, 3.10, i32(u.sun_dir.w + 0.5) == 1);
+    let night_b = select(1.15, 3.90, i32(u.sun_dir.w + 0.5) == 1);
     albedo = mix(vec3f(0.05, 0.06, 0.09), vcol, clamp(border + glyph * 0.85, 0.0, 1.0));
     rough = 0.24;
     metal = 0.45;

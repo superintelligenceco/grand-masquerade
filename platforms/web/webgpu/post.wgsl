@@ -174,7 +174,8 @@ fn composite_fs(in: PostOut) -> @location(0) vec4f {
   let l_r = dot(textureSampleLevel(src_tex, lin_samp, vec2f(0.72, 0.58), 0.0).rgb, vec3f(0.2126, 0.7152, 0.0722));
   let l_b = dot(textureSampleLevel(src_tex, lin_samp, vec2f(0.50, 0.78), 0.0).rgb, vec3f(0.2126, 0.7152, 0.0722));
   let avg_lum = (l_c + l_l + l_r + l_b) * 0.25;
-  let adapt_exp = clamp(pp.exposure * mix(1.16, 0.88, smoothstep(0.12, 1.45, avg_lum)), 0.85, 1.28);
+  // Preserve genuine dark midnight mood (pp.exposure < 1.0 at night) while still preventing noon blowout!
+  let adapt_exp = clamp(pp.exposure * mix(1.02, 0.86, smoothstep(0.16, 1.45, avg_lum)), 0.82, 1.18);
 
   let hdr = textureSampleLevel(src_tex, lin_samp, in.uv, 0.0).rgb * ao_final;
   let bloom = textureSampleLevel(bloom_tex, lin_samp, in.uv, 0.0).rgb;
