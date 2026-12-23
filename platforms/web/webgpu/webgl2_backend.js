@@ -52,7 +52,7 @@ vec3 sample_hdri_sky_lod(vec3 dir_in, float lod) {
   float layer = 0.0;
   float gain = 1.68;
   vec3 tint = vec3(1.08, 0.95, 0.88);
-  if (preset == 1) { layer = 2.0; gain = 0.135; tint = vec3(0.32, 0.48, 0.95); }
+  if (preset == 1) { layer = 2.0; gain = 0.048; tint = vec3(0.32, 0.48, 0.95); }
   else if (preset == 2) { layer = 0.0; gain = 1.48; tint = vec3(1.14, 0.84, 0.96); }
   else if (preset == 3) { layer = 1.0; gain = 1.88; tint = vec3(1.00, 1.02, 1.05); }
   vec3 srgb = textureLod(u_sky_tex, vec3(u_eq, v_eq, layer), lod).rgb;
@@ -60,7 +60,7 @@ vec3 sample_hdri_sky_lod(vec3 dir_in, float lod) {
   float hb = mix(preset == 1 ? 0.25 : 2.35, preset == 1 ? 0.12 : 0.75, clamp(lod / 6.0, 0.0, 1.0));
   vec3 out_sky = lin * gain * tint * (1.0 + pow(max(lin.r, max(lin.g, lin.b)), 2.3) * hb);
   if (preset == 1) {
-    out_sky += vec3(0.45, 0.28, 0.18) * (exp(-max(d.y, 0.0) * 9.5) * 0.065);
+    out_sky += vec3(0.45, 0.28, 0.18) * (exp(-max(d.y, 0.0) * 11.0) * 0.022);
   }
   return out_sky;
 }
@@ -68,7 +68,7 @@ vec3 sample_hdri_sky(vec3 dir_in) { return sample_hdri_sky_lod(dir_in, 0.0); }
 
 vec3 sun_color_hdr() {
   int p = int(u_sun_dir.w + 0.5);
-  if (p == 1) return vec3(0.32, 0.48, 0.92) * 0.44;
+  if (p == 1) return vec3(0.28, 0.46, 0.94) * 0.30;
   if (p == 2) return vec3(1.00, 0.68, 0.52) * 3.8;
   if (p == 3) return vec3(1.00, 0.97, 0.90) * 4.4;
   return vec3(1.00, 0.62, 0.30) * 4.2;
@@ -389,7 +389,7 @@ void main() {
       float sh = fract(sin(dot(suv, vec2(127.1, 311.7))) * 43758.5453);
       if (sh > 0.992) {
         float tw = 0.65 + 0.35 * sin(u_cam_pos.w * 2.4 + sh * 628.0);
-        col += mix(vec3(0.82, 0.90, 1.0), vec3(1.0, 0.92, 0.78), fract(sh * 91.3)) * (smoothstep(0.992, 0.9995, sh) * smoothstep(0.03, 0.28, rd.y) * tw * 1.15);
+        col += mix(vec3(0.82, 0.90, 1.0), vec3(1.0, 0.92, 0.78), fract(sh * 91.3)) * (smoothstep(0.992, 0.9995, sh) * smoothstep(0.03, 0.28, rd.y) * tw * 1.65);
       }
     }
   } else {

@@ -45,7 +45,7 @@ fn sample_hdri_sky_lod(dir_in: vec3f, lod: f32) -> vec3f {
   var tint = vec3f(1.08, 0.95, 0.88);
   if (preset == 1) {
     layer = 2;   // True Moody Velvet Levantine Midnight Sky!
-    gain = 0.135;
+    gain = 0.048;
     tint = vec3f(0.32, 0.48, 0.95);
   } else if (preset == 2) {
     layer = 0;   // Dawn warm rose-gold Mediterranean sky
@@ -62,7 +62,7 @@ fn sample_hdri_sky_lod(dir_in: vec3f, lod: f32) -> vec3f {
   var out_sky = lin * gain * tint * (1.0 + pow(max(lin.r, max(lin.g, lin.b)), 2.3) * hdr_boost);
   if (preset == 1) {
     // Subtle warm Beirut coastal city light-pollution glow hugging the low horizon
-    let horizon_glow = exp(-max(d.y, 0.0) * 9.5) * 0.065;
+    let horizon_glow = exp(-max(d.y, 0.0) * 11.0) * 0.022;
     out_sky += vec3f(0.45, 0.28, 0.18) * horizon_glow;
   }
   return out_sky;
@@ -74,7 +74,7 @@ fn sample_hdri_sky(dir_in: vec3f) -> vec3f {
 
 fn sun_color_hdr() -> vec3f {
   let p = i32(u.sun_dir.w + 0.5);
-  if (p == 1) { return vec3f(0.32, 0.48, 0.92) * 0.44; }
+  if (p == 1) { return vec3f(0.28, 0.46, 0.94) * 0.30; }
   if (p == 2) { return vec3f(1.00, 0.68, 0.52) * 3.9; }
   if (p == 3) { return vec3f(1.00, 0.97, 0.90) * 4.5; }
   return vec3f(1.00, 0.62, 0.30) * 4.3;
@@ -515,7 +515,7 @@ fn sky_fs(in: SkyOut) -> @location(0) vec4f {
       let sh = fract(sin(dot(s_uv, vec2f(127.1, 311.7))) * 43758.5453);
       if (sh > 0.992) {
         let tw = 0.65 + 0.35 * sin(u.cam_pos.w * 2.4 + sh * 628.0);
-        let star_b = smoothstep(0.992, 0.9995, sh) * smoothstep(0.03, 0.28, rd.y) * tw * 1.15;
+        let star_b = smoothstep(0.992, 0.9995, sh) * smoothstep(0.03, 0.28, rd.y) * tw * 1.65;
         col += mix(vec3f(0.82, 0.90, 1.0), vec3f(1.0, 0.92, 0.78), fract(sh * 91.3)) * star_b;
       }
     }
