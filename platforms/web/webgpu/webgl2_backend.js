@@ -1,0 +1,707 @@
+// THE GRAND MASQUERADE — Zero-Dependency Raw Native WebGL2 Hardware GPU Backend
+// Used automatically on mobile/desktop browsers without a WebGPU adapter (e.g. Android Mali/Exynos, iOS).
+// ZERO Three.js / ZERO libraries — consumes Pure Blood WASM buffers & all 27 Poly Haven PBR textures directly!
+
+const GL_COMMON = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2DArray;
+precision highp sampler2DShadow;
+
+layout(std140) uniform UBlock {
+  mat4 u_view_proj;
+  vec4 u_cam_right;
+  vec4 u_cam_up;
+  vec4 u_cam_fwd;
+  vec4 u_cam_pos;
+  mat4 u_light_vp;
+  vec4 u_sun_dir;
+  vec4 u_siren_pos;
+  vec4 u_muzzle_pos;
+  vec4 u_headlight_pos;
+  vec4 u_lamp_pos;
+  vec4 u_vp_params;
+  vec4 u_pad0;
+  vec4 u_pad1;
+};
+
+const float PI = 3.14159265;
+`;
+
+const GL_PBR_FUNCS = `
+uniform sampler2DShadow u_shadow_tex;
+uniform sampler2DArray u_pbr_diff;
+uniform sampler2DArray u_pbr_nor;
+uniform sampler2DArray u_pbr_arm;
+uniform sampler2DArray u_sky_tex;
+
+vec3 aces_tonemap(vec3 x) {
+  x *= 0.92;
+  vec3 c = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+  return pow(c, vec3(1.0 / 2.2));
+}
+
+vec3 sample_hdri_sky(vec3 dir_in) {
+  vec3 d = normalize(dir_in);
+  float u_eq = fract(atan(d.z, d.x) / (2.0 * PI) + 0.5);
+  float v_eq = clamp(0.5 - asin(clamp(d.y, -1.0, 1.0)) / PI, 0.002, 0.998);
+  int preset = int(u_sun_dir.w + 0.5);
+  float layer = 0.0;
+  float gain = 1.65;
+  vec3 tint = vec3(1.08, 0.95, 0.88);
+  if (preset == 1) { layer = 2.0; gain = 0.72; tint = vec3(0.65, 0.78, 1.15); }
+  else if (preset == 2) { layer = 0.0; gain = 1.50; tint = vec3(1.12, 0.86, 0.96); }
+  else if (preset == 3) { layer = 1.0; gain = 1.85; tint = vec3(1.00, 1.02, 1.05); }
+  vec3 srgb = texture(u_sky_tex, vec3(u_eq, v_eq, layer)).rgb;
+  vec3 lin = pow(max(srgb, vec3(0.0005)), vec3(2.2));
+  return lin * gain * tint * (1.0 + pow(max(lin.r, max(lin.g, lin.b)), 2.4) * 2.2);
+}
+
+vec3 sun_color_hdr() {
+  int p = int(u_sun_dir.w + 0.5);
+  if (p == 1) return vec3(0.45, 0.62, 1.05) * 1.1;
+  if (p == 2) return vec3(1.00, 0.68, 0.52) * 3.8;
+  if (p == 3) return vec3(1.00, 0.97, 0.90) * 4.4;
+  return vec3(1.00, 0.62, 0.30) * 4.2;
+}
+
+vec3 fog_color_hdr() {
+  int p = int(u_sun_dir.w + 0.5);
+  if (p == 1) return vec3(0.03, 0.05, 0.11);
+  if (p == 2) return vec3(0.58, 0.36, 0.42);
+  if (p == 3) return vec3(0.52, 0.68, 0.86);
+  return vec3(0.68, 0.36, 0.24);
+}
+
+float coast_curve(float z) {
+  return -155.0 + z * -0.055 + sin(z * 0.0042) * 34.0 + cos(z * 0.011) * 14.0;
+}
+
+float sample_shadow_pcf(vec3 wp, vec3 N) {
+  vec3 L = normalize(u_sun_dir.xyz);
+  float ndl = max(dot(N, L), 0.0);
+  vec3 biased = wp + N * (0.16 + 0.30 * (1.0 - ndl));
+  vec4 lc = u_light_vp * vec4(biased, 1.0);
+  vec2 uv = lc.xy * 0.5 + 0.5;
+  float depth = lc.z - 0.0014;
+  if (uv.x <= 0.01 || uv.x >= 0.99 || uv.y <= 0.01 || uv.y >= 0.99 || depth <= 0.001 || depth >= 0.999) return 1.0;
+  float texel = 1.6 / max(u_vp_params.z, 1024.0);
+  float s = 0.0;
+  s += texture(u_shadow_tex, vec3(uv + vec2(-0.7, -0.7) * texel, depth));
+  s += texture(u_shadow_tex, vec3(uv + vec2( 0.7, -0.7) * texel, depth));
+  s += texture(u_shadow_tex, vec3(uv + vec2(-0.7,  0.7) * texel, depth));
+  s += texture(u_shadow_tex, vec3(uv + vec2( 0.7,  0.7) * texel, depth));
+  s += texture(u_shadow_tex, vec3(uv + vec2( 0.0,  0.0) * texel, depth));
+  float pcf = s * 0.2;
+  float edge = max(abs(uv.x - 0.5), abs(uv.y - 0.5));
+  return mix(1.0, pcf, smoothstep(0.49, 0.43, edge));
+}
+
+float d_ggx(float ndh, float rough) {
+  float a = max(rough * rough, 0.0025);
+  float a2 = a * a;
+  float d = ndh * ndh * (a2 - 1.0) + 1.0;
+  return a2 / (PI * d * d + 0.0001);
+}
+
+float g_schlick(float ndv, float ndl, float rough) {
+  float r = rough + 1.0;
+  float k = (r * r) * 0.125;
+  return (ndv / (ndv * (1.0 - k) + k)) * (ndl / (ndl * (1.0 - k) + k));
+}
+
+vec3 apply_pbr_lighting(vec3 wp, vec3 N_in, vec3 albedo, float rough_in, float metal, float ao, vec3 emissive) {
+  vec3 N = normalize(N_in);
+  vec3 V = normalize(u_cam_pos.xyz - wp);
+  vec3 L = normalize(u_sun_dir.xyz);
+  vec3 H = normalize(L + V);
+  float ndv = max(dot(N, V), 0.001);
+  float ndl = max(dot(N, L), 0.0);
+  float ndh = max(dot(N, H), 0.0);
+  float vdh = max(dot(V, H), 0.0);
+  float rough = clamp(rough_in, 0.04, 0.98);
+  float shadow = sample_shadow_pcf(wp, N);
+
+  vec3 f0 = mix(vec3(0.04), albedo, metal);
+  vec3 F = f0 + (1.0 - f0) * pow(1.0 - vdh, 5.0);
+  float D = d_ggx(ndh, rough);
+  float G = g_schlick(ndv, max(ndl, 0.001), rough);
+  vec3 spec_direct = (D * G * F) / (4.0 * ndv * max(ndl, 0.001) + 0.001);
+  vec3 kd = (vec3(1.0) - F) * (1.0 - metal);
+
+  vec3 sun_c = sun_color_hdr();
+  vec3 col = (kd * albedo / PI + spec_direct) * sun_c * ndl * shadow;
+
+  vec3 R = reflect(-V, N);
+  vec3 env_diff = sample_hdri_sky(normalize(N + vec3(0.0, 0.45, 0.0))) * 0.34;
+  vec3 env_ground = mix(vec3(0.08, 0.07, 0.06), fog_color_hdr() * 0.35, 0.5);
+  vec3 ibl_diff = mix(env_ground, env_diff, N.y * 0.5 + 0.5) * kd * albedo;
+  vec3 env_spec = mix(sample_hdri_sky(R), env_diff * 1.4, rough * rough);
+  vec3 fresnel_ibl = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - ndv, 5.0);
+  col += (ibl_diff + env_spec * fresnel_ibl * 0.85) * ao;
+
+  // 1. Darak Red/Blue Strobe
+  vec3 sd = u_siren_pos.xyz - wp;
+  float sdist2 = dot(sd, sd);
+  if (sdist2 < 2400.0) {
+    vec3 sdir = normalize(sd);
+    float satt = 1.0 / (1.0 + sdist2 * 0.012);
+    vec3 sc = u_siren_pos.w > 0.0 ? vec3(1.0, 0.12, 0.22) : vec3(0.12, 0.55, 1.0);
+    col += sc * (albedo * max(dot(N, sdir), 0.15) + vec3(0.35) * pow(max(dot(N, normalize(sdir + V)), 0.0), 24.0)) * satt * 5.2;
+  }
+  // 2. Xenon Headlights
+  vec3 hd = wp - u_headlight_pos.xyz;
+  float hdist2 = dot(hd, hd);
+  if (hdist2 < 3600.0 && hdist2 > 0.2) {
+    vec3 hdir = normalize(hd);
+    float hyaw = u_headlight_pos.w;
+    vec3 cfwd = normalize(vec3(sin(hyaw), -0.08, cos(hyaw)));
+    float cone = smoothstep(0.68, 0.96, dot(hdir, cfwd));
+    float hatt = cone / (1.0 + hdist2 * 0.0045);
+    float hl_boost = int(u_sun_dir.w + 0.5) == 1 ? 4.2 : 1.4;
+    col += vec3(1.0, 0.96, 0.86) * (albedo * max(dot(N, -hdir), 0.2) + vec3(0.5) * (1.0 - rough)) * hatt * hl_boost;
+  }
+  // 3. Corniche Sodium Lamppost
+  vec3 ld = u_lamp_pos.xyz - wp;
+  float ldist2 = dot(ld, ld);
+  if (ldist2 < 1400.0) {
+    vec3 ldir = normalize(ld);
+    float latt = 1.0 / (1.0 + ldist2 * 0.014);
+    float nb = int(u_sun_dir.w + 0.5) == 1 ? 3.2 : 0.9;
+    col += vec3(1.0, 0.68, 0.28) * (albedo * max(dot(N, ldir), 0.15) + vec3(0.25) * (1.0 - rough)) * latt * nb;
+  }
+  // 4. Muzzle / RPG Fireball
+  if (u_muzzle_pos.w > 0.01) {
+    vec3 md = u_muzzle_pos.xyz - wp;
+    float mdist2 = dot(md, md);
+    if (mdist2 < 4500.0) {
+      col += vec3(1.0, 0.55, 0.16) * albedo * (u_muzzle_pos.w / (1.0 + mdist2 * 0.008)) * 5.0;
+    }
+  }
+
+  col += emissive;
+  float dist = length(u_cam_pos.xyz - wp);
+  float fog_d = int(u_sun_dir.w + 0.5) == 1 ? 0.00095 : 0.00055;
+  float fog = 1.0 - exp(-pow(dist * fog_d, 1.35));
+  vec3 fog_c = mix(fog_color_hdr(), sun_c * 0.28, pow(max(dot(-V, L), 0.0), 4.0) * 0.45);
+  return mix(col, fog_c, clamp(fog, 0.0, 0.88));
+}
+`;
+
+const GL_INST_XFORM = `
+void xform_inst(vec3 lpos, vec3 lnor, vec4 pos_rot, vec4 scl_mm, vec4 col_em, out vec3 wp, out vec3 wn) {
+  int mid = int(floor(scl_mm.w / 16.0 + 0.001));
+  vec3 lp = lpos;
+  vec3 ln = lnor;
+  if (mid == 4) {
+    float cs = cos(col_em.w), sn = sin(col_em.w);
+    lp = vec3(lp.x, lp.y * cs - lp.z * sn, lp.y * sn + lp.z * cs);
+    ln = vec3(ln.x, ln.y * cs - ln.z * sn, ln.y * sn + ln.z * cs);
+  } else if (mid == 5) {
+    float t = u_cam_pos.w;
+    float ph = pos_rot.x * 0.17 + pos_rot.z * 0.13;
+    float k = max(0.0, lp.y + 0.35);
+    lp.x += sin(t * 1.9 + ph) * 0.045 * k;
+    lp.z += cos(t * 1.5 + ph) * 0.03 * k;
+  }
+  vec3 sc = lp * scl_mm.xyz;
+  float ca = cos(pos_rot.w), sa = sin(pos_rot.w);
+  wp = vec3(sc.x * ca + sc.z * sa + pos_rot.x, sc.y + pos_rot.y, -sc.x * sa + sc.z * ca + pos_rot.z);
+  wn = normalize(vec3(ln.x * ca + ln.z * sa, ln.y, -ln.x * sa + ln.z * ca));
+}
+`;
+
+const SHADERS = {
+  shTerrVS: `${GL_COMMON}
+layout(location=0) in vec3 a_pos;
+void main() {
+  vec4 c = u_light_vp * vec4(a_pos, 1.0);
+  c.z = c.z * 2.0 - c.w;
+  gl_Position = c;
+}`,
+  shInstVS: `${GL_COMMON}
+layout(location=0) in vec3 a_lpos;
+layout(location=1) in vec3 a_lnor;
+layout(location=3) in vec4 a_pos_rot;
+layout(location=4) in vec4 a_scl_mm;
+layout(location=5) in vec4 a_col_em;
+${GL_INST_XFORM}
+void main() {
+  vec3 wp, wn;
+  xform_inst(a_lpos, a_lnor, a_pos_rot, a_scl_mm, a_col_em, wp, wn);
+  vec4 c = u_light_vp * vec4(wp, 1.0);
+  c.z = c.z * 2.0 - c.w;
+  gl_Position = c;
+}`,
+  shFS: `#version 300 es
+precision mediump float;
+void main() {}`,
+
+  skyVS: `${GL_COMMON}
+out vec2 v_ndc;
+void main() {
+  vec2 p[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+  v_ndc = p[gl_VertexID];
+  gl_Position = vec4(v_ndc, 0.9999, 1.0);
+}`,
+  skyFS: `${GL_COMMON}
+${GL_PBR_FUNCS}
+in vec2 v_ndc;
+out vec4 o_col;
+void main() {
+  vec3 rd = normalize(u_cam_fwd.xyz + u_cam_right.xyz * (v_ndc.x * u_cam_right.w) + u_cam_up.xyz * (v_ndc.y * u_cam_up.w));
+  vec3 L = normalize(u_sun_dir.xyz);
+  vec3 col = sample_hdri_sky(rd);
+  float sun_dot = max(dot(rd, L), 0.0);
+  vec3 sun_c = sun_color_hdr();
+  col += sun_c * (pow(sun_dot, 18.0) * 0.25 + smoothstep(0.9985, 0.9996, sun_dot) * 4.5);
+
+  if (rd.y < -0.0004 && u_cam_pos.y > 0.05) {
+    float t = -u_cam_pos.y / rd.y;
+    if (t > 0.0 && t < 3800.0) {
+      vec3 wp = u_cam_pos.xyz + rd * t;
+      float tm = u_cam_pos.w;
+      float w1 = sin(wp.x * 0.095 + wp.z * 0.042 + tm * 1.65) * 0.042;
+      float w2 = cos(wp.x * 0.055 - wp.z * 0.135 + tm * 2.15) * 0.036;
+      float w3 = sin(wp.x * 0.28 + wp.z * 0.22 - tm * 2.95) * 0.018;
+      float w4 = cos(wp.x * 0.56 - wp.z * 0.44 + tm * 3.80) * 0.010;
+      float da = 1.0 / (1.0 + t * 0.0022);
+      vec3 wn = normalize(vec3((w1 + w3) * da, 1.0, (w2 + w4) * da));
+      vec3 V = -rd;
+      vec3 R = reflect(rd, wn);
+      vec3 refl = sample_hdri_sky(vec3(R.x, max(R.y, 0.02), R.z));
+      float fresnel = 0.025 + 0.975 * pow(1.0 - max(dot(wn, V), 0.0), 5.0);
+      float shore_d = max(coast_curve(wp.z) - wp.x, 0.0);
+      float shallow_k = exp(-shore_d * 0.032);
+      vec3 deep_c = int(u_sun_dir.w + 0.5) == 1 ? vec3(0.004, 0.012, 0.032) : vec3(0.012, 0.048, 0.095);
+      vec3 water_base = mix(deep_c, vec3(0.03, 0.22, 0.28), shallow_k);
+      float sh = sample_shadow_pcf(wp, wn);
+      vec3 H = normalize(L + V);
+      float spec = (pow(max(dot(wn, H), 0.0), 420.0) * 8.0 + pow(max(dot(wn, H), 0.0), 36.0) * 0.55) * sh;
+      float r_dist = length(wp.xz - vec2(-225.0, 48.0));
+      float rock_foam = smoothstep(32.0, 14.0, r_dist) * (0.55 + 0.45 * sin(r_dist * 0.8 - tm * 3.2));
+      float coast_foam = smoothstep(14.0, 0.8, shore_d) * (0.5 + 0.5 * sin(wp.z * 0.24 + shore_d * 0.7 - tm * 2.8));
+      float foam = clamp(coast_foam * 0.85 + rock_foam * 0.65, 0.0, 0.92);
+      vec3 sea = mix(water_base * (0.4 + 0.6 * sh), refl * 1.15, clamp(fresnel, 0.04, 0.94)) + sun_c * spec;
+      sea = mix(sea, vec3(0.88, 0.91, 0.94) * (0.45 + 0.55 * sh), foam);
+      float sea_fog = 1.0 - exp(-pow(t * 0.00052, 1.3));
+      col = mix(sea, mix(fog_color_hdr(), sample_hdri_sky(vec3(rd.x, 0.03, rd.z)), 0.55), clamp(sea_fog, 0.0, 0.92));
+    }
+  }
+  o_col = vec4(aces_tonemap(col), 1.0);
+}`,
+
+  terrVS: `${GL_COMMON}
+layout(location=0) in vec3 a_pos;
+layout(location=1) in vec3 a_nor;
+layout(location=2) in vec3 a_col;
+out vec3 v_wp;
+out vec3 v_nor;
+out vec3 v_col;
+void main() {
+  v_wp = a_pos; v_nor = a_nor; v_col = a_col;
+  vec4 c = u_view_proj * vec4(a_pos, 1.0);
+  c.z = c.z * 2.0 - c.w;
+  gl_Position = c;
+}`,
+  terrFS: `${GL_COMMON}
+${GL_PBR_FUNCS}
+in vec3 v_wp;
+in vec3 v_nor;
+in vec3 v_col;
+out vec4 o_col;
+void main() {
+  vec3 N0 = normalize(v_nor);
+  vec2 uv = v_wp.xz * 0.085;
+  float layer = (1.0 - clamp(N0.y, 0.0, 1.0)) > 0.22 ? 4.0 : 5.0;
+  vec3 diff_lin = pow(max(texture(u_pbr_diff, vec3(uv, layer)).rgb, vec3(0.001)), vec3(2.2));
+  vec3 nor_ts = texture(u_pbr_nor, vec3(uv, layer)).xyz * 2.0 - 1.0;
+  vec3 arm = texture(u_pbr_arm, vec3(uv, layer)).rgb;
+  vec3 biome_lin = pow(max(v_col, vec3(0.001)), vec3(2.2));
+  vec3 albedo = mix(biome_lin * 1.15, diff_lin * biome_lin * 2.6, 0.72);
+  vec3 N = normalize(N0 + vec3(nor_ts.x * 0.42, 0.0, nor_ts.y * 0.42));
+  vec3 lit = apply_pbr_lighting(v_wp, N, albedo, clamp(arm.g * 0.95, 0.35, 0.95), 0.0, mix(0.65, 1.0, arm.r), vec3(0.0));
+  o_col = vec4(aces_tonemap(lit), 1.0);
+}`,
+
+  instVS: `${GL_COMMON}
+layout(location=0) in vec3 a_lpos;
+layout(location=1) in vec3 a_lnor;
+layout(location=2) in vec2 a_luv;
+layout(location=3) in vec4 a_pos_rot;
+layout(location=4) in vec4 a_scl_mm;
+layout(location=5) in vec4 a_col_em;
+out vec3 v_wp;
+out vec3 v_nor;
+out vec2 v_uv;
+out vec3 v_col;
+out float v_mat;
+out float v_emis;
+out float v_mid;
+${GL_INST_XFORM}
+void main() {
+  vec3 wp, wn;
+  xform_inst(a_lpos, a_lnor, a_pos_rot, a_scl_mm, a_col_em, wp, wn);
+  float mid = floor(a_scl_mm.w / 16.0 + 0.001);
+  v_wp = wp; v_nor = wn; v_uv = a_luv; v_col = a_col_em.rgb;
+  v_mat = a_scl_mm.w - mid * 16.0; v_emis = a_col_em.w; v_mid = mid;
+  vec4 c = u_view_proj * vec4(wp, 1.0);
+  c.z = c.z * 2.0 - c.w;
+  gl_Position = c;
+}`,
+  instFS: `${GL_COMMON}
+${GL_PBR_FUNCS}
+in vec3 v_wp;
+in vec3 v_nor;
+in vec2 v_uv;
+in vec3 v_col;
+in float v_mat;
+in float v_emis;
+in float v_mid;
+out vec4 o_col;
+
+void perturb_n(inout vec3 N, vec2 uv, float layer, float str, out vec3 arm) {
+  vec3 nts = texture(u_pbr_nor, vec3(uv, layer)).xyz * 2.0 - 1.0;
+  arm = texture(u_pbr_arm, vec3(uv, layer)).rgb;
+  vec3 up = abs(N.y) > 0.92 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+  vec3 T = normalize(cross(up, N));
+  vec3 B = cross(N, T);
+  N = normalize(N + (T * nts.x + B * nts.y) * str);
+}
+
+void main() {
+  int mat = int(v_mat + 0.5);
+  int mid = int(v_mid + 0.5);
+  vec3 N = normalize(v_nor);
+  vec3 albedo = pow(max(v_col, vec3(0.001)), vec3(2.2));
+  float rough = 0.65, metal = 0.0, ao = 1.0;
+  vec3 emissive = vec3(0.0);
+  vec2 w_uv = abs(N.y) > 0.72 ? v_wp.xz * 0.16 : vec2(v_wp.x + v_wp.z, v_wp.y) * 0.14;
+  vec3 arm;
+
+  if (mat == 0) {
+    vec3 tex = pow(max(texture(u_pbr_diff, vec3(w_uv, 3.0)).rgb, vec3(0.001)), vec3(2.2));
+    perturb_n(N, w_uv, 3.0, 0.55, arm);
+    rough = clamp(arm.g * 0.92, 0.35, 0.92); ao = mix(0.60, 1.0, arm.r);
+    albedo = mix(albedo, albedo * tex * 2.3, 0.75);
+    if (abs(N.y) < 0.45) {
+      float wx = fract((v_wp.x + v_wp.z) * 0.22), wy = fract(v_wp.y * 0.25);
+      ao *= mix(0.45, 1.0, smoothstep(0.0, 0.09, wy) * smoothstep(1.0, 0.91, wy));
+      if (step(0.18, wx) * step(wx, 0.82) * step(0.20, wy) * step(wy, 0.78) > 0.5) {
+        float h = fract(sin(floor((v_wp.x + v_wp.z) * 0.22) * 12.98 + floor(v_wp.y * 0.25) * 78.23) * 43758.5);
+        float nk = int(u_sun_dir.w + 0.5) == 1 ? 1.65 : 0.45;
+        if (h > 0.42) emissive = mix(vec3(1.0, 0.68, 0.30), vec3(0.45, 0.82, 1.0), step(0.84, h)) * (0.75 + v_emis * 0.6) * nk;
+        albedo = vec3(0.03, 0.05, 0.09); rough = 0.06; metal = 0.20;
+      }
+    }
+  } else if (mat == 1) {
+    perturb_n(N, w_uv * 0.5, 7.0, 0.14, arm);
+    albedo = vec3(0.025, 0.04, 0.075); rough = 0.045; metal = 0.90;
+    if (abs(N.y) < 0.45 && mid == 0) {
+      float fy = fract(v_wp.y * 0.22), fx = fract((v_wp.x + v_wp.z) * 0.24);
+      if (step(fx, 0.06) + step(fy, 0.08) > 0.5) { albedo = vec3(0.75, 0.55, 0.18); rough = 0.22; metal = 0.95; }
+      else emissive = vec3(1.0, 0.66, 0.22) * smoothstep(0.32, 0.42, fy) * smoothstep(0.68, 0.58, fy) * (0.45 + v_emis * 0.65);
+    }
+  } else if (mat == 2) {
+    vec3 tex = pow(max(texture(u_pbr_diff, vec3(w_uv * 0.8, 1.0)).rgb, vec3(0.001)), vec3(2.2));
+    perturb_n(N, w_uv * 0.8, 1.0, 0.82, arm);
+    rough = clamp(arm.g, 0.45, 0.95); ao = mix(0.55, 1.0, arm.r); albedo = albedo * tex * 2.4;
+  } else if (mat == 3) {
+    float layer = (mid == 2 || mid == 7) ? 4.0 : 2.0;
+    vec3 tex = pow(max(texture(u_pbr_diff, vec3(w_uv * 0.9, layer)).rgb, vec3(0.001)), vec3(2.2));
+    perturb_n(N, w_uv * 0.9, layer, 0.88, arm);
+    rough = clamp(arm.g, 0.50, 0.96); ao = mix(0.52, 1.0, arm.r); albedo = albedo * tex * 2.3;
+  } else if (mat == 4) {
+    if (mid == 4) {
+      float rim = smoothstep(0.36, 0.26, abs(v_uv.y - 0.5));
+      albedo = mix(vec3(0.03, 0.032, 0.036), vec3(0.68, 0.70, 0.74), rim);
+      rough = mix(0.78, 0.14, rim); metal = mix(0.02, 0.92, rim);
+    } else { rough = 0.09; metal = 0.78; }
+  } else if (mat == 5) {
+    o_col = vec4(aces_tonemap(albedo * max(v_emis, 1.5) * 1.45), 1.0);
+    return;
+  } else if (mat == 6) {
+    vec2 r_uv = v_wp.xz * 0.18;
+    vec3 tex = pow(max(texture(u_pbr_diff, vec3(r_uv, 0.0)).rgb, vec3(0.001)), vec3(2.2));
+    perturb_n(N, r_uv, 0.0, 0.52, arm);
+    float pn = sin(v_wp.x * 0.11 + cos(v_wp.z * 0.09)) * cos(v_wp.z * 0.07 - v_wp.x * 0.05);
+    float puddle = smoothstep(0.28, 0.68, pn) * u_lamp_pos.w;
+    albedo = tex * mix(0.72, 0.36, puddle);
+    rough = mix(clamp(arm.g * 0.88, 0.35, 0.88), 0.055, puddle);
+    N = normalize(mix(N, vec3(0.0, 1.0, 0.0), puddle * 0.88));
+    ao = mix(0.70, 1.0, arm.r);
+    float dash = step(0.45, fract(v_uv.y * 3.0));
+    albedo = mix(albedo, vec3(0.88, 0.66, 0.14), smoothstep(0.032, 0.012, abs(v_uv.x - 0.5)) * dash * 0.85);
+    albedo = mix(albedo, vec3(0.75, 0.76, 0.78), smoothstep(0.025, 0.010, min(v_uv.x, 1.0 - v_uv.x)) * 0.65);
+  } else {
+    if (mid == 5) {
+      albedo *= (0.85 + 0.15 * sin(v_uv.y * 42.0));
+      rough = 0.58;
+      vec3 L = normalize(u_sun_dir.xyz), V = normalize(u_cam_pos.xyz - v_wp);
+      emissive = albedo * sun_color_hdr() * pow(max(dot(V, -L), 0.0), 4.0) * 0.35;
+    } else rough = 0.62;
+  }
+
+  o_col = vec4(aces_tonemap(apply_pbr_lighting(v_wp, N, albedo, rough, metal, ao, emissive)), 1.0);
+}`,
+};
+
+export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, rawMeshes, onPbrReady) {
+  const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
+  if (!gl) return null;
+
+  const compile = (type, src) => {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      throw new Error(`WebGL2 shader error: ${gl.getShaderInfoLog(s)}`);
+    }
+    return s;
+  };
+  const link = (vs, fs) => {
+    const p = gl.createProgram();
+    gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
+    gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      throw new Error(`WebGL2 link error: ${gl.getProgramInfoLog(p)}`);
+    }
+    const ubIdx = gl.getUniformBlockIndex(p, 'UBlock');
+    if (ubIdx !== gl.INVALID_INDEX) gl.uniformBlockBinding(p, ubIdx, 0);
+    gl.useProgram(p);
+    const setU = (name, unit) => { const loc = gl.getUniformLocation(p, name); if (loc) gl.uniform1i(loc, unit); };
+    setU('u_shadow_tex', 0);
+    setU('u_pbr_diff', 1);
+    setU('u_pbr_nor', 2);
+    setU('u_pbr_arm', 3);
+    setU('u_sky_tex', 4);
+    return p;
+  };
+
+  const shTerrProg = link(SHADERS.shTerrVS, SHADERS.shFS);
+  const shInstProg = link(SHADERS.shInstVS, SHADERS.shFS);
+  const skyProg = link(SHADERS.skyVS, SHADERS.skyFS);
+  const terrProg = link(SHADERS.terrVS, SHADERS.terrFS);
+  const instProg = link(SHADERS.instVS, SHADERS.instFS);
+
+  // Uniform Buffer (80 floats = 320 bytes, std140 aligned)
+  const ubo = gl.createBuffer();
+  gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, ubo);
+  gl.bufferData(gl.UNIFORM_BUFFER, 80 * 4, gl.DYNAMIC_DRAW);
+
+  // 1024x1024 Hardware Depth Shadow Map (fast & crisp on mobile GPUs!)
+  const SH_RES = 1024;
+  const shadowTex = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, shadowTex);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SH_RES, SH_RES);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+  const shadowFbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, shadowTex, 0);
+  gl.drawBuffers([gl.NONE]);
+  gl.readBuffer(gl.NONE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+  // Instant <1ms seeded Texture2DArrays + Non-Blocking Background Poly Haven Streaming
+  const makeArr = (unit, w, h, layers, wrapS, wrapT, seeds) => {
+    const tex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, w, h, layers);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, wrapS);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, wrapT);
+    // Fast 1-pixel row broadcast seed via FBO clear (<0.2ms on mobile!)
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    for (let i = 0; i < layers; i++) {
+      const c = seeds[i] || seeds[0];
+      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, tex, 0, i);
+      gl.clearColor(c[0], c[1], c[2], c[3]);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(fbo);
+    return tex;
+  };
+
+  const diffTex = makeArr(1, 512, 512, 8, gl.REPEAT, gl.REPEAT, [
+    [0.18, 0.19, 0.21, 1], [0.72, 0.63, 0.49, 1], [0.54, 0.45, 0.37, 1], [0.76, 0.65, 0.55, 1],
+    [0.49, 0.46, 0.42, 1], [0.26, 0.35, 0.19, 1], [0.85, 0.84, 0.81, 1], [0.48, 0.49, 0.50, 1],
+  ]);
+  const norTex = makeArr(2, 512, 512, 8, gl.REPEAT, gl.REPEAT, [[0.5, 0.5, 1.0, 1.0]]);
+  const armTex = makeArr(3, 512, 512, 8, gl.REPEAT, gl.REPEAT, [[1.0, 0.72, 0.0, 1.0]]);
+  const skyTex = makeArr(4, 2048, 1024, 3, gl.REPEAT, gl.CLAMP_TO_EDGE, [
+    [0.72, 0.44, 0.28, 1], [0.34, 0.58, 0.86, 1], [0.03, 0.05, 0.11, 1],
+  ]);
+
+  const uploadLayer = (url, unit, tex, layer, w, h) =>
+    fetch(url)
+      .then((r) => r.blob())
+      .then((b) => createImageBitmap(b))
+      .then((bmp) => {
+        gl.activeTexture(gl.TEXTURE0 + unit);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
+        gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, w, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
+        bmp.close();
+      })
+      .catch(() => {});
+
+  // Progressive non-blocking stream: Sunset + Beirut Corniche first, then rest!
+  const wave1 = [
+    uploadLayer('./assets/pbr/sky_sunset.jpg', 4, skyTex, 0, 2048, 1024),
+    ...[0, 1, 4].flatMap((k) => [
+      uploadLayer(`./assets/pbr/mat${k}_diff.jpg`, 1, diffTex, k, 512, 512),
+      uploadLayer(`./assets/pbr/mat${k}_nor.jpg`, 2, norTex, k, 512, 512),
+      uploadLayer(`./assets/pbr/mat${k}_arm.jpg`, 3, armTex, k, 512, 512),
+    ]),
+  ];
+  Promise.all(wave1).then(() => {
+    const wave2 = [
+      uploadLayer('./assets/pbr/sky_day.jpg', 4, skyTex, 1, 2048, 1024),
+      uploadLayer('./assets/pbr/sky_night.jpg', 4, skyTex, 2, 2048, 1024),
+      ...[2, 3, 5, 6, 7].flatMap((k) => [
+        uploadLayer(`./assets/pbr/mat${k}_diff.jpg`, 1, diffTex, k, 512, 512),
+        uploadLayer(`./assets/pbr/mat${k}_nor.jpg`, 2, norTex, k, 512, 512),
+        uploadLayer(`./assets/pbr/mat${k}_arm.jpg`, 3, armTex, k, 512, 512),
+      ]),
+    ];
+    Promise.all(wave2).then(() => onPbrReady && onPbrReady());
+  });
+
+  // Geometry VAOs (Terrain + Sky + All 8 Sculpted Pure Blood Meshes + Shared Instance Buffer)
+  const skyVao = gl.createVertexArray();
+
+  const terrVao = gl.createVertexArray();
+  gl.bindVertexArray(terrVao);
+  const terrBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, terrBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, terrainFloats, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 36, 12);
+  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 36, 24);
+
+  const instBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, 2048 * 48, gl.DYNAMIC_DRAW);
+
+  const meshVaos = rawMeshes.map((m) => {
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const vb = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+    gl.bufferData(gl.ARRAY_BUFFER, m.verts, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 32, 12);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 32, 24);
+
+    const ib = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.idx, gl.STATIC_DRAW);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+    for (let a = 0; a < 3; a++) {
+      gl.enableVertexAttribArray(3 + a);
+      gl.vertexAttribPointer(3 + a, 4, gl.FLOAT, false, 48, a * 16);
+      gl.vertexAttribDivisor(3 + a, 1);
+    }
+    return { vao, iCnt: m.iCnt };
+  });
+  gl.bindVertexArray(null);
+
+  const resize = () => {
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const w = Math.max(2, Math.floor(window.innerWidth * dpr));
+    const h = Math.max(2, Math.floor(window.innerHeight * dpr));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+  };
+  resize();
+
+  const drawBuckets = (instView, meshOff, meshCnt) => {
+    gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+    for (let m = 0; m < 8; m++) {
+      const cnt = meshCnt[m];
+      if (!cnt) continue;
+      // Upload this mesh bucket's slice at offset 0 (WebGL2 drawElementsInstanced has no baseInstance)
+      const offFloats = meshOff[m] * 12;
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, instView.subarray(offFloats, offFloats + cnt * 12));
+      gl.bindVertexArray(meshVaos[m].vao);
+      gl.drawElementsInstanced(gl.TRIANGLES, meshVaos[m].iCnt, gl.UNSIGNED_INT, 0, cnt);
+    }
+  };
+
+  const uCopy = new Float32Array(80);
+  const render = (uniformView, instView, instCount, meshOff, meshCnt) => {
+    // Patch shadow resolution uniform [70] to match 1024x1024 mobile shadow map
+    uCopy.set(uniformView);
+    uCopy[70] = SH_RES;
+    gl.bindBuffer(gl.UNIFORM_BUFFER, ubo);
+    gl.bufferSubData(gl.UNIFORM_BUFFER, 0, uCopy);
+
+    // PASS 1: 1024x1024 Directional Sun Shadow Map
+    gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
+    gl.viewport(0, 0, SH_RES, SH_RES);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.depthFunc(gl.LESS);
+    gl.enable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(2.0, 2.0);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+
+    gl.useProgram(shTerrProg);
+    gl.bindVertexArray(terrVao);
+    gl.drawArrays(gl.TRIANGLES, 0, terrainVertCount);
+
+    if (instCount > 0) {
+      gl.useProgram(shInstProg);
+      drawBuckets(instView, meshOff, meshCnt);
+    }
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+
+    // PASS 2: Full-Res PBR Scene (HDRI Sky + Gerstner Sea + Terrain + 8 Sculpted Meshes + ACES)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.clearColor(0.02, 0.03, 0.06, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    // Sky + Ocean
+    gl.depthMask(false);
+    gl.depthFunc(gl.ALWAYS);
+    gl.useProgram(skyProg);
+    gl.bindVertexArray(skyVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // Terrain
+    gl.depthMask(true);
+    gl.depthFunc(gl.LESS);
+    gl.useProgram(terrProg);
+    gl.bindVertexArray(terrVao);
+    gl.drawArrays(gl.TRIANGLES, 0, terrainVertCount);
+
+    // 8 Sculpted Pure Blood Meshes (Instanced)
+    if (instCount > 0) {
+      gl.useProgram(instProg);
+      drawBuckets(instView, meshOff, meshCnt);
+    }
+    gl.bindVertexArray(null);
+  };
+
+  return {
+    name: 'WEBGL2',
+    badge: 'PURE BLOOD 8-MESH PBR • NATIVE WEBGL2 GPU • 1K PCF SHADOWS',
+    tag: 'PBR+SHADOWS (WEBGL2)',
+    resize,
+    render,
+  };
+}

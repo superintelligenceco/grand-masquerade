@@ -190,6 +190,12 @@
 
   .touch-controls { display: none; }
   @media (max-width: 820px), (pointer: coarse) {
+    #fps-bar { top: max(8px, env(safe-area-inset-top)); font-size: 10px; padding: 5px 10px; max-width: 94vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #title-screen { padding-top: 50px; }
+    .title-top { flex-wrap: wrap; gap: 6px; }
+    .pill { font-size: 10px; padding: 5px 10px; letter-spacing: 0.08em; }
+    .title-top .pill:nth-child(2) { display: none; }
+    .hud-top-left, .hud-top-right { top: 44px; }
     .radar-box { width: 112px; height: 112px; left: 10px; bottom: 130px; }
     .speed-pill { left: 10px; bottom: 250px; }
     .hud-bottom { bottom: 10px; max-width: 96vw; }
@@ -200,10 +206,10 @@
     #btn-touch-fire { position: fixed; right: 18px; bottom: 26px; width: 82px; height: 82px; border-radius: 50%; border: 2px solid #fbbf24; background: rgba(225, 29, 72, 0.82); color: #fff; font-weight: 900; font-size: 13px; pointer-events: auto; z-index: 18; }
   }
 </style>
-  <link rel="preload" href="./surface.wasm?v=7" as="fetch" crossorigin>
-  <link rel="preload" href="./webgpu/shaders.wgsl?v=7" as="fetch" crossorigin>
-  <link rel="preload" href="./webgpu/post.wgsl?v=7" as="fetch" crossorigin>
-  <link rel="preload" href="./assets/pbr/sky_sunset.jpg" as="image">
+  <link rel="preload" href="./surface.wasm?v=8" as="fetch" crossorigin>
+  <link rel="preload" href="./webgpu/shaders.wgsl?v=8" as="fetch" crossorigin>
+  <link rel="preload" href="./webgpu/post.wgsl?v=8" as="fetch" crossorigin>
+  <link rel="preload" href="./assets/pbr/sky_sunset.jpg" as="fetch" crossorigin>
 </head>
 <body>
   <canvas id="viewport"></canvas>
@@ -314,6 +320,6 @@
     </div>
   </div>
 
-  <script type="module" src="./webgpu/gpu_host.js?v=7"></script>
+  <script type="module" src="./webgpu/gpu_host.js?v=8"></script>
 </body>
 </html>

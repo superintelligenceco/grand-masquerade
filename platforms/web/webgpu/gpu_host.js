@@ -4,6 +4,7 @@
 // and WebGPU renders the entire 3D world in 3 native hardware draw calls at locked VSync FPS!
 
 import { CinemaAudio } from './audio.js';
+import { createWebGL2Backend } from './webgl2_backend.js?v=8';
 
 const REGIONS = [
   { id: 0, name: 'BEIRUT', sub: 'Corniche • Raouche • Palace of Justice', accent: '#f59e0b', mx: 0.34, my: 0.48 },
@@ -54,82 +55,12 @@ const CUTSCENES = [
 
 const $ = (id) => document.getElementById(id);
 
-async function boot() {
-  const tBoot0 = performance.now();
-  const canvas = $("viewport");
-  const minimap = $("minimap");
-  const mctx = minimap.getContext("2d");
-  const audio = new CinemaAudio();
-
-  if (!navigator.gpu) {
-    $("blood-badge").textContent = "WEBGPU REQUIRED • ENABLE WEBGPU IN BROWSER";
-    return;
-  }
-
-  // 1. ZERO-WATERFALL PARALLEL BOOT:
-  // Stream-compile Pure Blood WASM, fetch WGSL shaders, and initialize WebGPU GPU device ALL AT ONCE!
-  const wasmResP = fetch("./surface.wasm?v=7");
-  const wasmModP = WebAssembly.compileStreaming
-    ? WebAssembly.compileStreaming(wasmResP).catch(() => fetch("./surface.wasm?v=7").then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b)))
-    : wasmResP.then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b));
-
-  const deviceP = navigator.gpu.requestAdapter({ powerPreference: "high-performance" }).then((a) => a ? a.requestDevice() : null);
-
-  const [mod, wgslCode, postCode, device] = await Promise.all([
-    wasmModP,
-    fetch("./webgpu/shaders.wgsl?v=7").then((r) => r.text()),
-    fetch("./webgpu/post.wgsl?v=7").then((r) => r.text()),
-    deviceP,
-  ]);
-  if (!device) {
-    $("blood-badge").textContent = "NO WEBGPU GPU ADAPTER FOUND";
-    return;
-  }
-
-  // Instantiate Pure Blood WASM & sculpt terrain + all 8 3D meshes (~13ms total!)
-  const imports = {};
-  for (const imp of WebAssembly.Module.imports(mod)) {
-    if (!imports[imp.module]) imports[imp.module] = {};
-    imports[imp.module][imp.name] = () => 0;
-  }
-  const inst = await WebAssembly.instantiate(mod, imports);
-  const e = inst.exports;
-  const handle = e.gm3d_init();
-
-  const allocF32 = (count) => {
-    const ptr = e.blood_alloc(count * 4, 16) >>> 0;
-    return { ptr, count };
-  };
-  const uScratch = allocF32(80);
-  const iScratch = allocF32(2048 * 12);
-  const mScratch = allocF32(260);
-  const tScratch = allocF32(72 * 96 * 54);
-  const terrainVertCount = e.gm3d_build_terrain(tScratch.ptr, tScratch.count) >>> 0;
-  const terrainFloats = new Float32Array(e.memory.buffer, tScratch.ptr, terrainVertCount * 9).slice();
-  e.blood_free(tScratch.ptr, tScratch.count * 4);
-
-  const vScratch = allocF32(4096 * 8);
-  const idxScratch = allocF32(12000);
-  const rawMeshes = [];
-  for (let m = 0; m < 8; m++) {
-    const packed = e.gm3d_build_mesh(m, vScratch.ptr, vScratch.count, idxScratch.ptr, idxScratch.count);
-    const vCnt = Number(packed >> 32n);
-    const iCnt = Number(packed & 0xffffffffn);
-    rawMeshes.push({
-      verts: new Float32Array(e.memory.buffer, vScratch.ptr, vCnt * 8).slice(),
-      idx: new Uint32Array(e.memory.buffer, idxScratch.ptr, iCnt).slice(),
-      iCnt,
-    });
-  }
-  e.blood_free(vScratch.ptr, vScratch.count * 4);
-  e.blood_free(idxScratch.ptr, idxScratch.count * 4);
-
+async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFloats, terrainVertCount, rawMeshes, onPbrReady) {
   const ctx = canvas.getContext("webgpu");
+  if (!ctx) return null;
   const format = navigator.gpu.getPreferredCanvasFormat();
   const HDR_FMT = "rgba16float";
 
-  // 2. INSTANT <0.2ms GPU TEXTURE ARRAY ALLOCATION & SEEDING (ZERO BLOCKING ON 27 JPEGS!)
-  // Real 8K-scanned Poly Haven PBR & 2K Pure-Sky HDRIs stream progressively into these exact GPU layers after Frame 1!
   const texUsage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT;
   const skyArrTex = device.createTexture({ size: [2048, 1024, 3], format: "rgba8unorm", usage: texUsage });
   const diffArrTex = device.createTexture({ size: [512, 512, 8], format: "rgba8unorm", usage: texUsage });
@@ -139,25 +70,20 @@ async function boot() {
   {
     const seedEnc = device.createCommandEncoder();
     const clearLayer = (tex, layer, c) => {
-      const p = seedEnc.beginRenderPass({
+      seedEnc.beginRenderPass({
         colorAttachments: [{ view: tex.createView({ baseArrayLayer: layer, arrayLayerCount: 1 }), loadOp: "clear", storeOp: "store", clearValue: c }],
-      });
-      p.end();
+      }).end();
     };
     const skySeeds = [
-      { r: 0.72, g: 0.44, b: 0.28, a: 1 }, // Sunset
-      { r: 0.34, g: 0.58, b: 0.86, a: 1 }, // Day
-      { r: 0.03, g: 0.05, b: 0.11, a: 1 }, // Night
+      { r: 0.72, g: 0.44, b: 0.28, a: 1 },
+      { r: 0.34, g: 0.58, b: 0.86, a: 1 },
+      { r: 0.03, g: 0.05, b: 0.11, a: 1 },
     ];
     const diffSeeds = [
-      { r: 0.18, g: 0.19, b: 0.21, a: 1 }, // 0: Asphalt
-      { r: 0.72, g: 0.63, b: 0.49, a: 1 }, // 1: Sandstone
-      { r: 0.54, g: 0.45, b: 0.37, a: 1 }, // 2: Castle brick
-      { r: 0.76, g: 0.65, b: 0.55, a: 1 }, // 3: Clay plaster
-      { r: 0.49, g: 0.46, b: 0.42, a: 1 }, // 4: Limestone cliff
-      { r: 0.26, g: 0.35, b: 0.19, a: 1 }, // 5: Grass/rock
-      { r: 0.85, g: 0.84, b: 0.81, a: 1 }, // 6: Marble
-      { r: 0.48, g: 0.49, b: 0.50, a: 1 }, // 7: Concrete
+      { r: 0.18, g: 0.19, b: 0.21, a: 1 }, { r: 0.72, g: 0.63, b: 0.49, a: 1 },
+      { r: 0.54, g: 0.45, b: 0.37, a: 1 }, { r: 0.76, g: 0.65, b: 0.55, a: 1 },
+      { r: 0.49, g: 0.46, b: 0.42, a: 1 }, { r: 0.26, g: 0.35, b: 0.19, a: 1 },
+      { r: 0.85, g: 0.84, b: 0.81, a: 1 }, { r: 0.48, g: 0.49, b: 0.50, a: 1 },
     ];
     for (let i = 0; i < 3; i++) clearLayer(skyArrTex, i, skySeeds[i]);
     for (let i = 0; i < 8; i++) {
@@ -168,7 +94,6 @@ async function boot() {
     device.queue.submit([seedEnc.finish()]);
   }
 
-  // Non-blocking progressive Poly Haven PBR streamer (runs AFTER pipelines & Frame 1 launch!)
   const streamPbrTextures = () => {
     const uploadOne = (url, tex, layer, w, h) =>
       fetch(url)
@@ -180,7 +105,6 @@ async function boot() {
         })
         .catch(() => {});
 
-    // Priority Wave 1: Sunset HDRI + Beirut Corniche Asphalt / Sandstone / Raouche Cliff
     const wave1 = [
       uploadOne("./assets/pbr/sky_sunset.jpg", skyArrTex, 0, 2048, 1024),
       ...[0, 1, 4].flatMap((k) => [
@@ -190,7 +114,6 @@ async function boot() {
       ]),
     ];
     Promise.all(wave1).then(() => {
-      // Priority Wave 2: Remaining PBR materials + Day/Night HDRIs
       const wave2 = [
         uploadOne("./assets/pbr/sky_day.jpg", skyArrTex, 1, 2048, 1024),
         uploadOne("./assets/pbr/sky_night.jpg", skyArrTex, 2, 2048, 1024),
@@ -200,13 +123,10 @@ async function boot() {
           uploadOne(`./assets/pbr/mat${k}_arm.jpg`, armArrTex, k, 512, 512),
         ]),
       ];
-      Promise.all(wave2).then(() => {
-        window.__gm_pbrReadyMs = +(performance.now() - tBoot0).toFixed(1);
-      });
+      Promise.all(wave2).then(() => onPbrReady && onPbrReady());
     });
   };
 
-  // 2048x2048 Real-Time Shadow Map
   const SHADOW_RES = 2048;
   const shadowTex = device.createTexture({
     size: [SHADOW_RES, SHADOW_RES],
@@ -218,7 +138,6 @@ async function boot() {
   const skySamp = device.createSampler({ addressModeU: "repeat", addressModeV: "clamp-to-edge", magFilter: "linear", minFilter: "linear" });
   const linSamp = device.createSampler({ addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge", magFilter: "linear", minFilter: "linear" });
 
-  // Upload Pure Blood Terrain + All 8 Pure Blood Sculpted Meshes to GPU
   const uniformBuf = device.createBuffer({ size: 80 * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const instanceBuf = device.createBuffer({ size: 2048 * 48, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
   const terrainBuf = device.createBuffer({ size: terrainFloats.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
@@ -232,7 +151,6 @@ async function boot() {
     return { vBuf, iBuf, iCnt: m.iCnt };
   });
 
-  // Post-processing uniform buffers
   const postUBufH = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const postUBufV = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const postUBufC = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -243,7 +161,6 @@ async function boot() {
   const shaderMod = device.createShaderModule({ code: wgslCode });
   const postMod = device.createShaderModule({ code: postCode });
 
-  // Bind Group 0 (Scene PBR + Shadow Map + Real Poly Haven Texture Arrays + HDRI Sky)
   const sceneBgl = device.createBindGroupLayout({
     entries: [
       { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: "uniform" } },
@@ -276,41 +193,37 @@ async function boot() {
   const shadowBgl = device.createBindGroupLayout({
     entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } }],
   });
-  const shadowBg = device.createBindGroup({
-    layout: shadowBgl,
-    entries: [{ binding: 0, resource: { buffer: uniformBuf } }],
-  });
+  const shadowBg = device.createBindGroup({ layout: shadowBgl, entries: [{ binding: 0, resource: { buffer: uniformBuf } }] });
   const shadowLayout = device.createPipelineLayout({ bindGroupLayouts: [shadowBgl] });
 
   const terrainVLayout = {
     arrayStride: 36,
     attributes: [
-      { shaderLocation: 0, offset: 0, format: 'float32x3' },
-      { shaderLocation: 1, offset: 12, format: 'float32x3' },
-      { shaderLocation: 2, offset: 24, format: 'float32x3' },
+      { shaderLocation: 0, offset: 0, format: "float32x3" },
+      { shaderLocation: 1, offset: 12, format: "float32x3" },
+      { shaderLocation: 2, offset: 24, format: "float32x3" },
     ],
   };
   const instVLayouts = [
     {
       arrayStride: 32,
       attributes: [
-        { shaderLocation: 0, offset: 0, format: 'float32x3' },
-        { shaderLocation: 1, offset: 12, format: 'float32x3' },
-        { shaderLocation: 2, offset: 24, format: 'float32x2' },
+        { shaderLocation: 0, offset: 0, format: "float32x3" },
+        { shaderLocation: 1, offset: 12, format: "float32x3" },
+        { shaderLocation: 2, offset: 24, format: "float32x2" },
       ],
     },
     {
       arrayStride: 48,
-      stepMode: 'instance',
+      stepMode: "instance",
       attributes: [
-        { shaderLocation: 3, offset: 0, format: 'float32x4' },
-        { shaderLocation: 4, offset: 16, format: 'float32x4' },
-        { shaderLocation: 5, offset: 32, format: 'float32x4' },
+        { shaderLocation: 3, offset: 0, format: "float32x4" },
+        { shaderLocation: 4, offset: 16, format: "float32x4" },
+        { shaderLocation: 5, offset: 32, format: "float32x4" },
       ],
     },
   ];
 
-  // Pass 3 & 4 Bind Group Layout
   const postBgl = device.createBindGroupLayout({
     entries: [
       { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "uniform" } },
@@ -322,7 +235,6 @@ async function boot() {
   });
   const postLayout = device.createPipelineLayout({ bindGroupLayouts: [postBgl] });
 
-  // Compile ALL 8 WebGPU Render Pipelines concurrently on background threads!
   const [shadowTerrainPipe, shadowInstPipe, skyPipe, terrainPipe, instPipe, bloomExtractPipe, bloomBlurPipe, compositePipe] = await Promise.all([
     device.createRenderPipelineAsync({
       layout: shadowLayout,
@@ -377,7 +289,6 @@ async function boot() {
     }),
   ]);
 
-  // Kick off background progressive Poly Haven PBR texture streaming (never blocks Frame 1!)
   streamPbrTextures();
 
   let hdrTex = null, depthTex = null, bloomA = null, bloomB = null;
@@ -391,7 +302,7 @@ async function boot() {
     if (canvas.width !== w || canvas.height !== h || !hdrTex) {
       canvas.width = w;
       canvas.height = h;
-      ctx.configure({ device, format, alphaMode: 'opaque' });
+      ctx.configure({ device, format, alphaMode: "opaque" });
       if (hdrTex) hdrTex.destroy();
       if (depthTex) depthTex.destroy();
       if (bloomA) bloomA.destroy();
@@ -399,33 +310,180 @@ async function boot() {
       bw = Math.max(2, w >> 1);
       bh = Math.max(2, h >> 1);
       hdrTex = device.createTexture({ size: [w, h], format: HDR_FMT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
-      depthTex = device.createTexture({ size: [w, h], format: 'depth24plus', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+      depthTex = device.createTexture({ size: [w, h], format: "depth24plus", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
       bloomA = device.createTexture({ size: [bw, bh], format: HDR_FMT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
       bloomB = device.createTexture({ size: [bw, bh], format: HDR_FMT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
-
-      const hdrV = hdrTex.createView();
-      const depV = depthTex.createView();
-      const bAV = bloomA.createView();
-      const bBV = bloomB.createView();
-
-      bgExtract = device.createBindGroup({ layout: postBgl, entries: [
-        { binding: 0, resource: { buffer: postUBufH } }, { binding: 1, resource: hdrV }, { binding: 2, resource: hdrV }, { binding: 3, resource: depV }, { binding: 4, resource: linSamp },
-      ]});
-      bgBlurH = device.createBindGroup({ layout: postBgl, entries: [
-        { binding: 0, resource: { buffer: postUBufH } }, { binding: 1, resource: bAV }, { binding: 2, resource: hdrV }, { binding: 3, resource: depV }, { binding: 4, resource: linSamp },
-      ]});
-      bgBlurV = device.createBindGroup({ layout: postBgl, entries: [
-        { binding: 0, resource: { buffer: postUBufV } }, { binding: 1, resource: bBV }, { binding: 2, resource: hdrV }, { binding: 3, resource: depV }, { binding: 4, resource: linSamp },
-      ]});
-      bgComposite = device.createBindGroup({ layout: postBgl, entries: [
-        { binding: 0, resource: { buffer: postUBufC } }, { binding: 1, resource: hdrV }, { binding: 2, resource: bAV }, { binding: 3, resource: depV }, { binding: 4, resource: linSamp },
-      ]});
+      const hdrV = hdrTex.createView(), depV = depthTex.createView(), bAV = bloomA.createView(), bBV = bloomB.createView();
+      bgExtract = device.createBindGroup({ layout: postBgl, entries: [{ binding: 0, resource: { buffer: postUBufH } }, { binding: 1, resource: hdrV }, { binding: 2, resource: hdrV }, { binding: 3, resource: depV }, { binding: 4, resource: linSamp }] });
+      bgBlurH = device.createBindGroup({ layout: postBgl, entries: [{ binding: 0, resource: { buffer: postUBufH } }, { binding: 1, resource: bAV }, { binding: 2, resource: hdrV }, { binding: 3, resource: depV }, { binding: 4, resource: linSamp }] });
+      bgBlurV = device.createBindGroup({ layout: postBgl, entries: [{ binding: 0, resource: { buffer: postUBufV } }, { binding: 1, resource: bBV }, { binding: 2, resource: hdrV }, { binding: 3, resource: depV }, { binding: 4, resource: linSamp }] });
+      bgComposite = device.createBindGroup({ layout: postBgl, entries: [{ binding: 0, resource: { buffer: postUBufC } }, { binding: 1, resource: hdrV }, { binding: 2, resource: bAV }, { binding: 3, resource: depV }, { binding: 4, resource: linSamp }] });
     }
   };
   resize();
-  window.addEventListener('resize', resize);
 
-  $('blood-badge').textContent = 'PURE BLOOD 8-MESH PBR • 2K PCF SHADOWS • HDR BLOOM + SSAO';
+  const render = (uniformView, instView, instCount, meshOff, meshCnt, now) => {
+    device.queue.writeBuffer(uniformBuf, 0, uniformView);
+    if (instCount > 0) device.queue.writeBuffer(instanceBuf, 0, instView);
+    const txB = 1.0 / bw, tyB = 1.0 / bh, tSec = now * 0.001;
+    postDataH.set([1, 0, txB, tyB, tSec, 1.05, 0.34, 0.62]);
+    postDataV.set([0, 1, txB, tyB, tSec, 1.05, 0.34, 0.62]);
+    postDataC.set([0, 0, 1.0 / canvas.width, 1.0 / canvas.height, tSec, 1.08, 0.36, 0.62]);
+    device.queue.writeBuffer(postUBufH, 0, postDataH);
+    device.queue.writeBuffer(postUBufV, 0, postDataV);
+    device.queue.writeBuffer(postUBufC, 0, postDataC);
+
+    const enc = device.createCommandEncoder();
+    const shPass = enc.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: shadowTex.createView(), depthLoadOp: "clear", depthStoreOp: "store", depthClearValue: 1.0 } });
+    shPass.setBindGroup(0, shadowBg);
+    shPass.setPipeline(shadowTerrainPipe);
+    shPass.setVertexBuffer(0, terrainBuf);
+    shPass.draw(terrainVertCount);
+    shPass.setPipeline(shadowInstPipe);
+    shPass.setVertexBuffer(1, instanceBuf);
+    for (let m = 0; m < 8; m++) {
+      if (!meshCnt[m]) continue;
+      shPass.setVertexBuffer(0, gpuMeshes[m].vBuf);
+      shPass.setIndexBuffer(gpuMeshes[m].iBuf, "uint32");
+      shPass.drawIndexed(gpuMeshes[m].iCnt, meshCnt[m], 0, 0, meshOff[m]);
+    }
+    shPass.end();
+
+    const pass = enc.beginRenderPass({
+      colorAttachments: [{ view: hdrTex.createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0.02, g: 0.03, b: 0.06, a: 1 } }],
+      depthStencilAttachment: { view: depthTex.createView(), depthLoadOp: "clear", depthStoreOp: "store", depthClearValue: 1.0 },
+    });
+    pass.setBindGroup(0, sceneBg);
+    pass.setPipeline(skyPipe); pass.draw(3);
+    pass.setPipeline(terrainPipe); pass.setVertexBuffer(0, terrainBuf); pass.draw(terrainVertCount);
+    pass.setPipeline(instPipe); pass.setVertexBuffer(1, instanceBuf);
+    for (let m = 0; m < 8; m++) {
+      if (!meshCnt[m]) continue;
+      pass.setVertexBuffer(0, gpuMeshes[m].vBuf);
+      pass.setIndexBuffer(gpuMeshes[m].iBuf, "uint32");
+      pass.drawIndexed(gpuMeshes[m].iCnt, meshCnt[m], 0, 0, meshOff[m]);
+    }
+    pass.end();
+
+    const bEx = enc.beginRenderPass({ colorAttachments: [{ view: bloomA.createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
+    bEx.setPipeline(bloomExtractPipe); bEx.setBindGroup(0, bgExtract); bEx.draw(3); bEx.end();
+    const bH = enc.beginRenderPass({ colorAttachments: [{ view: bloomB.createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
+    bH.setPipeline(bloomBlurPipe); bH.setBindGroup(0, bgBlurH); bH.draw(3); bH.end();
+    const bV = enc.beginRenderPass({ colorAttachments: [{ view: bloomA.createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
+    bV.setPipeline(bloomBlurPipe); bV.setBindGroup(0, bgBlurV); bV.draw(3); bV.end();
+    const comp = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
+    comp.setPipeline(compositePipe); comp.setBindGroup(0, bgComposite); comp.draw(3); comp.end();
+    device.queue.submit([enc.finish()]);
+  };
+
+  return {
+    name: "WEBGPU",
+    badge: "PURE BLOOD 8-MESH PBR • 2K PCF SHADOWS • HDR BLOOM + SSAO",
+    tag: "PBR+SHADOWS+BLOOM",
+    resize,
+    render,
+    benchHooks: { device, HDR_FMT, format, postBgl, postUBufH, postUBufV, postUBufC, linSamp, shadowTex, shadowBg, shadowTerrainPipe, shadowInstPipe, terrainBuf, terrainVertCount, instanceBuf, gpuMeshes, sceneBg, skyPipe, terrainPipe, instPipe, bloomExtractPipe, bloomBlurPipe, compositePipe, uniformBuf },
+  };
+}
+
+async function boot() {
+  const tBoot0 = performance.now();
+  const canvas = $("viewport");
+  const minimap = $("minimap");
+  const mctx = minimap.getContext("2d");
+  const audio = new CinemaAudio();
+  const forceGL = new URLSearchParams(location.search).get("backend") === "webgl2";
+
+  // 1. ZERO-WATERFALL PARALLEL BOOT:
+  // Stream-compile Pure Blood WASM + probe WebGPU adapter/device + fetch WGSL shaders in parallel!
+  const wasmResP = fetch("./surface.wasm?v=8");
+  const wasmModP = WebAssembly.compileStreaming
+    ? WebAssembly.compileStreaming(wasmResP).catch(() => fetch("./surface.wasm?v=8").then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b)))
+    : wasmResP.then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b));
+
+  const tryWebGPUDevice = async () => {
+    if (forceGL || !navigator.gpu) return null;
+    for (const opts of [{ powerPreference: "high-performance" }, {}, { powerPreference: "low-power" }]) {
+      try {
+        const adapter = await navigator.gpu.requestAdapter(opts);
+        if (adapter) {
+          const dev = await adapter.requestDevice();
+          if (dev) return dev;
+        }
+      } catch (_) {}
+    }
+    return null;
+  };
+
+  const [mod, device, wgslCode, postCode] = await Promise.all([
+    wasmModP,
+    tryWebGPUDevice(),
+    !forceGL && navigator.gpu ? fetch("./webgpu/shaders.wgsl?v=8").then((r) => r.text()) : Promise.resolve(""),
+    !forceGL && navigator.gpu ? fetch("./webgpu/post.wgsl?v=8").then((r) => r.text()) : Promise.resolve(""),
+  ]);
+
+  // Instantiate Pure Blood WASM & sculpt terrain + all 8 3D meshes (~13ms total!)
+  const imports = {};
+  for (const imp of WebAssembly.Module.imports(mod)) {
+    if (!imports[imp.module]) imports[imp.module] = {};
+    imports[imp.module][imp.name] = () => 0;
+  }
+  const inst = await WebAssembly.instantiate(mod, imports);
+  const e = inst.exports;
+  const handle = e.gm3d_init();
+
+  const allocF32 = (count) => {
+    const ptr = e.blood_alloc(count * 4, 16) >>> 0;
+    return { ptr, count };
+  };
+  const uScratch = allocF32(80);
+  const iScratch = allocF32(2048 * 12);
+  const mScratch = allocF32(260);
+  const tScratch = allocF32(72 * 96 * 54);
+  const terrainVertCount = e.gm3d_build_terrain(tScratch.ptr, tScratch.count) >>> 0;
+  const terrainFloats = new Float32Array(e.memory.buffer, tScratch.ptr, terrainVertCount * 9).slice();
+  e.blood_free(tScratch.ptr, tScratch.count * 4);
+
+  const vScratch = allocF32(4096 * 8);
+  const idxScratch = allocF32(12000);
+  const rawMeshes = [];
+  for (let m = 0; m < 8; m++) {
+    const packed = e.gm3d_build_mesh(m, vScratch.ptr, vScratch.count, idxScratch.ptr, idxScratch.count);
+    const vCnt = Number(packed >> 32n);
+    const iCnt = Number(packed & 0xffffffffn);
+    rawMeshes.push({
+      verts: new Float32Array(e.memory.buffer, vScratch.ptr, vCnt * 8).slice(),
+      idx: new Uint32Array(e.memory.buffer, idxScratch.ptr, iCnt).slice(),
+      iCnt,
+    });
+  }
+  e.blood_free(vScratch.ptr, vScratch.count * 4);
+  e.blood_free(idxScratch.ptr, idxScratch.count * 4);
+
+  const onPbrReady = () => { window.__gm_pbrReadyMs = +(performance.now() - tBoot0).toFixed(1); };
+
+  // 2. Boot Raw Native WebGPU (4-Pass HDR+Bloom+SSAO), seamlessly falling back to Raw Native WebGL2 on phones without WebGPU!
+  let gpu = null;
+  if (device && wgslCode && postCode) {
+    try {
+      gpu = await createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFloats, terrainVertCount, rawMeshes, onPbrReady);
+    } catch (wgErr) {
+      console.warn("[THE GRAND MASQUERADE] WebGPU init fallback -> WebGL2:", wgErr);
+      gpu = null;
+    }
+  }
+  if (!gpu) {
+    gpu = createWebGL2Backend(canvas, terrainFloats, terrainVertCount, rawMeshes, onPbrReady);
+  }
+  if (!gpu) {
+    $("blood-badge").textContent = "GPU REQUIRED • ENABLE WEBGPU OR WEBGL2";
+    $("fps-counter").textContent = "NO HARDWARE GPU AVAILABLE IN THIS BROWSER";
+    return;
+  }
+
+  window.addEventListener("resize", () => gpu.resize());
+  $("blood-badge").textContent = gpu.badge;
+  window.__gm_backend = gpu.name;
 
   // ── Input & UI Wiring ─────────────────────────────────────────────────────
   const keys = {};
@@ -709,13 +767,11 @@ async function boot() {
     pendingCamDx = 0;
     pendingCamDy = 0;
 
-    // 2. Zero-Copy Upload straight from Blood WASM linear memory -> WebGPU buffers!
+    // 2. Zero-Copy Upload straight from Blood WASM linear memory -> Active GPU Backend (WebGPU or WebGL2)!
     e.gm3d_copy_uniforms(handle, uScratch.ptr, uScratch.count);
     e.gm3d_copy_instances(handle, iScratch.ptr, iScratch.count);
-    device.queue.writeBuffer(uniformBuf, 0, new Float32Array(e.memory.buffer, uScratch.ptr, 80));
-    if (instCount > 0) {
-      device.queue.writeBuffer(instanceBuf, 0, new Float32Array(e.memory.buffer, iScratch.ptr, instCount * 12));
-    }
+    const uniformView = new Float32Array(e.memory.buffer, uScratch.ptr, 80);
+    const instView = new Float32Array(e.memory.buffer, iScratch.ptr, Math.max(1, instCount) * 12);
     const meshOff = [0, 0, 0, 0, 0, 0, 0, 0];
     const meshCnt = [0, 0, 0, 0, 0, 0, 0, 0];
     for (let m = 0; m < 8; m++) {
@@ -723,94 +779,7 @@ async function boot() {
       meshCnt[m] = e.gm3d_mesh_count(handle, m) >>> 0;
     }
     const cpuMs = performance.now() - tCpu0;
-
-    // Update Post-Processing Params (BlurH, BlurV, Composite)
-    const txB = 1.0 / bw, tyB = 1.0 / bh;
-    const tSec = now * 0.001;
-    postDataH.set([1, 0, txB, tyB, tSec, 1.05, 0.34, 0.62]);
-    postDataV.set([0, 1, txB, tyB, tSec, 1.05, 0.34, 0.62]);
-    postDataC.set([0, 0, 1.0 / canvas.width, 1.0 / canvas.height, tSec, 1.08, 0.36, 0.62]);
-    device.queue.writeBuffer(postUBufH, 0, postDataH);
-    device.queue.writeBuffer(postUBufV, 0, postDataV);
-    device.queue.writeBuffer(postUBufC, 0, postDataC);
-
-    const enc = device.createCommandEncoder();
-
-    // PASS 1: 2048x2048 Directional Sun Shadow Map!
-    const shPass = enc.beginRenderPass({
-      colorAttachments: [],
-      depthStencilAttachment: {
-        view: shadowTex.createView(),
-        depthLoadOp: 'clear', depthStoreOp: 'store', depthClearValue: 1.0,
-      },
-    });
-    shPass.setBindGroup(0, shadowBg);
-    shPass.setPipeline(shadowTerrainPipe);
-    shPass.setVertexBuffer(0, terrainBuf);
-    shPass.draw(terrainVertCount);
-    shPass.setPipeline(shadowInstPipe);
-    shPass.setVertexBuffer(1, instanceBuf);
-    for (let m = 0; m < 8; m++) {
-      if (meshCnt[m] === 0) continue;
-      shPass.setVertexBuffer(0, gpuMeshes[m].vBuf);
-      shPass.setIndexBuffer(gpuMeshes[m].iBuf, 'uint32');
-      shPass.drawIndexed(gpuMeshes[m].iCnt, meshCnt[m], 0, 0, meshOff[m]);
-    }
-    shPass.end();
-
-    // PASS 2: Full-Res HDR PBR Scene (Real HDRI Sky + 3D Gerstner Sea + Photogrammetry Terrain + 8 Sculpted Meshes!)
-    const pass = enc.beginRenderPass({
-      colorAttachments: [{
-        view: hdrTex.createView(),
-        loadOp: 'clear', storeOp: 'store',
-        clearValue: { r: 0.02, g: 0.03, b: 0.06, a: 1 },
-      }],
-      depthStencilAttachment: {
-        view: depthTex.createView(),
-        depthLoadOp: 'clear', depthStoreOp: 'store', depthClearValue: 1.0,
-      },
-    });
-    pass.setBindGroup(0, sceneBg);
-    pass.setPipeline(skyPipe);
-    pass.draw(3);
-    pass.setPipeline(terrainPipe);
-    pass.setVertexBuffer(0, terrainBuf);
-    pass.draw(terrainVertCount);
-    pass.setPipeline(instPipe);
-    pass.setVertexBuffer(1, instanceBuf);
-    for (let m = 0; m < 8; m++) {
-      if (meshCnt[m] === 0) continue;
-      pass.setVertexBuffer(0, gpuMeshes[m].vBuf);
-      pass.setIndexBuffer(gpuMeshes[m].iBuf, 'uint32');
-      pass.drawIndexed(gpuMeshes[m].iCnt, meshCnt[m], 0, 0, meshOff[m]);
-    }
-    pass.end();
-
-    // PASS 3A: Half-Res HDR Bright Extract -> bloomA
-    const bEx = enc.beginRenderPass({
-      colorAttachments: [{ view: bloomA.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
-    });
-    bEx.setPipeline(bloomExtractPipe); bEx.setBindGroup(0, bgExtract); bEx.draw(3); bEx.end();
-
-    // PASS 3B: Horizontal Gaussian Blur -> bloomB
-    const bH = enc.beginRenderPass({
-      colorAttachments: [{ view: bloomB.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
-    });
-    bH.setPipeline(bloomBlurPipe); bH.setBindGroup(0, bgBlurH); bH.draw(3); bH.end();
-
-    // PASS 3C: Vertical Gaussian Blur -> bloomA
-    const bV = enc.beginRenderPass({
-      colorAttachments: [{ view: bloomA.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
-    });
-    bV.setPipeline(bloomBlurPipe); bV.setBindGroup(0, bgBlurV); bV.draw(3); bV.end();
-
-    // PASS 4: Depth Contact SSAO + HDR Bloom + ACES Filmic Composite -> Swapchain
-    const comp = enc.beginRenderPass({
-      colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
-    });
-    comp.setPipeline(compositePipe); comp.setBindGroup(0, bgComposite); comp.draw(3); comp.end();
-
-    device.queue.submit([enc.finish()]);
+    gpu.render(uniformView, instView, instCount, meshOff, meshCnt, now);
 
     // Audio SFX + Banner events from Blood WASM
     const sfx = stat(15);
@@ -841,7 +810,7 @@ async function boot() {
       const fps = Math.round((fpsFrames * 1000) / fpsAccumMs);
       const avgCpu = (cpuAccumMs / fpsFrames).toFixed(2);
       const el = $('fps-counter');
-      if (el) el.textContent = `${fps} FPS • ${avgCpu}ms BLOOD WASM • ${instCount} INST • PBR+SHADOWS+BLOOM`;
+      if (el) el.textContent = `${fps} FPS • ${avgCpu}ms BLOOD • ${instCount} INST • ${gpu.tag}`;
       fpsFrames = 0;
       fpsAccumMs = 0;
       cpuAccumMs = 0;
@@ -854,62 +823,64 @@ async function boot() {
     }
   }
 
-  // Expose validated 4-pass WebGPU benchmark helper (zero runtime overhead when unused)
-  window.__gm_bench = async (n = 120, syncEach = false, w = 1920, h = 1080) => {
-    const bwT = w >> 1, bhT = h >> 1;
-    const hT = device.createTexture({ size: [w, h], format: HDR_FMT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
-    const dT = device.createTexture({ size: [w, h], format: "depth24plus", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
-    const aT = device.createTexture({ size: [bwT, bhT], format: HDR_FMT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
-    const bT = device.createTexture({ size: [bwT, bhT], format: HDR_FMT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
-    const oT = device.createTexture({ size: [w, h], format, usage: GPUTextureUsage.RENDER_ATTACHMENT });
-    const hV = hT.createView(), dV = dT.createView(), aV = aT.createView(), bV = bT.createView(), oV = oT.createView(), shV = shadowTex.createView();
-    const gEx = device.createBindGroup({ layout: postBgl, entries: [{ binding: 0, resource: { buffer: postUBufH } }, { binding: 1, resource: hV }, { binding: 2, resource: hV }, { binding: 3, resource: dV }, { binding: 4, resource: linSamp }]});
-    const gH  = device.createBindGroup({ layout: postBgl, entries: [{ binding: 0, resource: { buffer: postUBufH } }, { binding: 1, resource: aV }, { binding: 2, resource: hV }, { binding: 3, resource: dV }, { binding: 4, resource: linSamp }]});
-    const gV  = device.createBindGroup({ layout: postBgl, entries: [{ binding: 0, resource: { buffer: postUBufV } }, { binding: 1, resource: bV }, { binding: 2, resource: hV }, { binding: 3, resource: dV }, { binding: 4, resource: linSamp }]});
-    const gC  = device.createBindGroup({ layout: postBgl, entries: [{ binding: 0, resource: { buffer: postUBufC } }, { binding: 1, resource: hV }, { binding: 2, resource: aV }, { binding: 3, resource: dV }, { binding: 4, resource: linSamp }]});
-    device.pushErrorScope("validation");
-    let totalCpu = 0, lastInst = 0;
-    const t0 = performance.now();
-    for (let i = 0; i < n; i++) {
-      const c0 = performance.now();
-      lastInst = e.gm3d_step(handle, 0.016, 0, 0, 0, 0, 0, w / h, 0) >>> 0;
-      e.gm3d_copy_uniforms(handle, uScratch.ptr, uScratch.count);
-      e.gm3d_copy_instances(handle, iScratch.ptr, iScratch.count);
-      device.queue.writeBuffer(uniformBuf, 0, new Float32Array(e.memory.buffer, uScratch.ptr, 80));
-      if (lastInst > 0) device.queue.writeBuffer(instanceBuf, 0, new Float32Array(e.memory.buffer, iScratch.ptr, lastInst * 12));
-      const mO = [], mC = [];
-      for (let m = 0; m < 8; m++) { mO[m] = e.gm3d_mesh_offset(handle, m) >>> 0; mC[m] = e.gm3d_mesh_count(handle, m) >>> 0; }
-      totalCpu += performance.now() - c0;
-      const enc = device.createCommandEncoder();
-      const sp = enc.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: shV, depthLoadOp: "clear", depthStoreOp: "store", depthClearValue: 1.0 } });
-      sp.setBindGroup(0, shadowBg); sp.setPipeline(shadowTerrainPipe); sp.setVertexBuffer(0, terrainBuf); sp.draw(terrainVertCount);
-      sp.setPipeline(shadowInstPipe); sp.setVertexBuffer(1, instanceBuf);
-      for (let m = 0; m < 8; m++) { if (!mC[m]) continue; sp.setVertexBuffer(0, gpuMeshes[m].vBuf); sp.setIndexBuffer(gpuMeshes[m].iBuf, "uint32"); sp.drawIndexed(gpuMeshes[m].iCnt, mC[m], 0, 0, mO[m]); }
-      sp.end();
-      const p2 = enc.beginRenderPass({ colorAttachments: [{ view: hV, loadOp: "clear", storeOp: "store", clearValue: { r: 0.02, g: 0.03, b: 0.06, a: 1 } }], depthStencilAttachment: { view: dV, depthLoadOp: "clear", depthStoreOp: "store", depthClearValue: 1.0 } });
-      p2.setBindGroup(0, sceneBg); p2.setPipeline(skyPipe); p2.draw(3); p2.setPipeline(terrainPipe); p2.setVertexBuffer(0, terrainBuf); p2.draw(terrainVertCount);
-      p2.setPipeline(instPipe); p2.setVertexBuffer(1, instanceBuf);
-      for (let m = 0; m < 8; m++) { if (!mC[m]) continue; p2.setVertexBuffer(0, gpuMeshes[m].vBuf); p2.setIndexBuffer(gpuMeshes[m].iBuf, "uint32"); p2.drawIndexed(gpuMeshes[m].iCnt, mC[m], 0, 0, mO[m]); }
-      p2.end();
-      const pE = enc.beginRenderPass({ colorAttachments: [{ view: aV, loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }] }); pE.setPipeline(bloomExtractPipe); pE.setBindGroup(0, gEx); pE.draw(3); pE.end();
-      const pH = enc.beginRenderPass({ colorAttachments: [{ view: bV, loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }] }); pH.setPipeline(bloomBlurPipe); pH.setBindGroup(0, gH); pH.draw(3); pH.end();
-      const pV = enc.beginRenderPass({ colorAttachments: [{ view: aV, loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }] }); pV.setPipeline(bloomBlurPipe); pV.setBindGroup(0, gV); pV.draw(3); pV.end();
-      const pC = enc.beginRenderPass({ colorAttachments: [{ view: oV, loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }] }); pC.setPipeline(compositePipe); pC.setBindGroup(0, gC); pC.draw(3); pC.end();
-      device.queue.submit([enc.finish()]);
-      if (syncEach) await device.queue.onSubmittedWorkDone();
-    }
-    await device.queue.onSubmittedWorkDone();
-    const totalMs = performance.now() - t0;
-    const valErr = await device.popErrorScope();
-    hT.destroy(); dT.destroy(); aT.destroy(); bT.destroy(); oT.destroy();
-    return { res: `${w}x${h}`, frames: n, syncEach, totalMs: +totalMs.toFixed(2), gpuFps: +(n * 1000 / totalMs).toFixed(1), msPerFrame: +(totalMs / n).toFixed(2), bloodCpuMs: +(totalCpu / n).toFixed(3), instCount: lastInst, validationError: valErr ? valErr.message : null };
-  };
+  if (gpu.benchHooks) {
+    const H = gpu.benchHooks;
+    window.__gm_bench = async (n = 120, syncEach = false, w = 1920, h = 1080) => {
+      const bwT = w >> 1, bhT = h >> 1;
+      const hT = H.device.createTexture({ size: [w, h], format: H.HDR_FMT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+      const dT = H.device.createTexture({ size: [w, h], format: "depth24plus", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+      const aT = H.device.createTexture({ size: [bwT, bhT], format: H.HDR_FMT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+      const bT = H.device.createTexture({ size: [bwT, bhT], format: H.HDR_FMT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+      const oT = H.device.createTexture({ size: [w, h], format: H.format, usage: GPUTextureUsage.RENDER_ATTACHMENT });
+      const hV = hT.createView(), dV = dT.createView(), aV = aT.createView(), bV = bT.createView(), oV = oT.createView(), shV = H.shadowTex.createView();
+      const gEx = H.device.createBindGroup({ layout: H.postBgl, entries: [{ binding: 0, resource: { buffer: H.postUBufH } }, { binding: 1, resource: hV }, { binding: 2, resource: hV }, { binding: 3, resource: dV }, { binding: 4, resource: H.linSamp }]});
+      const gH  = H.device.createBindGroup({ layout: H.postBgl, entries: [{ binding: 0, resource: { buffer: H.postUBufH } }, { binding: 1, resource: aV }, { binding: 2, resource: hV }, { binding: 3, resource: dV }, { binding: 4, resource: H.linSamp }]});
+      const gV  = H.device.createBindGroup({ layout: H.postBgl, entries: [{ binding: 0, resource: { buffer: H.postUBufV } }, { binding: 1, resource: bV }, { binding: 2, resource: hV }, { binding: 3, resource: dV }, { binding: 4, resource: H.linSamp }]});
+      const gC  = H.device.createBindGroup({ layout: H.postBgl, entries: [{ binding: 0, resource: { buffer: H.postUBufC } }, { binding: 1, resource: hV }, { binding: 2, resource: aV }, { binding: 3, resource: dV }, { binding: 4, resource: H.linSamp }]});
+      H.device.pushErrorScope("validation");
+      let totalCpu = 0, lastInst = 0;
+      const t0 = performance.now();
+      for (let i = 0; i < n; i++) {
+        const c0 = performance.now();
+        lastInst = e.gm3d_step(handle, 0.016, 0, 0, 0, 0, 0, w / h, 0) >>> 0;
+        e.gm3d_copy_uniforms(handle, uScratch.ptr, uScratch.count);
+        e.gm3d_copy_instances(handle, iScratch.ptr, iScratch.count);
+        H.device.queue.writeBuffer(H.uniformBuf, 0, new Float32Array(e.memory.buffer, uScratch.ptr, 80));
+        if (lastInst > 0) H.device.queue.writeBuffer(H.instanceBuf, 0, new Float32Array(e.memory.buffer, iScratch.ptr, lastInst * 12));
+        const mO = [], mC = [];
+        for (let m = 0; m < 8; m++) { mO[m] = e.gm3d_mesh_offset(handle, m) >>> 0; mC[m] = e.gm3d_mesh_count(handle, m) >>> 0; }
+        totalCpu += performance.now() - c0;
+        const enc = H.device.createCommandEncoder();
+        const sp = enc.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: shV, depthLoadOp: "clear", depthStoreOp: "store", depthClearValue: 1.0 } });
+        sp.setBindGroup(0, H.shadowBg); sp.setPipeline(H.shadowTerrainPipe); sp.setVertexBuffer(0, H.terrainBuf); sp.draw(H.terrainVertCount);
+        sp.setPipeline(H.shadowInstPipe); sp.setVertexBuffer(1, H.instanceBuf);
+        for (let m = 0; m < 8; m++) { if (!mC[m]) continue; sp.setVertexBuffer(0, H.gpuMeshes[m].vBuf); sp.setIndexBuffer(H.gpuMeshes[m].iBuf, "uint32"); sp.drawIndexed(H.gpuMeshes[m].iCnt, mC[m], 0, 0, mO[m]); }
+        sp.end();
+        const p2 = enc.beginRenderPass({ colorAttachments: [{ view: hV, loadOp: "clear", storeOp: "store", clearValue: { r: 0.02, g: 0.03, b: 0.06, a: 1 } }], depthStencilAttachment: { view: dV, depthLoadOp: "clear", depthStoreOp: "store", depthClearValue: 1.0 } });
+        p2.setBindGroup(0, H.sceneBg); p2.setPipeline(H.skyPipe); p2.draw(3); p2.setPipeline(H.terrainPipe); p2.setVertexBuffer(0, H.terrainBuf); p2.draw(H.terrainVertCount);
+        p2.setPipeline(H.instPipe); p2.setVertexBuffer(1, H.instanceBuf);
+        for (let m = 0; m < 8; m++) { if (!mC[m]) continue; p2.setVertexBuffer(0, H.gpuMeshes[m].vBuf); p2.setIndexBuffer(H.gpuMeshes[m].iBuf, "uint32"); p2.drawIndexed(H.gpuMeshes[m].iCnt, mC[m], 0, 0, mO[m]); }
+        p2.end();
+        const pE = enc.beginRenderPass({ colorAttachments: [{ view: aV, loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }] }); pE.setPipeline(H.bloomExtractPipe); pE.setBindGroup(0, gEx); pE.draw(3); pE.end();
+        const pH = enc.beginRenderPass({ colorAttachments: [{ view: bV, loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }] }); pH.setPipeline(H.bloomBlurPipe); pH.setBindGroup(0, gH); pH.draw(3); pH.end();
+        const pV = enc.beginRenderPass({ colorAttachments: [{ view: aV, loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }] }); pV.setPipeline(H.bloomBlurPipe); pV.setBindGroup(0, gV); pV.draw(3); pV.end();
+        const pC = enc.beginRenderPass({ colorAttachments: [{ view: oV, loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }] }); pC.setPipeline(H.compositePipe); pC.setBindGroup(0, gC); pC.draw(3); pC.end();
+        H.device.queue.submit([enc.finish()]);
+        if (syncEach) await H.device.queue.onSubmittedWorkDone();
+      }
+      await H.device.queue.onSubmittedWorkDone();
+      const totalMs = performance.now() - t0;
+      const valErr = await H.device.popErrorScope();
+      hT.destroy(); dT.destroy(); aT.destroy(); bT.destroy(); oT.destroy();
+      return { res: `${w}x${h}`, frames: n, syncEach, totalMs: +totalMs.toFixed(2), gpuFps: +(n * 1000 / totalMs).toFixed(1), msPerFrame: +(totalMs / n).toFixed(2), bloodCpuMs: +(totalCpu / n).toFixed(3), instCount: lastInst, validationError: valErr ? valErr.message : null };
+    };
+  }
 
   syncModeUI();
   refreshHud();
   window.__gm_bootMs = +(performance.now() - tBoot0).toFixed(1);
   const fc = $("fps-counter");
-  if (fc) fc.textContent = `BOOTED IN ${window.__gm_bootMs}ms • PURE BLOOD WASM + WEBGPU`;
+  if (fc) fc.textContent = `BOOTED IN ${window.__gm_bootMs}ms • PURE BLOOD + ${gpu.name}`;
   frame(performance.now());
 }
 
@@ -917,4 +888,6 @@ boot().catch((err) => {
   console.error('[THE GRAND MASQUERADE WebGPU]', err);
   const el = $('blood-badge');
   if (el) el.textContent = `BOOT ERROR: ${err?.message || err}`;
+  const fc = $('fps-counter');
+  if (fc) fc.textContent = `BOOT ERROR: ${err?.message || err}`;
 });
