@@ -497,7 +497,7 @@ void main() {
   } else if (submat == 10) {
     float lvar = 0.86 + 0.28 * fract(sin(dot(floor(v_wp.xz * 3.0), vec2(12.9898, 78.233))) * 43758.5453);
     albedo = vcol * mix(vec3(1.0), pow(max(v_col, vec3(0.1)), vec3(1.4)), 0.35) * lvar;
-    rough = 0.56; metal = 0.0; clearcoat = 0.12;
+    rough = 0.52; metal = 0.0;
     ao = clamp(0.55 + 0.45 * (N.y * 0.5 + 0.5), 0.48, 1.0);
     vec3 Vf = normalize(u_cam_pos.xyz - v_wp), Lf = normalize(u_sun_dir.xyz);
     float sss = pow(max(dot(-Vf, Lf), 0.0), 3.0) * max(Lf.y + 0.15, 0.0);
