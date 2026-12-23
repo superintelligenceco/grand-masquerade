@@ -100,7 +100,7 @@ async function boot() {
 
   // Allocate permanent scratch buffers INSIDE Blood WASM linear memory (ZERO per-frame allocs!)
   const allocF32 = (count) => {
-    const ptr = e.blood_alloc(count * 4);
+    const ptr = e.blood_alloc(count * 4, 16) >>> 0;
     return { ptr, count };
   };
   const uScratch = allocF32(48);
