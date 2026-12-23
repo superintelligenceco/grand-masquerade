@@ -211,6 +211,13 @@ pub fn gm3d_copy_instances(handle: u64, mut out: [f32]) -> u32 {
     w.inst_count
 }
 
+@export("gm3d_parse_bmesh")
+pub fn gm3d_parse_bmesh(raw: [u8], mut v_out: [f32], mut i_out: [u32]) -> u64 {
+    let vl = v_out.len()
+    let il = i_out.len()
+    grand_masquerade.parse_bmesh_3d(raw, mut v_out[0u64..vl], mut i_out[0u64..il])
+}
+
 @export("gm3d_build_mesh")
 pub fn gm3d_build_mesh(mesh_id: u32, mut v_out: [f32], mut i_out: [u32]) -> u64 {
     let vl = v_out.len()

@@ -243,8 +243,8 @@ pub struct World3D {
     pub inst_count: u32
     pub inst_buf: [f32; 24576]   // 2048 * 12 floats
     pub inst_order: [u32; 2048]  // Compact 8KB bucketed index order by mesh_id 0..7!
-    pub mesh_offsets: [u32; 8]
-    pub mesh_counts: [u32; 8]
+    pub mesh_offsets: [u32; 12]
+    pub mesh_counts: [u32; 12]
     pub uniform_buf: [f32; 80]
 }
 
@@ -362,14 +362,11 @@ fn add_lamp_static(mut w: World3D, x: f32, z: f32) {
 
 fn add_beirut_tower(mut w: World3D, x: f32, z: f32, bw: f32, bh: f32, bd: f32, neon_r: f32, neon_g: f32, neon_b: f32) {
     let y = terrain_h_3d(x, z)
-    // Ground-floor stone podium + Levantine limestone upper mass + roof parapet & cornice
-    push_static_m(mut w, MESH_BEVEL_BOX, x, y + 2.8, z, 0.0, bw + 1.2, 5.8, bd + 1.2, MAT_ROMAN, 0.86, 0.79, 0.68, 0.0)
-    push_static_m(mut w, MESH_BEVEL_BOX, x, y + bh * 0.5 + 1.2, z, 0.0, bw, bh, bd, MAT_BEIRUT, 0.84, 0.76, 0.64, 0.85)
-    push_static_m(mut w, MESH_BEVEL_BOX, x, y + bh + 1.4, z, 0.0, bw + 1.4, 1.2, bd + 1.4, MAT_ROMAN, 0.92, 0.87, 0.78, 0.0)
-    // Rooftop architectural penthouse mechanical box
-    push_static_m(mut w, MESH_BEVEL_BOX, x + bw * 0.12, y + bh + 3.4, z - bd * 0.1, 0.0, bw * 0.45, 3.2, bd * 0.45, MAT_CASTLE, 0.74, 0.70, 0.64, 0.0)
+    // True 3D Multi-Story Beirut Residential/Commercial Building (real 3D balconies, iron railings,
+    // recessed reflective glass bays, pilasters, parapet & rooftop water tanks — built in Pure Blood!)
+    push_static_m(mut w, MESH_BEIRUT_BLDG, x, y + bh * 0.5 + 0.4, z, 0.0, bw, bh, bd, MAT_BEIRUT, 0.86, 0.78, 0.66, 0.85)
     if neon_r + neon_g + neon_b > 0.1 {
-        push_static_m(mut w, MESH_BEVEL_BOX, x, y + bh + 2.3, z, 0.0, bw + 1.6, 0.55, bd + 1.6, MAT_EMISSIVE, neon_r, neon_g, neon_b, 3.2)
+        push_static_m(mut w, MESH_BEVEL_BOX, x, y + bh + 0.7, z, 0.0, bw + 1.4, 0.55, bd + 1.4, MAT_EMISSIVE, neon_r, neon_g, neon_b, 3.2)
     }
 }
 
@@ -420,11 +417,12 @@ fn build_lebanon_static_world(mut w: World3D) {
     push_static_m(mut w, MESH_ARCH, -128.5, cy + 4.6, 61.0, 1.57, 7.6, 7.4, 1.4, MAT_ROMAN, 0.92, 0.85, 0.72, 0.0)
     // Glowing golden neon sign bar for Ahwet El Oumara
     push_static_m(mut w, MESH_BEVEL_BOX, -128.5, cy + 9.4, 52.0, 0.0, 0.6, 1.8, 16.0, MAT_EMISSIVE, 1.0, 0.72, 0.16, 3.8)
-    // Red seaside café parasols on slender poles
+    // Red seaside café parasols + Real Poly Haven Photogrammetry Cafe Table & Chair Sets!
     for ui in 0u32..3u32 {
         let uz = 42.0 + ui.to_f32() * 10.0
-        push_static_m(mut w, MESH_COLUMN, -134.0, cy + 2.6, uz, 0.0, 0.25, 3.6, 0.25, MAT_CAR, 0.25, 0.26, 0.28, 0.0)
-        push_static_m(mut w, MESH_PALM_CANOPY, -134.0, cy + 4.5, uz, 0.0, 5.8, 1.6, 5.8, MAT_CAR, 0.78, 0.12, 0.16, 0.0)
+        push_static_m(mut w, MESH_CAFE_SET, -134.0, cy + 1.95, uz, ui.to_f32() * 0.6, 3.2, 1.45, 3.2, MAT_MATTE, 0.88, 0.84, 0.78, 0.0)
+        push_static_m(mut w, MESH_COLUMN, -134.0, cy + 3.1, uz, 0.0, 0.22, 3.6, 0.22, MAT_CAR, 0.25, 0.26, 0.28, 0.0)
+        push_static_m(mut w, MESH_PALM_CANOPY, -134.0, cy + 5.0, uz, 0.0, 5.8, 1.5, 5.8, MAT_CAR, 0.78, 0.12, 0.16, 0.0)
     }
 
     // Beirut Palace of Justice (Courthouse — Act I Prologue! Real Fluted Corinthian Columns!)
@@ -578,8 +576,8 @@ pub fn World3D.new() -> World3D {
         inst_count: 0u32,
         inst_buf: [0.0; 24576],
         inst_order: [0u32; 2048],
-        mesh_offsets: [0u32; 8],
-        mesh_counts: [0u32; 8],
+        mesh_offsets: [0u32; 12],
+        mesh_counts: [0u32; 12],
         uniform_buf: [0.0; 80],
     }
     build_lebanon_static_world(mut w)
@@ -648,8 +646,10 @@ fn write_camera_matrices(mut w: World3D, cx: f32, cy: f32, cz: f32, tx: f32, ty:
     let uy = rzn * fxn - rxn * fzn
     let uz = rxn * fyn
 
-    // Perspective projection (WebGPU depth 0..1, FOV = 60 deg)
-    let f_tan = 1.7320508 // 1 / tan(30 deg)
+    // Perspective projection (WebGPU depth 0..1, dynamic speed FOV rush 60..74 deg!)
+    let car_spd = if w.active_car >= 0 { std.f32.abs(w.cars[w.active_car.to_u64()].speed) } else { 0.0 }
+    let spd_u = if car_spd > 85.0 { 1.0 } else { car_spd / 85.0 }
+    let f_tan = 1.7320508 - spd_u * 0.36
     let near_p = 0.5
     let far_p = 2800.0
     let a = f_tan / (if aspect > 0.2 { aspect } else { 1.0 })
@@ -897,24 +897,19 @@ fn clamp_world_pos(x: f32, z: f32) -> (f32, f32) {
 
 fn pack_character_3d(mut w: World3D, x: f32, y: f32, z: f32, yaw: f32, walk_spd: f32, phase: f32, jr: f32, jg: f32, jb: f32, sc: f32, is_boss: bool) {
     let s = if walk_spd > 12.0 { 1.0 } else { walk_spd / 12.0 }
-    let swing = std.f32.sin(w.time_s * 10.5 + phase) * 0.26 * s
-    let bob = std.f32.abs(std.f32.cos(w.time_s * 10.5 + phase)) * 0.05 * s
+    let swing = std.f32.sin(w.time_s * 9.5 + phase) * 0.48 * s
+    let bob = std.f32.abs(std.f32.cos(w.time_s * 9.5 + phase)) * 0.045 * s
     let cs = std.f32.cos(yaw)
     let sn = std.f32.sin(yaw)
 
-    // Smooth sculpted organic capsule legs, tailored torso, arms, head & weapon!
-    push_dyn_m(mut w, MESH_CAPSULE, x - cs * 0.20 * sc + sn * swing, y + 0.50 * sc, z + sn * 0.20 * sc + cs * swing, yaw, 0.28 * sc, 1.02 * sc, 0.30 * sc, MAT_MATTE, 0.10, 0.11, 0.14, 0.0)
-    push_dyn_m(mut w, MESH_CAPSULE, x + cs * 0.20 * sc - sn * swing, y + 0.50 * sc, z - sn * 0.20 * sc - cs * swing, yaw, 0.28 * sc, 1.02 * sc, 0.30 * sc, MAT_MATTE, 0.10, 0.11, 0.14, 0.0)
-    push_dyn_m(mut w, MESH_CAPSULE, x, y + (1.38 + bob) * sc, z, yaw, 0.72 * sc, 0.96 * sc, 0.42 * sc, MAT_MATTE, jr, jg, jb, 0.0)
-    // Arms
-    push_dyn_m(mut w, MESH_CAPSULE, x - cs * 0.44 * sc - sn * swing * 0.6, y + (1.32 + bob) * sc, z + sn * 0.44 * sc - cs * swing * 0.6, yaw, 0.22 * sc, 0.74 * sc, 0.22 * sc, MAT_MATTE, jr * 0.92, jg * 0.92, jb * 0.92, 0.0)
-    push_dyn_m(mut w, MESH_CAPSULE, x + cs * 0.44 * sc + sn * swing * 0.6, y + (1.32 + bob) * sc, z - sn * 0.44 * sc + cs * swing * 0.6, yaw, 0.22 * sc, 0.74 * sc, 0.22 * sc, MAT_MATTE, jr * 0.92, jg * 0.92, jb * 0.92, 0.0)
-    // Sculpted Head + Dark Hair Crown
-    push_dyn_m(mut w, MESH_CAPSULE, x, y + (2.06 + bob) * sc, z, yaw, 0.38 * sc, 0.44 * sc, 0.40 * sc, MAT_MATTE, 0.80, 0.60, 0.46, 0.0)
-    push_dyn_m(mut w, MESH_CAPSULE, x - sn * 0.02 * sc, y + (2.22 + bob) * sc, z - cs * 0.02 * sc, yaw, 0.40 * sc, 0.20 * sc, 0.42 * sc, MAT_MATTE, 0.10, 0.08, 0.07, 0.0)
-    // Tactical Weapon (only if armed: sc >= 0.98)
+    // 11,376-Triangle Textured Rigged Tactical Soldier (`MESH_SOLDIER` streamed & parsed in Pure Blood!)
+    // Uniform scale keeps exact human proportions; `swing` drives live GPU hip/shoulder limb animation!
+    let h_sc = 1.92 * sc
+    push_dyn_m(mut w, MESH_SOLDIER, x, y + (0.50 * h_sc) + bob * sc, z, yaw, h_sc, h_sc, h_sc, MAT_MATTE, jr, jg, jb, swing)
+
+    // Tactical Rifle (only if armed: sc >= 0.98)
     if sc >= 0.98 {
-        push_dyn_m(mut w, MESH_BEVEL_BOX, x + cs * 0.40 * sc + sn * 0.58 * sc, y + (1.42 + bob) * sc, z - sn * 0.40 * sc + cs * 0.58 * sc, yaw, 0.12 * sc, 0.16 * sc, 1.08 * sc, MAT_CAR, 0.14, 0.16, 0.20, 0.0)
+        push_dyn_m(mut w, MESH_BEVEL_BOX, x + cs * 0.24 * sc + sn * 0.48 * sc, y + (1.28 + bob) * sc, z - sn * 0.24 * sc + cs * 0.48 * sc, yaw, 0.09 * sc, 0.14 * sc, 0.96 * sc, MAT_CAR, 0.12, 0.14, 0.18, 0.0)
     }
     if is_boss {
         push_dyn_m(mut w, MESH_CAPSULE, x, y + 0.14, z, w.time_s * 2.0, 2.8, 0.10, 2.8, MAT_EMISSIVE, 1.0, 0.12, 0.26, 3.6)
@@ -922,55 +917,44 @@ fn pack_character_3d(mut w: World3D, x: f32, y: f32, z: f32, yaw: f32, walk_spd:
 }
 
 fn pack_car_3d(mut w: World3D, c: Car3D) {
-    let (br, bg, bb, bw, bh, bl, wr): (f32, f32, f32, f32, f32, f32, f32) = match c.kind {
-        0u32 => (0.07, 0.08, 0.11, 2.42, 2.08, 5.15, 0.92), // Eliya's Matte-Black G-Class
-        1u32 => (0.94, 0.96, 0.98, 2.20, 1.62, 5.05, 0.78), // Lebanese Darak Cruiser
-        2u32 => (0.86, 0.10, 0.14, 2.34, 1.32, 4.95, 0.74), // Beirut Crimson GT Supercar
-        3u32 => (0.44, 0.39, 0.30, 2.46, 1.88, 5.35, 0.94), // Syndicate Armored 4x4
-        _    => (0.90, 0.90, 0.88, 2.12, 1.56, 4.70, 0.74), // Beirut Taxi
+    let (br, bg, bb, bw, bh, bl, wr, use_suv): (f32, f32, f32, f32, f32, f32, f32, bool) = match c.kind {
+        0u32 => (0.06, 0.07, 0.09, 2.38, 1.88, 5.05, 0.88, true),  // Eliya's Matte-Black G-Class SUV
+        1u32 => (0.94, 0.96, 0.98, 2.24, 1.68, 4.95, 0.80, true),  // Lebanese Darak Cruiser
+        2u32 => (0.86, 0.07, 0.11, 2.30, 1.24, 4.88, 0.74, false), // Ferrari 458 Italia Crimson GT!
+        3u32 => (0.40, 0.35, 0.27, 2.42, 1.86, 5.25, 0.92, true),  // Syndicate Armored 4x4
+        _    => (0.92, 0.90, 0.84, 2.18, 1.26, 4.72, 0.72, false), // Beirut Sport Taxi
     }
     let sn = std.f32.sin(c.heading)
     let cs = std.f32.cos(c.heading)
+    let spd_c = std.f32.abs(c.speed)
+    let susp = std.f32.sin(w.time_s * 14.0 + c.x) * (if spd_c > 25.0 { 25.0 } else { spd_c }) * 0.0022
 
-    // 1. Sculpted Aerodynamic Car Body (MESH_CAR_BODY) with glossy metallic clearcoat!
-    push_dyn_m(mut w, MESH_CAR_BODY, c.x, c.y + wr * 0.44 + bh * 0.50, c.z, c.heading, bw, bh, bl, MAT_CAR, br, bg, bb, 0.0)
-    // Dark Tinted Windshield & Side Glass Cabin Shell
-    push_dyn_m(mut w, MESH_CAR_BODY, c.x - sn * 0.10, c.y + wr * 0.44 + bh * 0.55, c.z - cs * 0.10, c.heading, bw * 0.92, bh * 0.94, bl * 0.56, MAT_CITADEL, 0.05, 0.08, 0.13, 0.05)
+    // 1. Real High-Poly Ferrari 458 (31,351 tris) or Luxury SUV (`MESH_SUV_BODY`) with built-in
+    // tinted glass (submat 1), chrome (submat 2), Xenon headlights (submat 4) & crimson taillights (submat 5)!
+    let body_mesh = if use_suv { MESH_SUV_BODY } else { MESH_CAR_BODY }
+    let body_y = c.y + wr * 0.34 + bh * 0.50 + susp
+    push_dyn_m(mut w, body_mesh, c.x, body_y, c.z, c.heading, bw, bh, bl, MAT_CAR, br, bg, bb, 0.0)
 
-    // 2. Four Independent Sculpted 3D Wheels (MESH_WHEEL) — front wheels steer, all 4 spin!
-    let wx_off = bw * 0.48
-    let wz_front = bl * 0.32
-    let wz_rear = -bl * 0.31
-    let wy = c.y + wr * 0.50
-    let w_thick = 0.34
+    // 2. Four Independent 7,066-Tri 5-Spoke Ferrari Wheels (tire + chrome rim + red brake caliper!)
+    let wx_off = bw * (if use_suv { 0.44 } else { 0.43 })
+    let wz_front = bl * (if use_suv { 0.31 } else { 0.30 })
+    let wz_rear = -bl * (if use_suv { 0.30 } else { 0.31 })
+    let wy = c.y + wr * 0.49
+    let w_thick = if use_suv { 0.36 } else { 0.32 }
     let f_yaw = c.heading + c.steer * 0.38
-    // Front Left & Right
     push_dyn_m(mut w, MESH_WHEEL, c.x - cs * wx_off + sn * wz_front, wy, c.z + sn * wx_off + cs * wz_front, f_yaw, w_thick, wr, wr, MAT_CAR, 0.12, 0.13, 0.15, c.wheel_rot)
     push_dyn_m(mut w, MESH_WHEEL, c.x + cs * wx_off + sn * wz_front, wy, c.z - sn * wx_off + cs * wz_front, f_yaw, w_thick, wr, wr, MAT_CAR, 0.12, 0.13, 0.15, c.wheel_rot)
-    // Rear Left & Right
     push_dyn_m(mut w, MESH_WHEEL, c.x - cs * wx_off + sn * wz_rear,  wy, c.z + sn * wx_off + cs * wz_rear,  c.heading, w_thick, wr, wr, MAT_CAR, 0.12, 0.13, 0.15, c.wheel_rot)
     push_dyn_m(mut w, MESH_WHEEL, c.x + cs * wx_off + sn * wz_rear,  wy, c.z - sn * wx_off + cs * wz_rear,  c.heading, w_thick, wr, wr, MAT_CAR, 0.12, 0.13, 0.15, c.wheel_rot)
 
-    // 3. Dual Sculpted LED Headlights & Crimson Taillights (triggers HDR Bloom!)
-    let fx = c.x + sn * (bl * 0.495)
-    let fz = c.z + cs * (bl * 0.495)
-    let hl_y = c.y + wr * 0.48 + bh * 0.32
-    let hl_off = bw * 0.33
-    push_dyn_m(mut w, MESH_CAPSULE, fx - cs * hl_off, hl_y, fz + sn * hl_off, c.heading, 0.40, 0.22, 0.18, MAT_EMISSIVE, 1.0, 0.96, 0.88, 5.2)
-    push_dyn_m(mut w, MESH_CAPSULE, fx + cs * hl_off, hl_y, fz - sn * hl_off, c.heading, 0.40, 0.22, 0.18, MAT_EMISSIVE, 1.0, 0.96, 0.88, 5.2)
-    let rx = c.x - sn * (bl * 0.495)
-    let rz = c.z - cs * (bl * 0.495)
-    push_dyn_m(mut w, MESH_BEVEL_BOX, rx - cs * hl_off, hl_y + 0.04, rz + sn * hl_off, c.heading, 0.46, 0.20, 0.16, MAT_EMISSIVE, 1.0, 0.08, 0.12, 4.6)
-    push_dyn_m(mut w, MESH_BEVEL_BOX, rx + cs * hl_off, hl_y + 0.04, rz - sn * hl_off, c.heading, 0.46, 0.20, 0.16, MAT_EMISSIVE, 1.0, 0.08, 0.12, 4.6)
-
-    // 4. Darak Alternating Volumetric Red/Blue Lightbar or Taxi Roof Sign!
+    // 3. Darak Alternating Volumetric Red/Blue Lightbar or Taxi Roof Sign!
     if c.kind == 1u32 {
         let flip = std.f32.sin(w.time_s * 14.0) > 0.0
-        let bar_y = c.y + wr * 0.44 + bh + 0.14
-        push_dyn_m(mut w, MESH_BEVEL_BOX, c.x - cs * 0.42, bar_y, c.z + sn * 0.42, c.heading, 0.72, 0.22, 0.34, MAT_EMISSIVE, 1.0, 0.08, 0.18, if flip { 7.5 } else { 0.4 })
-        push_dyn_m(mut w, MESH_BEVEL_BOX, c.x + cs * 0.42, bar_y, c.z - sn * 0.42, c.heading, 0.72, 0.22, 0.34, MAT_EMISSIVE, 0.10, 0.56, 1.0, if !flip { 7.5 } else { 0.4 })
+        let bar_y = c.y + wr * 0.34 + bh + 0.14 + susp
+        push_dyn_m(mut w, MESH_BEVEL_BOX, c.x - cs * 0.42, bar_y, c.z + sn * 0.42, c.heading, 0.72, 0.20, 0.34, MAT_EMISSIVE, 1.0, 0.08, 0.18, if flip { 7.5 } else { 0.4 })
+        push_dyn_m(mut w, MESH_BEVEL_BOX, c.x + cs * 0.42, bar_y, c.z - sn * 0.42, c.heading, 0.72, 0.20, 0.34, MAT_EMISSIVE, 0.10, 0.56, 1.0, if !flip { 7.5 } else { 0.4 })
     } else if c.kind == 4u32 {
-        push_dyn_m(mut w, MESH_BEVEL_BOX, c.x, c.y + wr * 0.44 + bh + 0.14, c.z, c.heading, 0.78, 0.22, 0.32, MAT_EMISSIVE, 1.0, 0.84, 0.16, 3.8)
+        push_dyn_m(mut w, MESH_BEVEL_BOX, c.x, c.y + wr * 0.34 + bh + 0.12 + susp, c.z, c.heading, 0.74, 0.20, 0.30, MAT_EMISSIVE, 1.0, 0.84, 0.16, 3.8)
     }
 }
 
@@ -1480,7 +1464,7 @@ pub fn step_world3d(
         w.mesh_counts[clamped] += 1u32
     }
     let acc = 0u32
-    let cursors: [u32; 8] = [0u32; 8]
+    let cursors: [u32; 12] = [0u32; 12]
     for m in 0u64..NUM_MESHES {
         w.mesh_offsets[m] = acc
         cursors[m] = acc
@@ -1724,6 +1708,19 @@ pub fn read_world3d_stat(mut w: World3D, field: u32) -> i32 {
         18u32 => w.px.to_i32(),
         19u32 => w.pz.to_i32(),
         20u32 => (w.cam_yaw * 1000.0).to_i32(),
+        21u32 => {
+            if w.active_car >= 0 {
+                2
+            } else {
+                let near = 0
+                for ci in 0u64..MAX_CARS_3D {
+                    let dx = w.cars[ci].x - w.px
+                    let dz = w.cars[ci].z - w.pz
+                    if dx * dx + dz * dz < 196.0 { near = 1; break }
+                }
+                near
+            }
+        },
         _     => 0,
     }
 }

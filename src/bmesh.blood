@@ -1,0 +1,104 @@
+/// Pure-Blood Binary 3D Mesh (`BM3D`) Unpacker for THE GRAND MASQUERADE.
+/// 100% safe Pure Blood (ZERO unsafe, ZERO JS mesh parsers, ZERO Three.js!):
+/// Decodes compact quantized `BM3D` binary photogrammetry & CAD models (Ferrari 458,
+/// Tactical Soldier, Luxury G-Class SUV, Poly Haven Coastal Cliffs & Cafe Sets)
+/// directly inside Blood WASM linear memory into 10-float GPU vertex buffers:
+///   [px, py, pz, nx, ny, nz, u, v, meta_f32, rgb565_f32] + u32 indices.
+namespace grand_masquerade
+
+fn read_u16_le(b: [u8], off: u64) -> u32 {
+    b[off].to_u32() | (b[off + 1u64].to_u32() << 8u32)
+}
+
+fn read_i16_le(b: [u8], off: u64) -> i32 {
+    let raw = read_u16_le(b, off).to_i32()
+    if raw >= 32768 { raw - 65536 } else { raw }
+}
+
+fn read_i8(b: [u8], off: u64) -> i32 {
+    let raw = b[off].to_i32()
+    if raw >= 128 { raw - 256 } else { raw }
+}
+
+fn read_u32_le(b: [u8], off: u64) -> u32 {
+    b[off].to_u32()
+        | (b[off + 1u64].to_u32() << 8u32)
+        | (b[off + 2u64].to_u32() << 16u32)
+        | (b[off + 3u64].to_u32() << 24u32)
+}
+
+fn read_f32_le(b: [u8], off: u64) -> f32 {
+    let bits = read_u32_le(b, off)
+    let sign = if (bits >> 31u32) != 0u32 { -1.0 } else { 1.0 }
+    let exp_raw = ((bits >> 23u32) & 255u32).to_i32()
+    let mant = (bits & 8388607u32).to_f32()
+    if exp_raw == 0 || exp_raw == 255 {
+        return 0.0
+    }
+    let val = (1.0 + mant / 8388608.0) * std.f32.pow(2.0, (exp_raw - 127).to_f32())
+    sign * val
+}
+
+/// Parses a `BM3D` binary buffer in Pure Blood WASM.
+/// Writes `vert_count * 10` floats to `v_out` and `idx_count` u32s to `i_out`.
+/// Returns packed u64 `(vert_count << 32) | idx_count`, or `0` on invalid header/bounds.
+pub fn parse_bmesh_3d(raw: [u8], mut v_out: [f32], mut i_out: [u32]) -> u64 {
+    let rlen = raw.len()
+    if rlen < 24u64 { return 0u64 }
+    // Verify "BM3D" magic bytes ('B'=66, 'M'=77, '3'=51, 'D'=68)
+    if raw[0u64] != 66u8 || raw[1u64] != 77u8 || raw[2u64] != 51u8 || raw[3u64] != 68u8 {
+        return 0u64
+    }
+    let v_cnt = read_u32_le(raw, 4u64)
+    let i_cnt = read_u32_le(raw, 8u64)
+    let sx = read_f32_le(raw, 12u64)
+    let sy = read_f32_le(raw, 16u64)
+    let sz = read_f32_le(raw, 20u64)
+
+    let v_cnt64 = v_cnt.to_u64()
+    let i_cnt64 = i_cnt.to_u64()
+    let v_bytes = v_cnt64 * 16u64
+    let i_bytes = i_cnt64 * 2u64
+    if 24u64 + v_bytes + i_bytes > rlen { return 0u64 }
+    if v_cnt64 * 10u64 > v_out.len() { return 0u64 }
+    if i_cnt64 > i_out.len() { return 0u64 }
+
+    let inv_pos = 1.0 / 32767.0
+    let inv_uv = 1.0 / 65535.0
+    for i in 0u64..v_cnt64 {
+        let src = 24u64 + i * 16u64
+        let dst = i * 10u64
+        let px = read_i16_le(raw, src + 0u64).to_f32() * inv_pos * sx
+        let py = read_i16_le(raw, src + 2u64).to_f32() * inv_pos * sy
+        let pz = read_i16_le(raw, src + 4u64).to_f32() * inv_pos * sz
+
+        let nx = read_i8(raw, src + 6u64).to_f32()
+        let ny = read_i8(raw, src + 7u64).to_f32()
+        let nz = read_i8(raw, src + 8u64).to_f32()
+        let nl = std.f32.sqrt(nx * nx + ny * ny + nz * nz)
+        let inv_n = if nl > 0.0001 { 1.0 / nl } else { 1.0 }
+
+        let meta = raw[src + 9u64].to_f32()
+        let u = read_u16_le(raw, src + 10u64).to_f32() * inv_uv
+        let v = read_u16_le(raw, src + 12u64).to_f32() * inv_uv
+        let c565 = read_u16_le(raw, src + 14u64).to_f32()
+
+        v_out[dst + 0u64] = px
+        v_out[dst + 1u64] = py
+        v_out[dst + 2u64] = pz
+        v_out[dst + 3u64] = nx * inv_n
+        v_out[dst + 4u64] = ny * inv_n
+        v_out[dst + 5u64] = nz * inv_n
+        v_out[dst + 6u64] = u
+        v_out[dst + 7u64] = v
+        v_out[dst + 8u64] = meta
+        v_out[dst + 9u64] = c565
+    }
+
+    let idx_base = 24u64 + v_bytes
+    for i in 0u64..i_cnt64 {
+        i_out[i] = read_u16_le(raw, idx_base + i * 2u64)
+    }
+
+    (v_cnt64 << 32u64) | i_cnt64
+}

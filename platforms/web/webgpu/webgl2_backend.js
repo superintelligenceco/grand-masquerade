@@ -1,6 +1,6 @@
 // THE GRAND MASQUERADE — Zero-Dependency Raw Native WebGL2 Hardware GPU Backend
 // Used automatically on mobile/desktop browsers without a WebGPU adapter (e.g. Android Mali/Exynos, iOS).
-// ZERO Three.js / ZERO libraries — consumes Pure Blood WASM buffers & all 27 Poly Haven PBR textures directly!
+// ZERO Three.js / ZERO libraries — consumes Pure Blood WASM + BM3D high-poly meshes & Poly Haven PBR textures directly!
 
 const GL_COMMON = `#version 300 es
 precision highp float;
@@ -138,7 +138,7 @@ vec3 apply_pbr_lighting(vec3 wp, vec3 N_in, vec3 albedo, float rough_in, float m
   vec3 ibl_diff = mix(env_ground, env_diff, N.y * 0.5 + 0.5) * kd * albedo;
   vec3 env_spec = mix(sample_hdri_sky(R), env_diff * 1.4, rough * rough);
   vec3 fresnel_ibl = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - ndv, 5.0);
-  col += (ibl_diff + env_spec * fresnel_ibl * 0.85) * ao;
+  col += (ibl_diff + env_spec * fresnel_ibl * 0.92) * ao;
 
   // 1. Darak Red/Blue Strobe
   vec3 sd = u_siren_pos.xyz - wp;
@@ -189,8 +189,9 @@ vec3 apply_pbr_lighting(vec3 wp, vec3 N_in, vec3 albedo, float rough_in, float m
 `;
 
 const GL_INST_XFORM = `
-void xform_inst(vec3 lpos, vec3 lnor, vec4 pos_rot, vec4 scl_mm, vec4 col_em, out vec3 wp, out vec3 wn) {
+void xform_inst(vec3 lpos, vec3 lnor, vec2 lmeta, vec4 pos_rot, vec4 scl_mm, vec4 col_em, out vec3 wp, out vec3 wn) {
   int mid = int(floor(scl_mm.w / 16.0 + 0.001));
+  int limb = int(floor(lmeta.x / 16.0 + 0.001));
   vec3 lp = lpos;
   vec3 ln = lnor;
   if (mid == 4) {
@@ -203,6 +204,18 @@ void xform_inst(vec3 lpos, vec3 lnor, vec4 pos_rot, vec4 scl_mm, vec4 col_em, ou
     float k = max(0.0, lp.y + 0.35);
     lp.x += sin(t * 1.9 + ph) * 0.045 * k;
     lp.z += cos(t * 1.5 + ph) * 0.03 * k;
+  } else if (mid == 8 && limb > 0) {
+    float sw = col_em.w;
+    float ang = 0.0, piv_y = 0.02;
+    if (limb == 1) { ang = sw; piv_y = 0.02; }
+    else if (limb == 2) { ang = -sw; piv_y = 0.02; }
+    else if (limb == 3) { ang = -sw * 0.65; piv_y = 0.25; }
+    else if (limb == 4) { ang = sw * 0.65; piv_y = 0.25; }
+    float a = ang * clamp((piv_y - lp.y) * 5.0, 0.0, 1.0);
+    float cs = cos(a), sn = sin(a);
+    float dy = lp.y - piv_y, dz = lp.z;
+    lp = vec3(lp.x, piv_y + dy * cs - dz * sn, dy * sn + dz * cs);
+    ln = vec3(ln.x, ln.y * cs - ln.z * sn, ln.y * sn + ln.z * cs);
   }
   vec3 sc = lp * scl_mm.xyz;
   float ca = cos(pos_rot.w), sa = sin(pos_rot.w);
@@ -222,13 +235,14 @@ void main() {
   shInstVS: `${GL_COMMON}
 layout(location=0) in vec3 a_lpos;
 layout(location=1) in vec3 a_lnor;
+layout(location=6) in vec2 a_lmeta;
 layout(location=3) in vec4 a_pos_rot;
 layout(location=4) in vec4 a_scl_mm;
 layout(location=5) in vec4 a_col_em;
 ${GL_INST_XFORM}
 void main() {
   vec3 wp, wn;
-  xform_inst(a_lpos, a_lnor, a_pos_rot, a_scl_mm, a_col_em, wp, wn);
+  xform_inst(a_lpos, a_lnor, a_lmeta, a_pos_rot, a_scl_mm, a_col_em, wp, wn);
   vec4 c = u_light_vp * vec4(wp, 1.0);
   c.z = c.z * 2.0 - c.w;
   gl_Position = c;
@@ -328,6 +342,7 @@ void main() {
 layout(location=0) in vec3 a_lpos;
 layout(location=1) in vec3 a_lnor;
 layout(location=2) in vec2 a_luv;
+layout(location=6) in vec2 a_lmeta;
 layout(location=3) in vec4 a_pos_rot;
 layout(location=4) in vec4 a_scl_mm;
 layout(location=5) in vec4 a_col_em;
@@ -338,13 +353,14 @@ out vec3 v_col;
 out float v_mat;
 out float v_emis;
 out float v_mid;
+out vec2 v_meta;
 ${GL_INST_XFORM}
 void main() {
   vec3 wp, wn;
-  xform_inst(a_lpos, a_lnor, a_pos_rot, a_scl_mm, a_col_em, wp, wn);
+  xform_inst(a_lpos, a_lnor, a_lmeta, a_pos_rot, a_scl_mm, a_col_em, wp, wn);
   float mid = floor(a_scl_mm.w / 16.0 + 0.001);
   v_wp = wp; v_nor = wn; v_uv = a_luv; v_col = a_col_em.rgb;
-  v_mat = a_scl_mm.w - mid * 16.0; v_emis = a_col_em.w; v_mid = mid;
+  v_mat = a_scl_mm.w - mid * 16.0; v_emis = a_col_em.w; v_mid = mid; v_meta = a_lmeta;
   vec4 c = u_view_proj * vec4(wp, 1.0);
   c.z = c.z * 2.0 - c.w;
   gl_Position = c;
@@ -358,6 +374,7 @@ in vec3 v_col;
 in float v_mat;
 in float v_emis;
 in float v_mid;
+in vec2 v_meta;
 out vec4 o_col;
 
 void perturb_n(inout vec3 N, vec2 uv, float layer, float str, out vec3 arm) {
@@ -369,9 +386,21 @@ void perturb_n(inout vec3 N, vec2 uv, float layer, float str, out vec3 arm) {
   N = normalize(N + (T * nts.x + B * nts.y) * str);
 }
 
+vec3 decode_rgb565(float raw) {
+  uint c = uint(max(raw, 0.0) + 0.5);
+  float r = float((c >> 11u) & 31u) / 31.0;
+  float g = float((c >> 5u) & 63u) / 63.0;
+  float b = float(c & 31u) / 31.0;
+  return pow(max(vec3(r, g, b), vec3(0.001)), vec3(2.2));
+}
+
 void main() {
   int mat = int(v_mat + 0.5);
   int mid = int(v_mid + 0.5);
+  float limbf = floor(v_meta.x / 16.0 + 0.001);
+  int submat = int(v_meta.x - limbf * 16.0 + 0.5);
+  vec3 vcol = decode_rgb565(v_meta.y);
+
   vec3 N = normalize(v_nor);
   vec3 albedo = pow(max(v_col, vec3(0.001)), vec3(2.2));
   float rough = 0.65, metal = 0.0, ao = 1.0;
@@ -379,12 +408,36 @@ void main() {
   vec2 w_uv = abs(N.y) > 0.72 ? v_wp.xz * 0.16 : vec2(v_wp.x + v_wp.z, v_wp.y) * 0.14;
   vec3 arm;
 
-  if (mat == 0) {
+  if (submat == 4) {
+    o_col = vec4(aces_tonemap(vec3(1.0, 0.96, 0.84) * 5.2), 1.0);
+    return;
+  } else if (submat == 5) {
+    o_col = vec4(aces_tonemap(vec3(1.0, 0.07, 0.06) * 4.6), 1.0);
+    return;
+  } else if (submat == 1) {
+    albedo = vec3(0.014, 0.024, 0.045); rough = 0.04; metal = 0.88;
+  } else if (submat == 2) {
+    albedo = mix(vec3(0.76, 0.78, 0.82), vcol, 0.45); rough = 0.12; metal = 0.96;
+  } else if (submat == 3) {
+    albedo = vcol * 0.55; rough = 0.78; metal = 0.08;
+  } else if (submat == 6) {
+    albedo = vcol; rough = 0.26; metal = 0.35;
+  } else if (submat == 7) {
+    vec3 stex = pow(max(texture(u_pbr_diff, vec3(v_uv, 6.0)).rgb, vec3(0.001)), vec3(2.2));
+    vec3 team = pow(max(v_col, vec3(0.06)), vec3(1.3));
+    albedo = mix(stex, stex * (vec3(0.35) + team * 1.65), 0.42);
+    rough = 0.50; metal = 0.22;
+  } else if (submat == 8) {
+    albedo = vec3(0.02, 0.035, 0.065); rough = 0.055; metal = 0.55;
+    float h = fract(sin(floor((v_wp.x + v_wp.z) * 0.20) * 12.98 + floor(v_wp.y * 0.22) * 78.23) * 43758.5);
+    float nk = int(u_sun_dir.w + 0.5) == 1 ? 1.85 : 0.50;
+    if (h > 0.38) emissive = mix(vec3(1.0, 0.68, 0.30), vec3(0.42, 0.80, 1.0), step(0.84, h)) * (0.75 + v_emis * 0.6) * nk;
+  } else if (mat == 0) {
     vec3 tex = pow(max(texture(u_pbr_diff, vec3(w_uv, 3.0)).rgb, vec3(0.001)), vec3(2.2));
     perturb_n(N, w_uv, 3.0, 0.55, arm);
     rough = clamp(arm.g * 0.92, 0.35, 0.92); ao = mix(0.60, 1.0, arm.r);
     albedo = mix(albedo, albedo * tex * 2.3, 0.75);
-    if (abs(N.y) < 0.45) {
+    if (abs(N.y) < 0.45 && mid != 10) {
       float wx = fract((v_wp.x + v_wp.z) * 0.22), wy = fract(v_wp.y * 0.25);
       ao *= mix(0.45, 1.0, smoothstep(0.0, 0.09, wy) * smoothstep(1.0, 0.91, wy));
       if (step(0.18, wx) * step(wx, 0.82) * step(0.20, wy) * step(wy, 0.78) > 0.5) {
@@ -412,11 +465,7 @@ void main() {
     perturb_n(N, w_uv * 0.9, layer, 0.88, arm);
     rough = clamp(arm.g, 0.50, 0.96); ao = mix(0.52, 1.0, arm.r); albedo = albedo * tex * 2.3;
   } else if (mat == 4) {
-    if (mid == 4) {
-      float rim = smoothstep(0.36, 0.26, abs(v_uv.y - 0.5));
-      albedo = mix(vec3(0.03, 0.032, 0.036), vec3(0.68, 0.70, 0.74), rim);
-      rough = mix(0.78, 0.14, rim); metal = mix(0.02, 0.92, rim);
-    } else { rough = 0.09; metal = 0.78; }
+    rough = 0.075; metal = 0.84;
   } else if (mat == 5) {
     o_col = vec4(aces_tonemap(albedo * max(v_emis, 1.5) * 1.45), 1.0);
     return;
@@ -439,6 +488,8 @@ void main() {
       rough = 0.58;
       vec3 L = normalize(u_sun_dir.xyz), V = normalize(u_cam_pos.xyz - v_wp);
       emissive = albedo * sun_color_hdr() * pow(max(dot(V, -L), 0.0), 4.0) * 0.35;
+    } else if (mid == 11) {
+      albedo = vcol; rough = 0.48; metal = 0.25;
     } else rough = 0.62;
   }
 
@@ -485,12 +536,10 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
   const terrProg = link(SHADERS.terrVS, SHADERS.terrFS);
   const instProg = link(SHADERS.instVS, SHADERS.instFS);
 
-  // Uniform Buffer (80 floats = 320 bytes, std140 aligned)
   const ubo = gl.createBuffer();
   gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, ubo);
   gl.bufferData(gl.UNIFORM_BUFFER, 80 * 4, gl.DYNAMIC_DRAW);
 
-  // 1024x1024 Hardware Depth Shadow Map (fast & crisp on mobile GPUs!)
   const SH_RES = 1024;
   const shadowTex = gl.createTexture();
   gl.activeTexture(gl.TEXTURE0);
@@ -509,7 +558,6 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
   gl.readBuffer(gl.NONE);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 
-  // Instant <1ms seeded Texture2DArrays + Non-Blocking Background Poly Haven Streaming
   const makeArr = (unit, w, h, layers, wrapS, wrapT, seeds) => {
     const tex = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0 + unit);
@@ -519,7 +567,6 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, wrapS);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, wrapT);
-    // Fast 1-pixel row broadcast seed via FBO clear (<0.2ms on mobile!)
     const fbo = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     for (let i = 0; i < layers; i++) {
@@ -535,7 +582,7 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
 
   const diffTex = makeArr(1, 512, 512, 8, gl.REPEAT, gl.REPEAT, [
     [0.18, 0.19, 0.21, 1], [0.72, 0.63, 0.49, 1], [0.54, 0.45, 0.37, 1], [0.76, 0.65, 0.55, 1],
-    [0.49, 0.46, 0.42, 1], [0.26, 0.35, 0.19, 1], [0.85, 0.84, 0.81, 1], [0.48, 0.49, 0.50, 1],
+    [0.49, 0.46, 0.42, 1], [0.26, 0.35, 0.19, 1], [0.42, 0.45, 0.48, 1], [0.48, 0.49, 0.50, 1],
   ]);
   const norTex = makeArr(2, 512, 512, 8, gl.REPEAT, gl.REPEAT, [[0.5, 0.5, 1.0, 1.0]]);
   const armTex = makeArr(3, 512, 512, 8, gl.REPEAT, gl.REPEAT, [[1.0, 0.72, 0.0, 1.0]]);
@@ -555,10 +602,10 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
       })
       .catch(() => {});
 
-  // Progressive non-blocking stream: Sunset + Beirut Corniche first, then rest!
   const wave1 = [
     uploadLayer('./assets/pbr/sky_sunset.jpg', 4, skyTex, 0, 2048, 1024),
-    ...[0, 1, 4].flatMap((k) => [
+    uploadLayer('./assets/pbr/mat6_diff.jpg?v=9', 1, diffTex, 6, 512, 512),
+    ...[0, 1, 3, 4].flatMap((k) => [
       uploadLayer(`./assets/pbr/mat${k}_diff.jpg`, 1, diffTex, k, 512, 512),
       uploadLayer(`./assets/pbr/mat${k}_nor.jpg`, 2, norTex, k, 512, 512),
       uploadLayer(`./assets/pbr/mat${k}_arm.jpg`, 3, armTex, k, 512, 512),
@@ -568,7 +615,7 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
     const wave2 = [
       uploadLayer('./assets/pbr/sky_day.jpg', 4, skyTex, 1, 2048, 1024),
       uploadLayer('./assets/pbr/sky_night.jpg', 4, skyTex, 2, 2048, 1024),
-      ...[2, 3, 5, 6, 7].flatMap((k) => [
+      ...[2, 5, 7].flatMap((k) => [
         uploadLayer(`./assets/pbr/mat${k}_diff.jpg`, 1, diffTex, k, 512, 512),
         uploadLayer(`./assets/pbr/mat${k}_nor.jpg`, 2, norTex, k, 512, 512),
         uploadLayer(`./assets/pbr/mat${k}_arm.jpg`, 3, armTex, k, 512, 512),
@@ -577,7 +624,6 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
     Promise.all(wave2).then(() => onPbrReady && onPbrReady());
   });
 
-  // Geometry VAOs (Terrain + Sky + All 8 Sculpted Pure Blood Meshes + Shared Instance Buffer)
   const skyVao = gl.createVertexArray();
 
   const terrVao = gl.createVertexArray();
@@ -593,15 +639,16 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
   gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
   gl.bufferData(gl.ARRAY_BUFFER, 2048 * 48, gl.DYNAMIC_DRAW);
 
-  const meshVaos = rawMeshes.map((m) => {
+  const buildMeshVao = (m) => {
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
     const vb = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, vb);
     gl.bufferData(gl.ARRAY_BUFFER, m.verts, gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0);
-    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 32, 12);
-    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 32, 24);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 40, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 40, 12);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 40, 24);
+    gl.enableVertexAttribArray(6); gl.vertexAttribPointer(6, 2, gl.FLOAT, false, 40, 32);
 
     const ib = gl.createBuffer();
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
@@ -613,9 +660,21 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
       gl.vertexAttribPointer(3 + a, 4, gl.FLOAT, false, 48, a * 16);
       gl.vertexAttribDivisor(3 + a, 1);
     }
-    return { vao, iCnt: m.iCnt };
-  });
-  gl.bindVertexArray(null);
+    gl.bindVertexArray(null);
+    return { vao, vb, ib, iCnt: m.iCnt };
+  };
+
+  const meshVaos = rawMeshes.map(buildMeshVao);
+
+  const swapMesh = (meshId, verts, idx, iCnt) => {
+    const old = meshVaos[meshId];
+    meshVaos[meshId] = buildMeshVao({ verts, idx, iCnt });
+    if (old) {
+      gl.deleteBuffer(old.vb);
+      gl.deleteBuffer(old.ib);
+      gl.deleteVertexArray(old.vao);
+    }
+  };
 
   const resize = () => {
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
@@ -630,10 +689,9 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
 
   const drawBuckets = (instView, meshOff, meshCnt) => {
     gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
-    for (let m = 0; m < 8; m++) {
+    for (let m = 0; m < meshVaos.length; m++) {
       const cnt = meshCnt[m];
       if (!cnt) continue;
-      // Upload this mesh bucket's slice at offset 0 (WebGL2 drawElementsInstanced has no baseInstance)
       const offFloats = meshOff[m] * 12;
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, instView.subarray(offFloats, offFloats + cnt * 12));
       gl.bindVertexArray(meshVaos[m].vao);
@@ -643,13 +701,11 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
 
   const uCopy = new Float32Array(80);
   const render = (uniformView, instView, instCount, meshOff, meshCnt) => {
-    // Patch shadow resolution uniform [70] to match 1024x1024 mobile shadow map
     uCopy.set(uniformView);
     uCopy[70] = SH_RES;
     gl.bindBuffer(gl.UNIFORM_BUFFER, ubo);
     gl.bufferSubData(gl.UNIFORM_BUFFER, 0, uCopy);
 
-    // PASS 1: 1024x1024 Directional Sun Shadow Map
     gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
     gl.viewport(0, 0, SH_RES, SH_RES);
     gl.enable(gl.DEPTH_TEST);
@@ -669,27 +725,23 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
     }
     gl.disable(gl.POLYGON_OFFSET_FILL);
 
-    // PASS 2: Full-Res PBR Scene (HDRI Sky + Gerstner Sea + Terrain + 8 Sculpted Meshes + ACES)
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clearColor(0.02, 0.03, 0.06, 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-    // Sky + Ocean
     gl.depthMask(false);
     gl.depthFunc(gl.ALWAYS);
     gl.useProgram(skyProg);
     gl.bindVertexArray(skyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-    // Terrain
     gl.depthMask(true);
     gl.depthFunc(gl.LESS);
     gl.useProgram(terrProg);
     gl.bindVertexArray(terrVao);
     gl.drawArrays(gl.TRIANGLES, 0, terrainVertCount);
 
-    // 8 Sculpted Pure Blood Meshes (Instanced)
     if (instCount > 0) {
       gl.useProgram(instProg);
       drawBuckets(instView, meshOff, meshCnt);
@@ -699,9 +751,10 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
 
   return {
     name: 'WEBGL2',
-    badge: 'PURE BLOOD 8-MESH PBR • NATIVE WEBGL2 GPU • 1K PCF SHADOWS',
-    tag: 'PBR+SHADOWS (WEBGL2)',
+    badge: 'PURE BLOOD BM3D 12-MESH PBR • NATIVE WEBGL2 GPU',
+    tag: 'BM3D+PBR (WEBGL2)',
     resize,
     render,
+    swapMesh,
   };
 }

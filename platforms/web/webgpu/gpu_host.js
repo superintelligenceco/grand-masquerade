@@ -1,10 +1,12 @@
 // THE GRAND MASQUERADE — Zero-Dependency Native WebGPU + Pure Blood WASM Host
-// 0 JS frameworks, 0 Three.js, 0 per-frame GC allocations:
-// Blood WASM runs 100% of the 3D Open-World Lebanon simulation & packs GPU buffers directly,
-// and WebGPU renders the entire 3D world in 3 native hardware draw calls at locked VSync FPS!
+// 0 JS frameworks, 0 Three.js, 0 JS mesh parsers, 0 per-frame GC allocations:
+// Blood WASM runs 100% of the 3D Open-World Lebanon simulation, parses high-poly BM3D meshes
+// (Ferrari 458, 11K-tri Soldier, G-Class SUV, Poly Haven Cliffs & Cafe), and packs GPU buffers directly!
 
 import { CinemaAudio } from './audio.js';
-import { createWebGL2Backend } from './webgl2_backend.js?v=8';
+import { createWebGL2Backend } from './webgl2_backend.js?v=9';
+
+const NUM_MESHES = 12;
 
 const REGIONS = [
   { id: 0, name: 'BEIRUT', sub: 'Corniche • Raouche • Palace of Justice', accent: '#f59e0b', mx: 0.34, my: 0.48 },
@@ -36,9 +38,9 @@ const WEAPONS = [
 const CAR_NAMES = [
   "ELIYA'S MATTE-BLACK G-CLASS",
   'LEBANESE DARAK CRUISER',
-  'BEIRUT CRIMSON GT',
+  'FERRARI 458 CRIMSON GT',
   'SYNDICATE ARMORED 4X4',
-  'BEIRUT CORNICHE TAXI',
+  'BEIRUT CORNICHE GT TAXI',
 ];
 
 const TIME_NAMES = ['BEIRUT GOLDEN HOUR', 'BEIRUT NEON NIGHT', 'MEDITERRANEAN DAWN', 'HIGH NOON CEDARS'];
@@ -53,25 +55,34 @@ const CUTSCENES = [
   ['ACT IV • RECKONING', 'FALL OF ELIYA CITADEL', 'TONY & ALI • BEIRUT WATERFRONT', 'His cartel lieutenants have fallen from Tyre to Tripoli. One obsidian glass skyscraper left in Beirut. Tonight, Tony and Ali end Eliya Goldratt’s masquerade.'],
 ];
 
+const BMESH_STREAMS = [
+  { meshId: 3, url: './assets/meshes/ferrari_body.bmesh?v=9' },
+  { meshId: 4, url: './assets/meshes/ferrari_wheel.bmesh?v=9' },
+  { meshId: 8, url: './assets/meshes/soldier.bmesh?v=9' },
+  { meshId: 9, url: './assets/meshes/suv_body.bmesh?v=9' },
+  { meshId: 2, url: './assets/meshes/cliff.bmesh?v=9' },
+  { meshId: 11, url: './assets/meshes/cafe.bmesh?v=9' },
+];
+
 const $ = (id) => document.getElementById(id);
 
 async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFloats, terrainVertCount, rawMeshes, onPbrReady) {
-  const ctx = canvas.getContext("webgpu");
+  const ctx = canvas.getContext('webgpu');
   if (!ctx) return null;
   const format = navigator.gpu.getPreferredCanvasFormat();
-  const HDR_FMT = "rgba16float";
+  const HDR_FMT = 'rgba16float';
 
   const texUsage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT;
-  const skyArrTex = device.createTexture({ size: [2048, 1024, 3], format: "rgba8unorm", usage: texUsage });
-  const diffArrTex = device.createTexture({ size: [512, 512, 8], format: "rgba8unorm", usage: texUsage });
-  const norArrTex = device.createTexture({ size: [512, 512, 8], format: "rgba8unorm", usage: texUsage });
-  const armArrTex = device.createTexture({ size: [512, 512, 8], format: "rgba8unorm", usage: texUsage });
+  const skyArrTex = device.createTexture({ size: [2048, 1024, 3], format: 'rgba8unorm', usage: texUsage });
+  const diffArrTex = device.createTexture({ size: [512, 512, 8], format: 'rgba8unorm', usage: texUsage });
+  const norArrTex = device.createTexture({ size: [512, 512, 8], format: 'rgba8unorm', usage: texUsage });
+  const armArrTex = device.createTexture({ size: [512, 512, 8], format: 'rgba8unorm', usage: texUsage });
 
   {
     const seedEnc = device.createCommandEncoder();
     const clearLayer = (tex, layer, c) => {
       seedEnc.beginRenderPass({
-        colorAttachments: [{ view: tex.createView({ baseArrayLayer: layer, arrayLayerCount: 1 }), loadOp: "clear", storeOp: "store", clearValue: c }],
+        colorAttachments: [{ view: tex.createView({ baseArrayLayer: layer, arrayLayerCount: 1 }), loadOp: 'clear', storeOp: 'store', clearValue: c }],
       }).end();
     };
     const skySeeds = [
@@ -83,7 +94,7 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
       { r: 0.18, g: 0.19, b: 0.21, a: 1 }, { r: 0.72, g: 0.63, b: 0.49, a: 1 },
       { r: 0.54, g: 0.45, b: 0.37, a: 1 }, { r: 0.76, g: 0.65, b: 0.55, a: 1 },
       { r: 0.49, g: 0.46, b: 0.42, a: 1 }, { r: 0.26, g: 0.35, b: 0.19, a: 1 },
-      { r: 0.85, g: 0.84, b: 0.81, a: 1 }, { r: 0.48, g: 0.49, b: 0.50, a: 1 },
+      { r: 0.42, g: 0.45, b: 0.48, a: 1 }, { r: 0.48, g: 0.49, b: 0.50, a: 1 },
     ];
     for (let i = 0; i < 3; i++) clearLayer(skyArrTex, i, skySeeds[i]);
     for (let i = 0; i < 8; i++) {
@@ -106,8 +117,9 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
         .catch(() => {});
 
     const wave1 = [
-      uploadOne("./assets/pbr/sky_sunset.jpg", skyArrTex, 0, 2048, 1024),
-      ...[0, 1, 4].flatMap((k) => [
+      uploadOne('./assets/pbr/sky_sunset.jpg', skyArrTex, 0, 2048, 1024),
+      uploadOne('./assets/pbr/mat6_diff.jpg?v=9', diffArrTex, 6, 512, 512),
+      ...[0, 1, 3, 4].flatMap((k) => [
         uploadOne(`./assets/pbr/mat${k}_diff.jpg`, diffArrTex, k, 512, 512),
         uploadOne(`./assets/pbr/mat${k}_nor.jpg`, norArrTex, k, 512, 512),
         uploadOne(`./assets/pbr/mat${k}_arm.jpg`, armArrTex, k, 512, 512),
@@ -115,9 +127,9 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
     ];
     Promise.all(wave1).then(() => {
       const wave2 = [
-        uploadOne("./assets/pbr/sky_day.jpg", skyArrTex, 1, 2048, 1024),
-        uploadOne("./assets/pbr/sky_night.jpg", skyArrTex, 2, 2048, 1024),
-        ...[2, 3, 5, 6, 7].flatMap((k) => [
+        uploadOne('./assets/pbr/sky_day.jpg', skyArrTex, 1, 2048, 1024),
+        uploadOne('./assets/pbr/sky_night.jpg', skyArrTex, 2, 2048, 1024),
+        ...[2, 5, 7].flatMap((k) => [
           uploadOne(`./assets/pbr/mat${k}_diff.jpg`, diffArrTex, k, 512, 512),
           uploadOne(`./assets/pbr/mat${k}_nor.jpg`, norArrTex, k, 512, 512),
           uploadOne(`./assets/pbr/mat${k}_arm.jpg`, armArrTex, k, 512, 512),
@@ -130,26 +142,35 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
   const SHADOW_RES = 2048;
   const shadowTex = device.createTexture({
     size: [SHADOW_RES, SHADOW_RES],
-    format: "depth32float",
+    format: 'depth32float',
     usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
   });
-  const shadowCmpSamp = device.createSampler({ compare: "less", magFilter: "linear", minFilter: "linear" });
-  const pbrSamp = device.createSampler({ addressModeU: "repeat", addressModeV: "repeat", magFilter: "linear", minFilter: "linear", mipmapFilter: "linear", maxAnisotropy: 8 });
-  const skySamp = device.createSampler({ addressModeU: "repeat", addressModeV: "clamp-to-edge", magFilter: "linear", minFilter: "linear" });
-  const linSamp = device.createSampler({ addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge", magFilter: "linear", minFilter: "linear" });
+  const shadowCmpSamp = device.createSampler({ compare: 'less', magFilter: 'linear', minFilter: 'linear' });
+  const pbrSamp = device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: 8 });
+  const skySamp = device.createSampler({ addressModeU: 'repeat', addressModeV: 'clamp-to-edge', magFilter: 'linear', minFilter: 'linear' });
+  const linSamp = device.createSampler({ addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', magFilter: 'linear', minFilter: 'linear' });
 
   const uniformBuf = device.createBuffer({ size: 80 * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const instanceBuf = device.createBuffer({ size: 2048 * 48, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
   const terrainBuf = device.createBuffer({ size: terrainFloats.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
   device.queue.writeBuffer(terrainBuf, 0, terrainFloats);
 
-  const gpuMeshes = rawMeshes.map((m) => {
-    const vBuf = device.createBuffer({ size: m.verts.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+  const uploadMesh = (m) => {
+    const vBuf = device.createBuffer({ size: Math.max(40, m.verts.byteLength), usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(vBuf, 0, m.verts);
-    const iBuf = device.createBuffer({ size: m.idx.byteLength, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
+    const iBuf = device.createBuffer({ size: Math.max(12, m.idx.byteLength), usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(iBuf, 0, m.idx);
     return { vBuf, iBuf, iCnt: m.iCnt };
-  });
+  };
+  const gpuMeshes = rawMeshes.map(uploadMesh);
+
+  const swapMesh = (meshId, verts, idx, iCnt) => {
+    const old = gpuMeshes[meshId];
+    gpuMeshes[meshId] = uploadMesh({ verts, idx, iCnt });
+    if (old) {
+      setTimeout(() => { old.vBuf.destroy(); old.iBuf.destroy(); }, 250);
+    }
+  };
 
   const postUBufH = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const postUBufV = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -163,15 +184,15 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
 
   const sceneBgl = device.createBindGroupLayout({
     entries: [
-      { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: "uniform" } },
-      { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "depth" } },
-      { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: { type: "comparison" } },
-      { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { viewDimension: "2d-array" } },
-      { binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: { viewDimension: "2d-array" } },
-      { binding: 5, visibility: GPUShaderStage.FRAGMENT, texture: { viewDimension: "2d-array" } },
-      { binding: 6, visibility: GPUShaderStage.FRAGMENT, sampler: { type: "filtering" } },
-      { binding: 7, visibility: GPUShaderStage.FRAGMENT, texture: { viewDimension: "2d-array" } },
-      { binding: 8, visibility: GPUShaderStage.FRAGMENT, sampler: { type: "filtering" } },
+      { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+      { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
+      { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'comparison' } },
+      { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { viewDimension: '2d-array' } },
+      { binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: { viewDimension: '2d-array' } },
+      { binding: 5, visibility: GPUShaderStage.FRAGMENT, texture: { viewDimension: '2d-array' } },
+      { binding: 6, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+      { binding: 7, visibility: GPUShaderStage.FRAGMENT, texture: { viewDimension: '2d-array' } },
+      { binding: 8, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
     ],
   });
   const sceneBg = device.createBindGroup({
@@ -180,18 +201,18 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
       { binding: 0, resource: { buffer: uniformBuf } },
       { binding: 1, resource: shadowTex.createView() },
       { binding: 2, resource: shadowCmpSamp },
-      { binding: 3, resource: diffArrTex.createView({ dimension: "2d-array" }) },
-      { binding: 4, resource: norArrTex.createView({ dimension: "2d-array" }) },
-      { binding: 5, resource: armArrTex.createView({ dimension: "2d-array" }) },
+      { binding: 3, resource: diffArrTex.createView({ dimension: '2d-array' }) },
+      { binding: 4, resource: norArrTex.createView({ dimension: '2d-array' }) },
+      { binding: 5, resource: armArrTex.createView({ dimension: '2d-array' }) },
       { binding: 6, resource: pbrSamp },
-      { binding: 7, resource: skyArrTex.createView({ dimension: "2d-array" }) },
+      { binding: 7, resource: skyArrTex.createView({ dimension: '2d-array' }) },
       { binding: 8, resource: skySamp },
     ],
   });
   const sceneLayout = device.createPipelineLayout({ bindGroupLayouts: [sceneBgl] });
 
   const shadowBgl = device.createBindGroupLayout({
-    entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } }],
+    entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform' } }],
   });
   const shadowBg = device.createBindGroup({ layout: shadowBgl, entries: [{ binding: 0, resource: { buffer: uniformBuf } }] });
   const shadowLayout = device.createPipelineLayout({ bindGroupLayouts: [shadowBgl] });
@@ -199,38 +220,39 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
   const terrainVLayout = {
     arrayStride: 36,
     attributes: [
-      { shaderLocation: 0, offset: 0, format: "float32x3" },
-      { shaderLocation: 1, offset: 12, format: "float32x3" },
-      { shaderLocation: 2, offset: 24, format: "float32x3" },
+      { shaderLocation: 0, offset: 0, format: 'float32x3' },
+      { shaderLocation: 1, offset: 12, format: 'float32x3' },
+      { shaderLocation: 2, offset: 24, format: 'float32x3' },
     ],
   };
   const instVLayouts = [
     {
-      arrayStride: 32,
+      arrayStride: 40,
       attributes: [
-        { shaderLocation: 0, offset: 0, format: "float32x3" },
-        { shaderLocation: 1, offset: 12, format: "float32x3" },
-        { shaderLocation: 2, offset: 24, format: "float32x2" },
+        { shaderLocation: 0, offset: 0, format: 'float32x3' },
+        { shaderLocation: 1, offset: 12, format: 'float32x3' },
+        { shaderLocation: 2, offset: 24, format: 'float32x2' },
+        { shaderLocation: 6, offset: 32, format: 'float32x2' },
       ],
     },
     {
       arrayStride: 48,
-      stepMode: "instance",
+      stepMode: 'instance',
       attributes: [
-        { shaderLocation: 3, offset: 0, format: "float32x4" },
-        { shaderLocation: 4, offset: 16, format: "float32x4" },
-        { shaderLocation: 5, offset: 32, format: "float32x4" },
+        { shaderLocation: 3, offset: 0, format: 'float32x4' },
+        { shaderLocation: 4, offset: 16, format: 'float32x4' },
+        { shaderLocation: 5, offset: 32, format: 'float32x4' },
       ],
     },
   ];
 
   const postBgl = device.createBindGroupLayout({
     entries: [
-      { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "uniform" } },
-      { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } },
-      { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } },
-      { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "depth" } },
-      { binding: 4, visibility: GPUShaderStage.FRAGMENT, sampler: { type: "filtering" } },
+      { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+      { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+      { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+      { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
+      { binding: 4, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
     ],
   });
   const postLayout = device.createPipelineLayout({ bindGroupLayouts: [postBgl] });
@@ -238,54 +260,54 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
   const [shadowTerrainPipe, shadowInstPipe, skyPipe, terrainPipe, instPipe, bloomExtractPipe, bloomBlurPipe, compositePipe] = await Promise.all([
     device.createRenderPipelineAsync({
       layout: shadowLayout,
-      vertex: { module: shaderMod, entryPoint: "shadow_terrain_vs", buffers: [terrainVLayout] },
-      primitive: { topology: "triangle-list", cullMode: "none" },
-      depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "less", depthBias: 2, depthBiasSlopeScale: 2.0 },
+      vertex: { module: shaderMod, entryPoint: 'shadow_terrain_vs', buffers: [terrainVLayout] },
+      primitive: { topology: 'triangle-list', cullMode: 'none' },
+      depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 2.0 },
     }),
     device.createRenderPipelineAsync({
       layout: shadowLayout,
-      vertex: { module: shaderMod, entryPoint: "shadow_inst_vs", buffers: instVLayouts },
-      primitive: { topology: "triangle-list", cullMode: "none" },
-      depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "less", depthBias: 2, depthBiasSlopeScale: 2.0 },
+      vertex: { module: shaderMod, entryPoint: 'shadow_inst_vs', buffers: instVLayouts },
+      primitive: { topology: 'triangle-list', cullMode: 'none' },
+      depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 2.0 },
     }),
     device.createRenderPipelineAsync({
       layout: sceneLayout,
-      vertex: { module: shaderMod, entryPoint: "sky_vs" },
-      fragment: { module: shaderMod, entryPoint: "sky_fs", targets: [{ format: HDR_FMT }] },
-      primitive: { topology: "triangle-list" },
-      depthStencil: { format: "depth24plus", depthWriteEnabled: false, depthCompare: "always" },
+      vertex: { module: shaderMod, entryPoint: 'sky_vs' },
+      fragment: { module: shaderMod, entryPoint: 'sky_fs', targets: [{ format: HDR_FMT }] },
+      primitive: { topology: 'triangle-list' },
+      depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'always' },
     }),
     device.createRenderPipelineAsync({
       layout: sceneLayout,
-      vertex: { module: shaderMod, entryPoint: "terrain_vs", buffers: [terrainVLayout] },
-      fragment: { module: shaderMod, entryPoint: "terrain_fs", targets: [{ format: HDR_FMT }] },
-      primitive: { topology: "triangle-list", cullMode: "none" },
-      depthStencil: { format: "depth24plus", depthWriteEnabled: true, depthCompare: "less" },
+      vertex: { module: shaderMod, entryPoint: 'terrain_vs', buffers: [terrainVLayout] },
+      fragment: { module: shaderMod, entryPoint: 'terrain_fs', targets: [{ format: HDR_FMT }] },
+      primitive: { topology: 'triangle-list', cullMode: 'none' },
+      depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
     }),
     device.createRenderPipelineAsync({
       layout: sceneLayout,
-      vertex: { module: shaderMod, entryPoint: "inst_vs", buffers: instVLayouts },
-      fragment: { module: shaderMod, entryPoint: "inst_fs", targets: [{ format: HDR_FMT }] },
-      primitive: { topology: "triangle-list", cullMode: "none" },
-      depthStencil: { format: "depth24plus", depthWriteEnabled: true, depthCompare: "less" },
+      vertex: { module: shaderMod, entryPoint: 'inst_vs', buffers: instVLayouts },
+      fragment: { module: shaderMod, entryPoint: 'inst_fs', targets: [{ format: HDR_FMT }] },
+      primitive: { topology: 'triangle-list', cullMode: 'none' },
+      depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
     }),
     device.createRenderPipelineAsync({
       layout: postLayout,
-      vertex: { module: postMod, entryPoint: "post_vs" },
-      fragment: { module: postMod, entryPoint: "bloom_extract_fs", targets: [{ format: HDR_FMT }] },
-      primitive: { topology: "triangle-list" },
+      vertex: { module: postMod, entryPoint: 'post_vs' },
+      fragment: { module: postMod, entryPoint: 'bloom_extract_fs', targets: [{ format: HDR_FMT }] },
+      primitive: { topology: 'triangle-list' },
     }),
     device.createRenderPipelineAsync({
       layout: postLayout,
-      vertex: { module: postMod, entryPoint: "post_vs" },
-      fragment: { module: postMod, entryPoint: "bloom_blur_fs", targets: [{ format: HDR_FMT }] },
-      primitive: { topology: "triangle-list" },
+      vertex: { module: postMod, entryPoint: 'post_vs' },
+      fragment: { module: postMod, entryPoint: 'bloom_blur_fs', targets: [{ format: HDR_FMT }] },
+      primitive: { topology: 'triangle-list' },
     }),
     device.createRenderPipelineAsync({
       layout: postLayout,
-      vertex: { module: postMod, entryPoint: "post_vs" },
-      fragment: { module: postMod, entryPoint: "composite_fs", targets: [{ format }] },
-      primitive: { topology: "triangle-list" },
+      vertex: { module: postMod, entryPoint: 'post_vs' },
+      fragment: { module: postMod, entryPoint: 'composite_fs', targets: [{ format }] },
+      primitive: { topology: 'triangle-list' },
     }),
   ]);
 
@@ -302,7 +324,7 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
     if (canvas.width !== w || canvas.height !== h || !hdrTex) {
       canvas.width = w;
       canvas.height = h;
-      ctx.configure({ device, format, alphaMode: "opaque" });
+      ctx.configure({ device, format, alphaMode: 'opaque' });
       if (hdrTex) hdrTex.destroy();
       if (depthTex) depthTex.destroy();
       if (bloomA) bloomA.destroy();
@@ -310,7 +332,7 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
       bw = Math.max(2, w >> 1);
       bh = Math.max(2, h >> 1);
       hdrTex = device.createTexture({ size: [w, h], format: HDR_FMT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
-      depthTex = device.createTexture({ size: [w, h], format: "depth24plus", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+      depthTex = device.createTexture({ size: [w, h], format: 'depth24plus', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
       bloomA = device.createTexture({ size: [bw, bh], format: HDR_FMT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
       bloomB = device.createTexture({ size: [bw, bh], format: HDR_FMT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
       const hdrV = hdrTex.createView(), depV = depthTex.createView(), bAV = bloomA.createView(), bBV = bloomB.createView();
@@ -334,76 +356,91 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
     device.queue.writeBuffer(postUBufC, 0, postDataC);
 
     const enc = device.createCommandEncoder();
-    const shPass = enc.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: shadowTex.createView(), depthLoadOp: "clear", depthStoreOp: "store", depthClearValue: 1.0 } });
+    const shPass = enc.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: shadowTex.createView(), depthLoadOp: 'clear', depthStoreOp: 'store', depthClearValue: 1.0 } });
     shPass.setBindGroup(0, shadowBg);
     shPass.setPipeline(shadowTerrainPipe);
     shPass.setVertexBuffer(0, terrainBuf);
     shPass.draw(terrainVertCount);
     shPass.setPipeline(shadowInstPipe);
     shPass.setVertexBuffer(1, instanceBuf);
-    for (let m = 0; m < 8; m++) {
+    for (let m = 0; m < NUM_MESHES; m++) {
       if (!meshCnt[m]) continue;
       shPass.setVertexBuffer(0, gpuMeshes[m].vBuf);
-      shPass.setIndexBuffer(gpuMeshes[m].iBuf, "uint32");
+      shPass.setIndexBuffer(gpuMeshes[m].iBuf, 'uint32');
       shPass.drawIndexed(gpuMeshes[m].iCnt, meshCnt[m], 0, 0, meshOff[m]);
     }
     shPass.end();
 
     const pass = enc.beginRenderPass({
-      colorAttachments: [{ view: hdrTex.createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0.02, g: 0.03, b: 0.06, a: 1 } }],
-      depthStencilAttachment: { view: depthTex.createView(), depthLoadOp: "clear", depthStoreOp: "store", depthClearValue: 1.0 },
+      colorAttachments: [{ view: hdrTex.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0.02, g: 0.03, b: 0.06, a: 1 } }],
+      depthStencilAttachment: { view: depthTex.createView(), depthLoadOp: 'clear', depthStoreOp: 'store', depthClearValue: 1.0 },
     });
     pass.setBindGroup(0, sceneBg);
     pass.setPipeline(skyPipe); pass.draw(3);
     pass.setPipeline(terrainPipe); pass.setVertexBuffer(0, terrainBuf); pass.draw(terrainVertCount);
     pass.setPipeline(instPipe); pass.setVertexBuffer(1, instanceBuf);
-    for (let m = 0; m < 8; m++) {
+    for (let m = 0; m < NUM_MESHES; m++) {
       if (!meshCnt[m]) continue;
       pass.setVertexBuffer(0, gpuMeshes[m].vBuf);
-      pass.setIndexBuffer(gpuMeshes[m].iBuf, "uint32");
+      pass.setIndexBuffer(gpuMeshes[m].iBuf, 'uint32');
       pass.drawIndexed(gpuMeshes[m].iCnt, meshCnt[m], 0, 0, meshOff[m]);
     }
     pass.end();
 
-    const bEx = enc.beginRenderPass({ colorAttachments: [{ view: bloomA.createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
+    const bEx = enc.beginRenderPass({ colorAttachments: [{ view: bloomA.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
     bEx.setPipeline(bloomExtractPipe); bEx.setBindGroup(0, bgExtract); bEx.draw(3); bEx.end();
-    const bH = enc.beginRenderPass({ colorAttachments: [{ view: bloomB.createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
+    const bH = enc.beginRenderPass({ colorAttachments: [{ view: bloomB.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
     bH.setPipeline(bloomBlurPipe); bH.setBindGroup(0, bgBlurH); bH.draw(3); bH.end();
-    const bV = enc.beginRenderPass({ colorAttachments: [{ view: bloomA.createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
+    const bV = enc.beginRenderPass({ colorAttachments: [{ view: bloomA.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
     bV.setPipeline(bloomBlurPipe); bV.setBindGroup(0, bgBlurV); bV.draw(3); bV.end();
-    const comp = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
+    const comp = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
     comp.setPipeline(compositePipe); comp.setBindGroup(0, bgComposite); comp.draw(3); comp.end();
     device.queue.submit([enc.finish()]);
   };
 
   return {
-    name: "WEBGPU",
-    badge: "PURE BLOOD 8-MESH PBR • 2K PCF SHADOWS • HDR BLOOM + SSAO",
-    tag: "PBR+SHADOWS+BLOOM",
+    name: 'WEBGPU',
+    badge: 'PURE BLOOD BM3D 12-MESH PBR • 2K SHADOWS • HDR BLOOM',
+    tag: 'BM3D+PBR+BLOOM',
     resize,
     render,
-    benchHooks: { device, HDR_FMT, format, postBgl, postUBufH, postUBufV, postUBufC, linSamp, shadowTex, shadowBg, shadowTerrainPipe, shadowInstPipe, terrainBuf, terrainVertCount, instanceBuf, gpuMeshes, sceneBg, skyPipe, terrainPipe, instPipe, bloomExtractPipe, bloomBlurPipe, compositePipe, uniformBuf },
+    swapMesh,
   };
+}
+
+function tryLockLandscape(forceFs = false) {
+  const isTouch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+  if (forceFs || isTouch) {
+    try {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      }
+    } catch (_) {}
+    try {
+      if (screen.orientation && screen.orientation.lock) {
+        screen.orientation.lock('landscape').catch(() => {});
+      }
+    } catch (_) {}
+  }
 }
 
 async function boot() {
   const tBoot0 = performance.now();
-  const canvas = $("viewport");
-  const minimap = $("minimap");
-  const mctx = minimap.getContext("2d");
+  const canvas = $('viewport');
+  const minimap = $('minimap');
+  const mctx = minimap.getContext('2d');
   const audio = new CinemaAudio();
-  const forceGL = new URLSearchParams(location.search).get("backend") === "webgl2";
+  const forceGL = new URLSearchParams(location.search).get('backend') === 'webgl2';
 
-  // 1. ZERO-WATERFALL PARALLEL BOOT:
-  // Stream-compile Pure Blood WASM + probe WebGPU adapter/device + fetch WGSL shaders in parallel!
-  const wasmResP = fetch("./surface.wasm?v=8");
+  // 1. ZERO-WATERFALL PARALLEL BOOT
+  const wasmResP = fetch('./surface.wasm?v=9');
   const wasmModP = WebAssembly.compileStreaming
-    ? WebAssembly.compileStreaming(wasmResP).catch(() => fetch("./surface.wasm?v=8").then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b)))
+    ? WebAssembly.compileStreaming(wasmResP).catch(() => fetch('./surface.wasm?v=9').then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b)))
     : wasmResP.then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b));
 
   const tryWebGPUDevice = async () => {
     if (forceGL || !navigator.gpu) return null;
-    for (const opts of [{ powerPreference: "high-performance" }, {}, { powerPreference: "low-power" }]) {
+    for (const opts of [{ powerPreference: 'high-performance' }, {}, { powerPreference: 'low-power' }]) {
       try {
         const adapter = await navigator.gpu.requestAdapter(opts);
         if (adapter) {
@@ -418,11 +455,10 @@ async function boot() {
   const [mod, device, wgslCode, postCode] = await Promise.all([
     wasmModP,
     tryWebGPUDevice(),
-    !forceGL && navigator.gpu ? fetch("./webgpu/shaders.wgsl?v=8").then((r) => r.text()) : Promise.resolve(""),
-    !forceGL && navigator.gpu ? fetch("./webgpu/post.wgsl?v=8").then((r) => r.text()) : Promise.resolve(""),
+    !forceGL && navigator.gpu ? fetch('./webgpu/shaders.wgsl?v=9').then((r) => r.text()) : Promise.resolve(''),
+    !forceGL && navigator.gpu ? fetch('./webgpu/post.wgsl?v=9').then((r) => r.text()) : Promise.resolve(''),
   ]);
 
-  // Instantiate Pure Blood WASM & sculpt terrain + all 8 3D meshes (~13ms total!)
   const imports = {};
   for (const imp of WebAssembly.Module.imports(mod)) {
     if (!imports[imp.module]) imports[imp.module] = {};
@@ -432,10 +468,7 @@ async function boot() {
   const e = inst.exports;
   const handle = e.gm3d_init();
 
-  const allocF32 = (count) => {
-    const ptr = e.blood_alloc(count * 4, 16) >>> 0;
-    return { ptr, count };
-  };
+  const allocF32 = (count) => ({ ptr: e.blood_alloc(count * 4, 16) >>> 0, count });
   const uScratch = allocF32(80);
   const iScratch = allocF32(2048 * 12);
   const mScratch = allocF32(260);
@@ -444,15 +477,16 @@ async function boot() {
   const terrainFloats = new Float32Array(e.memory.buffer, tScratch.ptr, terrainVertCount * 9).slice();
   e.blood_free(tScratch.ptr, tScratch.count * 4);
 
-  const vScratch = allocF32(4096 * 8);
-  const idxScratch = allocF32(12000);
+  // Instant Boot Fallback Meshes (10 floats/vert) built in Pure Blood (~10ms!)
+  const vScratch = allocF32(6144 * 10);
+  const idxScratch = allocF32(18000);
   const rawMeshes = [];
-  for (let m = 0; m < 8; m++) {
+  for (let m = 0; m < NUM_MESHES; m++) {
     const packed = e.gm3d_build_mesh(m, vScratch.ptr, vScratch.count, idxScratch.ptr, idxScratch.count);
     const vCnt = Number(packed >> 32n);
     const iCnt = Number(packed & 0xffffffffn);
     rawMeshes.push({
-      verts: new Float32Array(e.memory.buffer, vScratch.ptr, vCnt * 8).slice(),
+      verts: new Float32Array(e.memory.buffer, vScratch.ptr, vCnt * 10).slice(),
       idx: new Uint32Array(e.memory.buffer, idxScratch.ptr, iCnt).slice(),
       iCnt,
     });
@@ -462,13 +496,12 @@ async function boot() {
 
   const onPbrReady = () => { window.__gm_pbrReadyMs = +(performance.now() - tBoot0).toFixed(1); };
 
-  // 2. Boot Raw Native WebGPU (4-Pass HDR+Bloom+SSAO), seamlessly falling back to Raw Native WebGL2 on phones without WebGPU!
   let gpu = null;
   if (device && wgslCode && postCode) {
     try {
       gpu = await createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFloats, terrainVertCount, rawMeshes, onPbrReady);
     } catch (wgErr) {
-      console.warn("[THE GRAND MASQUERADE] WebGPU init fallback -> WebGL2:", wgErr);
+      console.warn('[THE GRAND MASQUERADE] WebGPU fallback -> WebGL2:', wgErr);
       gpu = null;
     }
   }
@@ -476,28 +509,68 @@ async function boot() {
     gpu = createWebGL2Backend(canvas, terrainFloats, terrainVertCount, rawMeshes, onPbrReady);
   }
   if (!gpu) {
-    $("blood-badge").textContent = "GPU REQUIRED • ENABLE WEBGPU OR WEBGL2";
-    $("fps-counter").textContent = "NO HARDWARE GPU AVAILABLE IN THIS BROWSER";
+    $('blood-badge').textContent = 'GPU REQUIRED • ENABLE WEBGPU OR WEBGL2';
     return;
   }
 
-  window.addEventListener("resize", () => gpu.resize());
-  $("blood-badge").textContent = gpu.badge;
+  window.addEventListener('resize', () => gpu.resize());
+  $('blood-badge').textContent = gpu.badge;
   window.__gm_backend = gpu.name;
+  window.__gm_meshesReady = 0;
 
-  // ── Input & UI Wiring ─────────────────────────────────────────────────────
+  // 2. NON-BLOCKING PURE BLOOD `BM3D` HIGH-POLY MESH STREAMER!
+  // Streams real Ferrari 458 (31K tris), 5-Spoke Wheels (7K tris), 11K-tri Rigged Soldier,
+  // Luxury SUV, Poly Haven Cliffs (8K tris) & Cafe Set (5K tris) and parses EVERY byte in Pure Blood WASM!
+  (async () => {
+    const rawCap = 640 * 1024;
+    const vCapFloats = 32768 * 10;
+    const iCapU32 = 120000;
+    const rawPtr = e.blood_alloc(rawCap, 16) >>> 0;
+    const vPtr = e.blood_alloc(vCapFloats * 4, 16) >>> 0;
+    const iPtr = e.blood_alloc(iCapU32 * 4, 16) >>> 0;
+    let ready = 0;
+    await Promise.all(
+      BMESH_STREAMS.map(async ({ meshId, url }) => {
+        try {
+          const resp = await fetch(url);
+          if (!resp.ok) return;
+          const bytes = new Uint8Array(await resp.arrayBuffer());
+          if (bytes.length > rawCap) return;
+          new Uint8Array(e.memory.buffer, rawPtr, bytes.length).set(bytes);
+          const packed = e.gm3d_parse_bmesh(rawPtr, bytes.length, vPtr, vCapFloats, iPtr, iCapU32);
+          const vCnt = Number(packed >> 32n);
+          const iCnt = Number(packed & 0xffffffffn);
+          if (vCnt > 0 && iCnt > 0) {
+            const verts = new Float32Array(e.memory.buffer, vPtr, vCnt * 10).slice();
+            const idx = new Uint32Array(e.memory.buffer, iPtr, iCnt).slice();
+            gpu.swapMesh(meshId, verts, idx, iCnt);
+            ready++;
+            window.__gm_meshesReady = ready;
+          }
+        } catch (err) {
+          console.warn('[BM3D stream]', url, err);
+        }
+      })
+    );
+    e.blood_free(rawPtr, rawCap);
+    e.blood_free(vPtr, vCapFloats * 4);
+    e.blood_free(iPtr, iCapU32 * 4);
+    window.__gm_meshesReadyMs = +(performance.now() - tBoot0).toFixed(1);
+  })();
+
+  // ── Input & PUBG-Minimal UI Wiring ────────────────────────────────────────
   const keys = {};
   let joyX = 0;
   let joyY = 0;
   let pendingCamDx = 0;
   let pendingCamDy = 0;
-  let pointerDrag = false;
-  let lastPx = 0;
-  let lastPy = 0;
   let firing = false;
+  let touchNitro = false;
 
   const stat = (f) => e.gm3d_stat(handle, f);
   const act = (cmd, arg = 0) => e.gm3d_action(handle, cmd, arg);
+  window.__gm_act = act;
+  window.__gm_stat = stat;
 
   function showBanner(title, sub, color = '#fbbf24') {
     const b = $('cinema-banner');
@@ -506,12 +579,13 @@ async function boot() {
     $('banner-sub').textContent = sub;
     b.classList.add('show');
     clearTimeout(showBanner._t);
-    showBanner._t = setTimeout(() => b.classList.remove('show'), 3200);
+    showBanner._t = setTimeout(() => b.classList.remove('show'), 2800);
   }
 
   function closeModals() {
     $('map-modal').classList.add('hidden');
     $('armory-modal').classList.add('hidden');
+    $('quick-drawer').classList.add('hidden');
   }
 
   function syncModeUI() {
@@ -530,44 +604,34 @@ async function boot() {
   }
 
   function refreshHud() {
-    const respect = stat(0);
     const cash = stat(1);
     const hp = stat(2);
     const wanted = Math.max(1, Math.min(5, stat(3)));
     const wid = stat(4);
-    const unlockedMask = stat(5);
     const rid = stat(7);
     const inCar = stat(9) === 1;
-    const carKind = stat(10);
     const speedKmh = stat(11);
     const op = stat(12);
+    const carProx = stat(21); // 0=none, 1=near car, 2=inside car
 
-    $('hud-respect').textContent = String(respect);
-    $('hud-rank').textContent = respect >= 2400 ? 'CEDAR KINGPIN' : respect >= 1500 ? 'BEKAA GHOST' : respect >= 800 ? 'BEIRUT ENFORCER' : respect >= 300 ? 'CORNICHE RUNNER' : 'FRAMED OUTCAST';
     $('hud-cash').textContent = `$${cash.toLocaleString()}`;
     $('hud-stars').textContent = '★'.repeat(wanted) + '☆'.repeat(5 - wanted);
     $('hud-hp-fill').style.width = `${Math.max(0, Math.min(100, (hp / 120) * 100))}%`;
     $('hud-op').textContent = op === 0 ? 'TONY' : 'ALI';
-    $('hud-weapon').textContent = WEAPONS[wid]?.name || 'MP5 SMG';
+    $('hud-weapon').textContent = WEAPONS[wid]?.short || 'MP5';
     const reg = REGIONS[rid] || REGIONS[0];
-    $('hud-region').textContent = reg.name;
-    $('hud-region-sub').textContent = inCar ? (CAR_NAMES[carKind] || 'VEHICLE') : reg.sub;
-    $('hud-speed').textContent = inCar ? `${speedKmh} KM/H` : 'ON FOOT';
-    $('btn-car').textContent = inCar ? 'EXIT CAR [E]' : 'DRIVE CAR [E]';
+    $('hud-region').textContent = inCar ? `${reg.name} • ${speedKmh} KM/H` : reg.name;
 
-    const bar = $('weapon-hotbar');
-    if (bar && bar.dataset.key !== `${wid}:${unlockedMask}`) {
-      bar.dataset.key = `${wid}:${unlockedMask}`;
-      bar.innerHTML = '';
-      for (const w of WEAPONS) {
-        const unl = ((unlockedMask >> w.id) & 1) !== 0;
-        const b = document.createElement('button');
-        b.className = `hot-slot ${wid === w.id ? 'active' : ''} ${unl ? '' : 'locked'}`;
-        b.textContent = `${w.id === 9 ? 0 : w.id + 1} ${w.short}`;
-        b.onclick = () => { act(6, w.id); refreshHud(); };
-        bar.appendChild(b);
-      }
-    }
+    // Crosshair hidden while driving; Fire button morphs to Nitro boost!
+    $('crosshair').classList.toggle('hidden', inCar);
+    const fBtn = $('btn-touch-fire');
+    fBtn.classList.toggle('nitro', inCar);
+    $('fire-lbl').textContent = inCar ? 'NITRO' : 'FIRE';
+
+    // Context Car button ONLY appears when near a vehicle or driving!
+    const cBtn = $('btn-car-ctx');
+    cBtn.classList.toggle('hidden', carProx === 0);
+    if (carProx > 0) $('car-ctx-lbl').textContent = inCar ? 'EXIT' : 'DRIVE';
   }
 
   function renderMapModal() {
@@ -612,25 +676,34 @@ async function boot() {
     }
   };
 
-  $('btn-play-story').onclick = () => { audio.unlock(); act(2, 0); syncModeUI(); };
-  $('btn-free-roam').onclick = () => { audio.unlock(); act(1, 0); syncModeUI(); refreshHud(); };
-  $('btn-cs-next').onclick = () => { act(3, 0); syncModeUI(); refreshHud(); };
-  $('btn-cs-skip').onclick = () => { act(1, 0); syncModeUI(); refreshHud(); };
-  $('btn-car').onclick = () => {
+  const toggleVehicle = () => {
     const res = act(4, 0);
-    showBanner(res > 0 ? CAR_NAMES[res - 1] : 'ON FOOT', res > 0 ? 'W/S DRIVE • A/D STEER • SHIFT NITRO' : 'COMBAT READY • ALL 10 WEAPONS', '#38bdf8');
+    showBanner(res > 0 ? CAR_NAMES[res - 1] : 'ON FOOT', res > 0 ? 'LEFT THUMB STEER • NITRO BOOST' : 'COMBAT READY', '#38bdf8');
     refreshHud();
   };
-  $('btn-map').onclick = () => toggleModal('map-modal');
-  $('btn-armory').onclick = () => toggleModal('armory-modal');
-  $('btn-time').onclick = () => { const p = act(8, 0); showBanner(TIME_NAMES[p] || 'SUNSET', 'NATIVE WEBGPU PHYSICAL SKY', '#fbbf24'); };
-  $('btn-op').onclick = () => { const op = act(9, 0); showBanner(op === 0 ? 'OPERATOR: TONY' : 'OPERATOR: ALI', op === 0 ? 'ARMOR & RPG SPECIALIST' : 'AGILE FLANKER & MARKSMAN', '#fbbf24'); refreshHud(); };
-  $('btn-story').onclick = () => { act(2, 0); syncModeUI(); };
-  $('btn-audio').onclick = () => { audio.unlock(); $('btn-audio').textContent = audio.toggleMute() ? 'AUDIO OFF' : 'AUDIO ON'; };
-  $('btn-unlock-all').onclick = () => { act(7, 0); renderArmoryModal(); refreshHud(); showBanner('ALL 10 WEAPONS UNLOCKED', 'RPG-7 EQUIPPED • PURE BLOOD ENGINE', '#4ade80'); };
+
+  $('btn-force-landscape').onclick = () => tryLockLandscape(true);
+  $('btn-play-story').onclick = () => { audio.unlock(); tryLockLandscape(false); act(2, 0); syncModeUI(); };
+  $('btn-free-roam').onclick = () => { audio.unlock(); tryLockLandscape(false); act(1, 0); syncModeUI(); refreshHud(); };
+  $('btn-cs-next').onclick = () => { act(3, 0); syncModeUI(); refreshHud(); };
+  $('btn-cs-skip').onclick = () => { act(1, 0); syncModeUI(); refreshHud(); };
+
+  $('radar-tap').onclick = () => toggleModal('map-modal');
+  $('weapon-tap').onclick = () => toggleModal('armory-modal');
+  $('btn-quick-menu').onclick = (ev) => { ev.stopPropagation(); $('quick-drawer').classList.toggle('hidden'); };
+  $('btn-q-map').onclick = () => toggleModal('map-modal');
+  $('btn-q-armory').onclick = () => toggleModal('armory-modal');
+  $('btn-q-time').onclick = () => { closeModals(); const p = act(8, 0); showBanner(TIME_NAMES[p] || 'SUNSET', 'ATMOSPHERE UPDATED', '#fbbf24'); };
+  $('btn-q-op').onclick = () => { closeModals(); const op = act(9, 0); showBanner(op === 0 ? 'TONY' : 'ALI', op === 0 ? 'ARMOR & RPG SPECIALIST' : 'AGILE MARKSMAN', '#fbbf24'); refreshHud(); };
+  $('btn-q-cam').onclick = () => { closeModals(); act(10, 0); showBanner('CAMERA UPDATED', '3RD-PERSON / TACTICAL / ACTION', '#38bdf8'); };
+  $('btn-q-story').onclick = () => { closeModals(); act(2, 0); syncModeUI(); };
+  $('btn-q-audio').onclick = () => { audio.unlock(); $('btn-q-audio').textContent = audio.toggleMute() ? 'AUDIO: OFF' : 'AUDIO: ON'; };
+  $('btn-unlock-all').onclick = () => { act(7, 0); renderArmoryModal(); refreshHud(); showBanner('ALL 10 WEAPONS UNLOCKED', 'RPG-7 EQUIPPED', '#4ade80'); };
   $('btn-close-map').onclick = closeModals;
   $('btn-close-armory').onclick = closeModals;
+  $('btn-car-ctx').onclick = (ev) => { ev.stopPropagation(); audio.unlock(); toggleVehicle(); };
 
+  // Keyboard (Desktop)
   window.addEventListener('keydown', (ev) => {
     const k = ev.key.toLowerCase();
     keys[k] = true;
@@ -638,72 +711,106 @@ async function boot() {
     const m = stat(8);
     if (m === 1 && (k === ' ' || k === 'enter')) { act(3, 0); syncModeUI(); refreshHud(); return; }
     if (m !== 2) return;
-    if (k === 'e') $('btn-car').click();
+    if (k === 'e') toggleVehicle();
     else if (k === 'm') toggleModal('map-modal');
     else if (k === 'b') toggleModal('armory-modal');
-    else if (k === 't') $('btn-time').click();
-    else if (k === 'c') $('btn-story').click();
-    else if (k === 'v') { act(10, 0); showBanner('CAMERA ANGLE UPDATED', '3RD-PERSON / TACTICAL / ACTION', '#38bdf8'); }
-    else if (k === 'tab') { ev.preventDefault(); $('btn-op').click(); }
+    else if (k === 't') $('btn-q-time').click();
+    else if (k === 'c') $('btn-q-story').click();
+    else if (k === 'v') $('btn-q-cam').click();
+    else if (k === 'tab') { ev.preventDefault(); $('btn-q-op').click(); }
     else if (k >= '1' && k <= '9') { act(6, parseInt(k, 10) - 1); refreshHud(); }
     else if (k === '0') { act(6, 9); refreshHud(); }
   });
   window.addEventListener('keyup', (ev) => { keys[ev.key.toLowerCase()] = false; });
 
-  canvas.addEventListener('pointerdown', (ev) => {
+  // ── PUBG-Style Invisible Left Floating Thumbstick + Right Free-Look Camera ──
+  const joyZone = $('joy-zone');
+  const lookZone = $('look-zone');
+  const floatJoy = $('float-joy');
+  const floatKnob = $('float-knob');
+  let joyPid = null, joyOriginX = 0, joyOriginY = 0;
+  let lookPid = null, lookLastX = 0, lookLastY = 0;
+
+  joyZone.addEventListener('pointerdown', (ev) => {
     audio.unlock();
-    if (stat(8) !== 2) return;
-    pointerDrag = true;
-    lastPx = ev.clientX;
-    lastPy = ev.clientY;
-    if (ev.button === 0 && stat(9) === 0) firing = true;
+    $('quick-drawer').classList.add('hidden');
+    if (stat(8) !== 2 || joyPid !== null) return;
+    joyPid = ev.pointerId;
+    joyOriginX = ev.clientX;
+    joyOriginY = ev.clientY;
+    floatJoy.style.left = `${joyOriginX}px`;
+    floatJoy.style.top = `${joyOriginY}px`;
+    floatKnob.style.transform = '';
+    floatJoy.classList.add('active');
+    try { joyZone.setPointerCapture(ev.pointerId); } catch (_) {}
   });
-  window.addEventListener('pointermove', (ev) => {
-    if (!pointerDrag) return;
-    pendingCamDx += (ev.clientX - lastPx) * 0.0045;
-    pendingCamDy += (ev.clientY - lastPy) * 0.0032;
-    lastPx = ev.clientX;
-    lastPy = ev.clientY;
+  joyZone.addEventListener('pointermove', (ev) => {
+    if (ev.pointerId !== joyPid) return;
+    const dx = (ev.clientX - joyOriginX) / 42;
+    const dy = (ev.clientY - joyOriginY) / 42;
+    const m = Math.hypot(dx, dy);
+    joyX = m > 1 ? dx / m : dx;
+    joyY = m > 1 ? dy / m : dy;
+    floatKnob.style.transform = `translate(${joyX * 32}px, ${joyY * 32}px)`;
   });
-  window.addEventListener('pointerup', () => { pointerDrag = false; firing = false; });
+  const endJoy = (ev) => {
+    if (ev.pointerId !== joyPid) return;
+    joyPid = null;
+    joyX = 0;
+    joyY = 0;
+    floatJoy.classList.remove('active');
+    floatKnob.style.transform = '';
+  };
+  joyZone.addEventListener('pointerup', endJoy);
+  joyZone.addEventListener('pointercancel', endJoy);
+
+  lookZone.addEventListener('pointerdown', (ev) => {
+    audio.unlock();
+    $('quick-drawer').classList.add('hidden');
+    if (stat(8) !== 2 || lookPid !== null) return;
+    lookPid = ev.pointerId;
+    lookLastX = ev.clientX;
+    lookLastY = ev.clientY;
+    if (ev.pointerType === 'mouse' && ev.button === 0 && stat(9) === 0) firing = true;
+    try { lookZone.setPointerCapture(ev.pointerId); } catch (_) {}
+  });
+  lookZone.addEventListener('pointermove', (ev) => {
+    if (ev.pointerId !== lookPid) return;
+    pendingCamDx += (ev.clientX - lookLastX) * 0.0046;
+    pendingCamDy += (ev.clientY - lookLastY) * 0.0032;
+    lookLastX = ev.clientX;
+    lookLastY = ev.clientY;
+  });
+  const endLook = (ev) => {
+    if (ev.pointerId !== lookPid) return;
+    lookPid = null;
+    if (ev.pointerType === 'mouse') firing = false;
+  };
+  lookZone.addEventListener('pointerup', endLook);
+  lookZone.addEventListener('pointercancel', endLook);
   canvas.addEventListener('contextmenu', (ev) => ev.preventDefault());
 
-  // Mobile touch joystick & fire
-  const joyBase = $('touch-joy');
-  const joyKnob = $('touch-knob');
-  if (joyBase) {
-    let ja = false;
-    const upd = (ev) => {
-      const r = joyBase.getBoundingClientRect();
-      const dx = (ev.clientX - (r.left + r.width / 2)) / (r.width * 0.42);
-      const dy = (ev.clientY - (r.top + r.height / 2)) / (r.height * 0.42);
-      const m = Math.hypot(dx, dy);
-      joyX = m > 1 ? dx / m : dx;
-      joyY = m > 1 ? dy / m : dy;
-      joyKnob.style.transform = `translate(${joyX * 28}px, ${joyY * 28}px)`;
-    };
-    joyBase.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); ja = true; audio.unlock(); upd(ev); });
-    window.addEventListener('pointermove', (ev) => { if (ja) upd(ev); });
-    window.addEventListener('pointerup', () => { ja = false; joyX = 0; joyY = 0; joyKnob.style.transform = ''; });
-  }
-  $('btn-touch-fire')?.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); firing = true; audio.unlock(); });
-  $('btn-touch-fire')?.addEventListener('pointerup', () => { firing = false; });
+  // Fire / Nitro Circular Right-Thumb Button
+  const fireBtn = $('btn-touch-fire');
+  fireBtn.addEventListener('pointerdown', (ev) => {
+    ev.stopPropagation();
+    audio.unlock();
+    if (stat(9) === 1) touchNitro = true; else firing = true;
+    try { fireBtn.setPointerCapture(ev.pointerId); } catch (_) {}
+  });
+  const endFire = () => { firing = false; touchNitro = false; };
+  fireBtn.addEventListener('pointerup', endFire);
+  fireBtn.addEventListener('pointercancel', endFire);
 
-  // ── Live Rotating GPS Minimap (drawn from Blood WASM state) ───────────────
+  // ── Live Rotating GPS Minimap ─────────────────────────────────────────────
   const coastX = (z) => -155 + z * -0.055 + Math.sin(z * 0.0042) * 34 + Math.cos(z * 0.011) * 14;
   function drawMinimap() {
-    const w = minimap.width;
-    const h = minimap.height;
-    const cx = w * 0.5;
-    const cy = h * 0.5;
-    const px = stat(18);
-    const pz = stat(19);
-    const rot = stat(20) * 0.001;
-    const cs = Math.cos(rot);
-    const sn = Math.sin(rot);
+    const w = minimap.width, h = minimap.height;
+    const cx = w * 0.5, cy = h * 0.5;
+    const px = stat(18), pz = stat(19), rot = stat(20) * 0.001;
+    const cs = Math.cos(rot), sn = Math.sin(rot);
     const toM = (wx, wz) => {
-      const dx = (wx - px) * 0.24;
-      const dz = (wz - pz) * 0.24;
+      const dx = (wx - px) * 0.24, dz = (wz - pz) * 0.24;
       return [cx + (dx * cs - dz * sn), cy + (dx * sn + dz * cs)];
     };
 
@@ -731,18 +838,17 @@ async function boot() {
       const base = 30 + i * 3;
       const [mx, my] = toM(mView[base], mView[base + 1]);
       mctx.fillStyle = mView[base + 2] > 0.5 ? '#ff1e45' : '#f87171';
-      mctx.beginPath(); mctx.arc(mx, my, mView[base + 2] > 0.5 ? 4.8 : 2.6, 0, Math.PI * 2); mctx.fill();
+      mctx.beginPath(); mctx.arc(mx, my, mView[base + 2] > 0.5 ? 4.4 : 2.4, 0, Math.PI * 2); mctx.fill();
     }
     mctx.fillStyle = '#fff';
-    mctx.beginPath(); mctx.moveTo(cx, cy - 7); mctx.lineTo(cx + 5, cy + 6); mctx.lineTo(cx, cy + 3); mctx.lineTo(cx - 5, cy + 6); mctx.closePath(); mctx.fill();
+    mctx.beginPath(); mctx.moveTo(cx, cy - 6); mctx.lineTo(cx + 4.5, cy + 5); mctx.lineTo(cx, cy + 2.5); mctx.lineTo(cx - 4.5, cy + 5); mctx.closePath(); mctx.fill();
   }
 
-  // ── 60/120/144+ FPS Pure Blood WASM + 3-Draw-Call Native WebGPU Loop ──────
+  // ── 60/120+ FPS Pure Blood WASM + Raw Native GPU Loop ─────────────────────
   let lastNow = performance.now();
-  let fpsFrames = 0;
-  let fpsAccumMs = 0;
-  let cpuAccumMs = 0;
-  let hudTick = 0;
+  let fpsFrames = 0, fpsAccumMs = 0, hudTick = 0;
+  const meshOff = new Uint32Array(NUM_MESHES);
+  const meshCnt = new Uint32Array(NUM_MESHES);
 
   function frame(now) {
     requestAnimationFrame(frame);
@@ -755,10 +861,8 @@ async function boot() {
       ((keys['s'] || keys['arrowdown']) ? 2 : 0) |
       ((keys['a'] || keys['arrowleft']) ? 4 : 0) |
       ((keys['d'] || keys['arrowright']) ? 8 : 0) |
-      (keys['shift'] ? 16 : 0);
+      ((keys['shift'] || touchNitro) ? 16 : 0);
 
-    const tCpu0 = performance.now();
-    // 1. PURE BLOOD WASM 3D TICK (@budget max_heap_allocs: 0!)
     const instCount = e.gm3d_step(
       handle, dt, kMask, joyX, joyY, pendingCamDx, pendingCamDy,
       canvas.width / Math.max(1, canvas.height),
@@ -767,21 +871,16 @@ async function boot() {
     pendingCamDx = 0;
     pendingCamDy = 0;
 
-    // 2. Zero-Copy Upload straight from Blood WASM linear memory -> Active GPU Backend (WebGPU or WebGL2)!
     e.gm3d_copy_uniforms(handle, uScratch.ptr, uScratch.count);
     e.gm3d_copy_instances(handle, iScratch.ptr, iScratch.count);
     const uniformView = new Float32Array(e.memory.buffer, uScratch.ptr, 80);
     const instView = new Float32Array(e.memory.buffer, iScratch.ptr, Math.max(1, instCount) * 12);
-    const meshOff = [0, 0, 0, 0, 0, 0, 0, 0];
-    const meshCnt = [0, 0, 0, 0, 0, 0, 0, 0];
-    for (let m = 0; m < 8; m++) {
+    for (let m = 0; m < NUM_MESHES; m++) {
       meshOff[m] = e.gm3d_mesh_offset(handle, m) >>> 0;
       meshCnt[m] = e.gm3d_mesh_count(handle, m) >>> 0;
     }
-    const cpuMs = performance.now() - tCpu0;
     gpu.render(uniformView, instView, instCount, meshOff, meshCnt, now);
 
-    // Audio SFX + Banner events from Blood WASM
     const sfx = stat(15);
     if (sfx) {
       if (sfx & 32) audio.playExplosion();
@@ -790,7 +889,7 @@ async function boot() {
       else if (sfx & 8192) audio.playCutsceneSting();
       else if (sfx & 31) audio.playWeapon(stat(4));
     }
-    audio.updateEngine(stat(9) === 1, stat(11) / 220, !!keys['shift']);
+    audio.updateEngine(stat(9) === 1, stat(11) / 220, !!(keys['shift'] || touchNitro));
 
     const bCode = stat(16);
     if (bCode) {
@@ -798,96 +897,32 @@ async function boot() {
       const r = REGIONS[bArg] || REGIONS[0];
       if (bCode === 1) showBanner(`ENTERING ${r.name}`, r.sub, r.accent);
       else if (bCode === 2) showBanner(`${r.name} LIBERATED`, 'RESPECT BOOSTED • NEW WEAPON UNLOCKED', '#4ade80');
-      else if (bCode === 3) showBanner('ELIYA GOLDRATT DEFEATED', 'LEBANON IS FREE • ALL SYNDICATES SHATTERED', '#ff2e55');
-      else if (bCode === 4) showBanner('WASTED', 'RESPECT DROPPED (BLOOD PKG/VERIFY) • RESPAWNED', '#ef4444');
+      else if (bCode === 3) showBanner('THE MASQUERADE ENDS', 'ELIYA GOLDRATT DEFEATED', '#fbbf24');
+      else if (bCode === 4) showBanner('WASTED', 'RESPAWNED AT BEIRUT CORNICHE', '#f43f5e');
     }
 
-    // Live FPS & Blood WASM CPU Telemetry Counter (updates every 0.35s)
-    fpsFrames += 1;
-    fpsAccumMs += dtMs;
-    cpuAccumMs += cpuMs;
-    if (fpsAccumMs >= 350) {
-      const fps = Math.round((fpsFrames * 1000) / fpsAccumMs);
-      const avgCpu = (cpuAccumMs / fpsFrames).toFixed(2);
-      const el = $('fps-counter');
-      if (el) el.textContent = `${fps} FPS • ${avgCpu}ms BLOOD • ${instCount} INST • ${gpu.tag}`;
-      fpsFrames = 0;
-      fpsAccumMs = 0;
-      cpuAccumMs = 0;
-    }
-
-    hudTick += 1;
-    if (stat(8) === 2 && (hudTick % 4 === 0)) {
+    if ((++hudTick & 3) === 0 && stat(8) === 2) {
       refreshHud();
       drawMinimap();
     }
-  }
 
-  if (gpu.benchHooks) {
-    const H = gpu.benchHooks;
-    window.__gm_bench = async (n = 120, syncEach = false, w = 1920, h = 1080) => {
-      const bwT = w >> 1, bhT = h >> 1;
-      const hT = H.device.createTexture({ size: [w, h], format: H.HDR_FMT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
-      const dT = H.device.createTexture({ size: [w, h], format: "depth24plus", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
-      const aT = H.device.createTexture({ size: [bwT, bhT], format: H.HDR_FMT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
-      const bT = H.device.createTexture({ size: [bwT, bhT], format: H.HDR_FMT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
-      const oT = H.device.createTexture({ size: [w, h], format: H.format, usage: GPUTextureUsage.RENDER_ATTACHMENT });
-      const hV = hT.createView(), dV = dT.createView(), aV = aT.createView(), bV = bT.createView(), oV = oT.createView(), shV = H.shadowTex.createView();
-      const gEx = H.device.createBindGroup({ layout: H.postBgl, entries: [{ binding: 0, resource: { buffer: H.postUBufH } }, { binding: 1, resource: hV }, { binding: 2, resource: hV }, { binding: 3, resource: dV }, { binding: 4, resource: H.linSamp }]});
-      const gH  = H.device.createBindGroup({ layout: H.postBgl, entries: [{ binding: 0, resource: { buffer: H.postUBufH } }, { binding: 1, resource: aV }, { binding: 2, resource: hV }, { binding: 3, resource: dV }, { binding: 4, resource: H.linSamp }]});
-      const gV  = H.device.createBindGroup({ layout: H.postBgl, entries: [{ binding: 0, resource: { buffer: H.postUBufV } }, { binding: 1, resource: bV }, { binding: 2, resource: hV }, { binding: 3, resource: dV }, { binding: 4, resource: H.linSamp }]});
-      const gC  = H.device.createBindGroup({ layout: H.postBgl, entries: [{ binding: 0, resource: { buffer: H.postUBufC } }, { binding: 1, resource: hV }, { binding: 2, resource: aV }, { binding: 3, resource: dV }, { binding: 4, resource: H.linSamp }]});
-      H.device.pushErrorScope("validation");
-      let totalCpu = 0, lastInst = 0;
-      const t0 = performance.now();
-      for (let i = 0; i < n; i++) {
-        const c0 = performance.now();
-        lastInst = e.gm3d_step(handle, 0.016, 0, 0, 0, 0, 0, w / h, 0) >>> 0;
-        e.gm3d_copy_uniforms(handle, uScratch.ptr, uScratch.count);
-        e.gm3d_copy_instances(handle, iScratch.ptr, iScratch.count);
-        H.device.queue.writeBuffer(H.uniformBuf, 0, new Float32Array(e.memory.buffer, uScratch.ptr, 80));
-        if (lastInst > 0) H.device.queue.writeBuffer(H.instanceBuf, 0, new Float32Array(e.memory.buffer, iScratch.ptr, lastInst * 12));
-        const mO = [], mC = [];
-        for (let m = 0; m < 8; m++) { mO[m] = e.gm3d_mesh_offset(handle, m) >>> 0; mC[m] = e.gm3d_mesh_count(handle, m) >>> 0; }
-        totalCpu += performance.now() - c0;
-        const enc = H.device.createCommandEncoder();
-        const sp = enc.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: shV, depthLoadOp: "clear", depthStoreOp: "store", depthClearValue: 1.0 } });
-        sp.setBindGroup(0, H.shadowBg); sp.setPipeline(H.shadowTerrainPipe); sp.setVertexBuffer(0, H.terrainBuf); sp.draw(H.terrainVertCount);
-        sp.setPipeline(H.shadowInstPipe); sp.setVertexBuffer(1, H.instanceBuf);
-        for (let m = 0; m < 8; m++) { if (!mC[m]) continue; sp.setVertexBuffer(0, H.gpuMeshes[m].vBuf); sp.setIndexBuffer(H.gpuMeshes[m].iBuf, "uint32"); sp.drawIndexed(H.gpuMeshes[m].iCnt, mC[m], 0, 0, mO[m]); }
-        sp.end();
-        const p2 = enc.beginRenderPass({ colorAttachments: [{ view: hV, loadOp: "clear", storeOp: "store", clearValue: { r: 0.02, g: 0.03, b: 0.06, a: 1 } }], depthStencilAttachment: { view: dV, depthLoadOp: "clear", depthStoreOp: "store", depthClearValue: 1.0 } });
-        p2.setBindGroup(0, H.sceneBg); p2.setPipeline(H.skyPipe); p2.draw(3); p2.setPipeline(H.terrainPipe); p2.setVertexBuffer(0, H.terrainBuf); p2.draw(H.terrainVertCount);
-        p2.setPipeline(H.instPipe); p2.setVertexBuffer(1, H.instanceBuf);
-        for (let m = 0; m < 8; m++) { if (!mC[m]) continue; p2.setVertexBuffer(0, H.gpuMeshes[m].vBuf); p2.setIndexBuffer(H.gpuMeshes[m].iBuf, "uint32"); p2.drawIndexed(H.gpuMeshes[m].iCnt, mC[m], 0, 0, mO[m]); }
-        p2.end();
-        const pE = enc.beginRenderPass({ colorAttachments: [{ view: aV, loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }] }); pE.setPipeline(H.bloomExtractPipe); pE.setBindGroup(0, gEx); pE.draw(3); pE.end();
-        const pH = enc.beginRenderPass({ colorAttachments: [{ view: bV, loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }] }); pH.setPipeline(H.bloomBlurPipe); pH.setBindGroup(0, gH); pH.draw(3); pH.end();
-        const pV = enc.beginRenderPass({ colorAttachments: [{ view: aV, loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }] }); pV.setPipeline(H.bloomBlurPipe); pV.setBindGroup(0, gV); pV.draw(3); pV.end();
-        const pC = enc.beginRenderPass({ colorAttachments: [{ view: oV, loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }] }); pC.setPipeline(H.compositePipe); pC.setBindGroup(0, gC); pC.draw(3); pC.end();
-        H.device.queue.submit([enc.finish()]);
-        if (syncEach) await H.device.queue.onSubmittedWorkDone();
-      }
-      await H.device.queue.onSubmittedWorkDone();
-      const totalMs = performance.now() - t0;
-      const valErr = await H.device.popErrorScope();
-      hT.destroy(); dT.destroy(); aT.destroy(); bT.destroy(); oT.destroy();
-      return { res: `${w}x${h}`, frames: n, syncEach, totalMs: +totalMs.toFixed(2), gpuFps: +(n * 1000 / totalMs).toFixed(1), msPerFrame: +(totalMs / n).toFixed(2), bloodCpuMs: +(totalCpu / n).toFixed(3), instCount: lastInst, validationError: valErr ? valErr.message : null };
-    };
+    fpsFrames++;
+    fpsAccumMs += dtMs;
+    if (fpsAccumMs >= 500) {
+      window.__gm_fps = Math.round((fpsFrames * 1000) / fpsAccumMs);
+      fpsFrames = 0;
+      fpsAccumMs = 0;
+    }
   }
 
   syncModeUI();
   refreshHud();
   window.__gm_bootMs = +(performance.now() - tBoot0).toFixed(1);
-  const fc = $("fps-counter");
-  if (fc) fc.textContent = `BOOTED IN ${window.__gm_bootMs}ms • PURE BLOOD + ${gpu.name}`;
   frame(performance.now());
 }
 
 boot().catch((err) => {
-  console.error('[THE GRAND MASQUERADE WebGPU]', err);
+  console.error('[THE GRAND MASQUERADE]', err);
   const el = $('blood-badge');
   if (el) el.textContent = `BOOT ERROR: ${err?.message || err}`;
-  const fc = $('fps-counter');
-  if (fc) fc.textContent = `BOOT ERROR: ${err?.message || err}`;
 });

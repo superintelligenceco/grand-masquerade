@@ -1,4 +1,5 @@
 // THE GRAND MASQUERADE — Raw Native WebGPU Photoreal PBR + 2048x2048 PCF Shadow Map +
+// Pure Blood BM3D High-Poly Meshes (Ferrari 458, 11K-Tri Tactical Soldier, Photogrammetry Cliffs) +
 // Real Poly Haven Photogrammetry Normal/ARM/Diffuse + Real Photographed HDRI Sky + 3D Gerstner Ocean.
 // ZERO Three.js / ZERO WebGL / ZERO vendor JS bloat. Driven 100% by Pure Blood WASM!
 
@@ -54,7 +55,6 @@ fn sample_hdri_sky(dir_in: vec3f) -> vec3f {
     tint = vec3f(1.00, 1.02, 1.05);
   }
   let srgb = textureSampleLevel(sky_tex, sky_samp, vec2f(u_eq, v_eq), layer, 0.0).rgb;
-  // Decode sRGB -> pseudo-HDR radiance with sun-side boost
   let lin = pow(max(srgb, vec3f(0.0005)), vec3f(2.2));
   let hdr = lin * gain * tint * (1.0 + pow(max(lin.r, max(lin.g, lin.b)), 2.4) * 2.2);
   return hdr;
@@ -62,10 +62,10 @@ fn sample_hdri_sky(dir_in: vec3f) -> vec3f {
 
 fn sun_color_hdr() -> vec3f {
   let p = i32(u.sun_dir.w + 0.5);
-  if (p == 1) { return vec3f(0.45, 0.62, 1.05) * 1.1; }   // Moonlight
-  if (p == 2) { return vec3f(1.00, 0.68, 0.52) * 3.8; }   // Dawn
-  if (p == 3) { return vec3f(1.00, 0.97, 0.90) * 4.4; }   // Noon
-  return vec3f(1.00, 0.62, 0.30) * 4.2;                   // Golden Hour Beirut Sunset
+  if (p == 1) { return vec3f(0.45, 0.62, 1.05) * 1.1; }
+  if (p == 2) { return vec3f(1.00, 0.68, 0.52) * 3.8; }
+  if (p == 3) { return vec3f(1.00, 0.97, 0.90) * 4.4; }
+  return vec3f(1.00, 0.62, 0.30) * 4.2;
 }
 
 fn fog_color_hdr() -> vec3f {
@@ -95,7 +95,6 @@ const POISSON16 = array<vec2f, 16>(
 fn sample_shadow_pcf(wp: vec3f, N: vec3f) -> f32 {
   let L = normalize(u.sun_dir.xyz);
   let ndl = max(dot(N, L), 0.0);
-  // Normal-offset bias eliminates shadow acne without peter-panning
   let biased = wp + N * (0.14 + 0.28 * (1.0 - ndl));
   let lc = u.light_vp * vec4f(biased, 1.0);
   let uv = vec2f(lc.x * 0.5 + 0.5, 0.5 - lc.y * 0.5);
@@ -109,7 +108,6 @@ fn sample_shadow_pcf(wp: vec3f, N: vec3f) -> f32 {
   }
   let pcf = sum * (1.0 / 16.0);
   if (!in_bounds) { return 1.0; }
-  // Smoothly fade shadow edge near cascade boundary
   let edge = max(abs(uv.x - 0.5), abs(uv.y - 0.5));
   let fade = smoothstep(0.49, 0.43, edge);
   return mix(1.0, pcf, fade);
@@ -164,7 +162,7 @@ fn apply_pbr_lighting(
   let env_spec_raw = sample_hdri_sky(R);
   let env_spec = mix(env_spec_raw, env_diff * 1.4, rough * rough);
   let fresnel_ibl = f0 + (max(vec3f(1.0 - rough), f0) - f0) * pow(1.0 - ndv, 5.0);
-  col += (ibl_diff + env_spec * fresnel_ibl * 0.85) * ao;
+  col += (ibl_diff + env_spec * fresnel_ibl * 0.92) * ao;
 
   // 1. Darak Cruiser Alternating Red/Blue Strobe Point Light
   let sd = u.siren_pos.xyz - wp;
@@ -209,7 +207,6 @@ fn apply_pbr_lighting(
     }
   }
 
-  // Add HDR Emissive (values > 1.0 bloom cleanly in Post Pass!)
   col += emissive;
 
   // Atmospheric Distance Scattering (Mediterranean Coastal Aerial Perspective)
@@ -221,12 +218,13 @@ fn apply_pbr_lighting(
   return col;
 }
 
-// ── Helper: Rotate local position/normal for instance (with optional wheel spin!) ──
+// ── Helper: Instance Transform + Wheel Spin + Palm Sway + Rigged Soldier Limb Animation! ──
 fn xform_instance(
-  local_pos: vec3f, local_n: vec3f,
+  local_pos: vec3f, local_n: vec3f, lmeta: vec2f,
   pos_rot: vec4f, scl_mm: vec4f, col_em: vec4f
 ) -> array<vec3f, 2> {
   let mesh_id = i32(floor(scl_mm.w / 16.0 + 0.001));
+  let limb_id = i32(floor(lmeta.x / 16.0 + 0.001));
   var lp = local_pos;
   var ln = local_n;
 
@@ -245,6 +243,24 @@ fn xform_instance(
     let sway = sin(t * 1.9 + ph) * 0.045 * max(0.0, lp.y + 0.35);
     lp.x += sway;
     lp.z += cos(t * 1.5 + ph) * 0.03 * max(0.0, lp.y + 0.35);
+  }
+  // Real-time Mixamo Bone-Region Limb Animation for 11,376-Tri Tactical Soldier!
+  if (mesh_id == 8 && limb_id > 0) {
+    let sw = col_em.w;
+    var ang = 0.0;
+    var piv_y = 0.02;
+    if (limb_id == 1) { ang = sw; piv_y = 0.02; }
+    else if (limb_id == 2) { ang = -sw; piv_y = 0.02; }
+    else if (limb_id == 3) { ang = -sw * 0.65; piv_y = 0.25; }
+    else if (limb_id == 4) { ang = sw * 0.65; piv_y = 0.25; }
+    let w_blend = clamp((piv_y - lp.y) * 5.0, 0.0, 1.0);
+    let a = ang * w_blend;
+    let cs = cos(a);
+    let sn = sin(a);
+    let dy = lp.y - piv_y;
+    let dz = lp.z;
+    lp = vec3f(lp.x, piv_y + dy * cs - dz * sn, dy * sn + dz * cs);
+    ln = vec3f(ln.x, ln.y * cs - ln.z * sn, ln.y * sn + ln.z * cs);
   }
 
   let scaled = lp * scl_mm.xyz;
@@ -276,6 +292,7 @@ struct InstIn {
   @location(0) lpos    : vec3f,
   @location(1) lnor    : vec3f,
   @location(2) luv     : vec2f,
+  @location(6) lmeta   : vec2f,
   @location(3) pos_rot : vec4f,
   @location(4) scl_mm  : vec4f,
   @location(5) col_em  : vec4f,
@@ -288,7 +305,7 @@ fn shadow_terrain_vs(v: TerrIn) -> @builtin(position) vec4f {
 
 @vertex
 fn shadow_inst_vs(v: InstIn) -> @builtin(position) vec4f {
-  let xf = xform_instance(v.lpos, v.lnor, v.pos_rot, v.scl_mm, v.col_em);
+  let xf = xform_instance(v.lpos, v.lnor, v.lmeta, v.pos_rot, v.scl_mm, v.col_em);
   return u.light_vp * vec4f(xf[0], 1.0);
 }
 
@@ -319,19 +336,16 @@ fn sky_fs(in: SkyOut) -> @location(0) vec4f {
   let L = normalize(u.sun_dir.xyz);
   var col = sample_hdri_sky(rd);
 
-  // Crisp glowing solar/lunar disc + atmospheric Mie halo
   let sun_dot = max(dot(rd, L), 0.0);
   let sun_c = sun_color_hdr();
   col += sun_c * (pow(sun_dot, 18.0) * 0.25 + smoothstep(0.9985, 0.9996, sun_dot) * 4.5);
 
-  // Ray-plane intersection with Mediterranean Sea at y = 0.0!
   if (rd.y < -0.0004 && u.cam_pos.y > 0.05) {
     let t = -u.cam_pos.y / rd.y;
     if (t > 0.0 && t < 3800.0) {
       let wp = u.cam_pos.xyz + rd * t;
       let tm = u.cam_pos.w;
 
-      // 5-octave Gerstner-inspired Mediterranean wave swell + crisp capillary ripples
       let w1 = sin(wp.x * 0.095 + wp.z * 0.042 + tm * 1.65) * 0.042;
       let w2 = cos(wp.x * 0.055 - wp.z * 0.135 + tm * 2.15) * 0.036;
       let w3 = sin(wp.x * 0.28 + wp.z * 0.22 - tm * 2.95) * 0.018;
@@ -345,7 +359,6 @@ fn sky_fs(in: SkyOut) -> @location(0) vec4f {
       let refl = sample_hdri_sky(vec3f(R.x, max(R.y, 0.02), R.z));
       let fresnel = 0.025 + 0.975 * pow(1.0 - max(dot(wn, V), 0.0), 5.0);
 
-      // Beer-Lambert shallow Mediterranean turquoise near Raouche/Beirut coast -> deep Levantine navy
       let cx = coast_curve(wp.z);
       let shore_d = max(cx - wp.x, 0.0);
       let shallow_k = exp(-shore_d * 0.032);
@@ -353,14 +366,11 @@ fn sky_fs(in: SkyOut) -> @location(0) vec4f {
       let shallow_c = vec3f(0.03, 0.22, 0.28);
       let water_base = mix(deep_c, shallow_c, shallow_k);
 
-      // Real cast shadows from Raouche Pigeon Rocks & Sidon Sea Castle onto the water!
       let sh = sample_shadow_pcf(wp, wn);
 
-      // Sharp golden Mediterranean sun glitter trail across waves
       let H = normalize(L + V);
       let spec = (pow(max(dot(wn, H), 0.0), 420.0) * 8.0 + pow(max(dot(wn, H), 0.0), 36.0) * 0.55) * sh;
 
-      // Animated breaking white surf foam along the coastline & Raouche rocks
       let r_dist = length(wp.xz - vec2f(-225.0, 48.0));
       let rock_foam = smoothstep(32.0, 14.0, r_dist) * (0.55 + 0.45 * sin(r_dist * 0.8 - tm * 3.2));
       let coast_foam = smoothstep(14.0, 0.8, shore_d) * (0.5 + 0.5 * sin(wp.z * 0.24 + shore_d * 0.7 - tm * 2.8));
@@ -402,8 +412,6 @@ fn terrain_fs(in: TerrOut) -> @location(0) vec4f {
   let N0 = normalize(in.nor);
   let uv = in.wp.xz * 0.085;
 
-  // Choose real Poly Haven photogrammetry layer by slope & elevation:
-  // Layer 5 = aerial_grass_rock, Layer 4 = cliff_side, Layer 0 = asphalt_02, Layer 1 = sandstone
   let steep = 1.0 - clamp(N0.y, 0.0, 1.0);
   let layer = select(5, 4, steep > 0.22);
 
@@ -412,7 +420,6 @@ fn terrain_fs(in: TerrOut) -> @location(0) vec4f {
   let nor_ts = textureSampleLevel(pbr_nor, pbr_samp, uv, layer, 0.0).xyz * 2.0 - 1.0;
   let arm = textureSampleLevel(pbr_arm, pbr_samp, uv, layer, 0.0).rgb;
 
-  // Blend scanned photogrammetry detail with Lebanon biome tint (sand / urban / cedars / snow / Bekaa)
   let biome_lin = pow(max(in.col, vec3f(0.001)), vec3f(2.2));
   let albedo = mix(biome_lin * 1.15, diff_lin * biome_lin * 2.6, 0.72);
   let N = normalize(N0 + vec3f(nor_ts.x * 0.42, 0.0, nor_ts.y * 0.42));
@@ -424,7 +431,7 @@ fn terrain_fs(in: TerrOut) -> @location(0) vec4f {
 }
 
 // ============================================================================
-// PASS 2C: ALL 8 SCULPTED PURE BLOOD MESHES — FULL PBR + REAL NORMAL MAPS!
+// PASS 2C: ALL 12 PURE BLOOD & BM3D HIGH-POLY MESHES — MULTI-MATERIAL PBR!
 // ============================================================================
 struct InstOut {
   @builtin(position) clip : vec4f,
@@ -435,11 +442,12 @@ struct InstOut {
   @location(4) mat_id  : f32,
   @location(5) emis    : f32,
   @location(6) mesh_id : f32,
+  @location(7) vmeta   : vec2f,
 };
 
 @vertex
 fn inst_vs(v: InstIn) -> InstOut {
-  let xf = xform_instance(v.lpos, v.lnor, v.pos_rot, v.scl_mm, v.col_em);
+  let xf = xform_instance(v.lpos, v.lnor, v.lmeta, v.pos_rot, v.scl_mm, v.col_em);
   let mesh_id = floor(v.scl_mm.w / 16.0 + 0.001);
   let mat_id = v.scl_mm.w - mesh_id * 16.0;
   var o : InstOut;
@@ -451,10 +459,10 @@ fn inst_vs(v: InstIn) -> InstOut {
   o.mat_id = mat_id;
   o.emis = v.col_em.w;
   o.mesh_id = mesh_id;
+  o.vmeta = v.lmeta;
   return o;
 }
 
-// Construct stable world-space TBN for normal mapping on arbitrary sculpted geometry
 fn perturb_normal_world(N: vec3f, uv: vec2f, layer: i32, strength: f32) -> array<vec3f, 2> {
   let nor_ts = textureSampleLevel(pbr_nor, pbr_samp, uv, layer, 0.0).xyz * 2.0 - 1.0;
   let arm = textureSampleLevel(pbr_arm, pbr_samp, uv, layer, 0.0).rgb;
@@ -465,10 +473,22 @@ fn perturb_normal_world(N: vec3f, uv: vec2f, layer: i32, strength: f32) -> array
   return array<vec3f, 2>(Np, arm);
 }
 
+fn decode_rgb565_lin(raw: f32) -> vec3f {
+  let c = u32(max(raw, 0.0) + 0.5);
+  let r = f32((c >> 11u) & 31u) / 31.0;
+  let g = f32((c >> 5u) & 63u) / 63.0;
+  let b = f32(c & 31u) / 31.0;
+  return pow(max(vec3f(r, g, b), vec3f(0.001)), vec3f(2.2));
+}
+
 @fragment
 fn inst_fs(in: InstOut) -> @location(0) vec4f {
   let mat = i32(in.mat_id + 0.5);
   let mid = i32(in.mesh_id + 0.5);
+  let limb_f = floor(in.vmeta.x / 16.0 + 0.001);
+  let submat = i32(in.vmeta.x - limb_f * 16.0 + 0.5);
+  let vcol = decode_rgb565_lin(in.vmeta.y);
+
   var N = normalize(in.nor);
   var albedo = pow(max(in.col, vec3f(0.001)), vec3f(2.2));
   var rough = 0.65;
@@ -476,15 +496,58 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
   var ao = 1.0;
   var emissive = vec3f(0.0);
 
-  // World-space architectural UV prevents stretching on big Beirut buildings/roads/cliffs!
   let w_uv = select(
     vec2f(in.wp.x + in.wp.z, in.wp.y) * 0.14,
     in.wp.xz * 0.16,
     abs(N.y) > 0.72
   );
 
-  if (mat == 0) {
-    // MAT_BEIRUT: Real Poly Haven clay_plaster (Layer 3) + architectural recessed Levantine windows!
+  // ── Per-Part BM3D Multi-Material Overrides (Ferrari glass/chrome/lights, Soldier VanguardBodyMat, 3D Beirut Balconies) ──
+  if (submat == 4) {
+    // HDR Xenon Headlights -> Bloom!
+    return vec4f(vec3f(1.0, 0.96, 0.84) * 5.2, 1.0);
+  } else if (submat == 5) {
+    // HDR Crimson Taillights -> Bloom!
+    return vec4f(vec3f(1.0, 0.07, 0.06) * 4.6, 1.0);
+  } else if (submat == 1) {
+    // Tinted Mirror Glass (Ferrari/SUV windshields, Soldier tactical visor!)
+    albedo = vec3f(0.014, 0.024, 0.045);
+    rough = 0.04;
+    metal = 0.88;
+  } else if (submat == 2) {
+    // Mirror Chrome / Brushed Alloy (Ferrari 5-spoke rims, grilles, exhausts!)
+    albedo = mix(vec3f(0.76, 0.78, 0.82), vcol, 0.45);
+    rough = 0.12;
+    metal = 0.96;
+  } else if (submat == 3) {
+    // Matte Vulcanized Rubber Tire / Carbon Fiber / Wrought-Iron Balcony Railings!
+    albedo = vcol * 0.55;
+    rough = 0.78;
+    metal = 0.08;
+  } else if (submat == 6) {
+    // Painted Trim / Ferrari Red Brake Calipers / Architectural Limestone Cornice
+    albedo = vcol;
+    rough = 0.26;
+    metal = 0.35;
+  } else if (submat == 7) {
+    // Real Textured Rigged Tactical Soldier (`VanguardBodyMat` in PBR Layer 6!)
+    let stex = pow(max(textureSampleLevel(pbr_diff, pbr_samp, in.uv, 6, 0.0).rgb, vec3f(0.001)), vec3f(2.2));
+    let team = pow(max(in.col, vec3f(0.06)), vec3f(1.3));
+    albedo = mix(stex, stex * (vec3f(0.35) + team * 1.65), 0.42);
+    rough = 0.50;
+    metal = 0.22;
+  } else if (submat == 8) {
+    // True 3D Recessed Beirut Apartment Glass Bay + Warm Interior Glow!
+    albedo = vec3f(0.02, 0.035, 0.065);
+    rough = 0.055;
+    metal = 0.55;
+    let h = fract(sin(floor((in.wp.x + in.wp.z) * 0.20) * 12.98 + floor(in.wp.y * 0.22) * 78.23) * 43758.5);
+    let night_k = select(0.50, 1.85, i32(u.sun_dir.w + 0.5) == 1);
+    if (h > 0.38) {
+      emissive = mix(vec3f(1.0, 0.68, 0.30), vec3f(0.42, 0.80, 1.0), step(0.84, h)) * (0.75 + in.emis * 0.6) * night_k;
+    }
+  } else if (mat == 0) {
+    // MAT_BEIRUT: Real Poly Haven clay_plaster (Layer 3)
     let tex = pow(max(textureSampleLevel(pbr_diff, pbr_samp, w_uv, 3, 0.0).rgb, vec3f(0.001)), vec3f(2.2));
     let na = perturb_normal_world(N, w_uv, 3, 0.55);
     N = na[0];
@@ -492,10 +555,10 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
     ao = mix(0.60, 1.0, na[1].r);
     albedo = mix(albedo, albedo * tex * 2.3, 0.75);
 
-    if (abs(N.y) < 0.45) {
+    // Only paint procedural flat windows on non-3D boxes (mid != 10); MESH_BEIRUT_BLDG has real 3D window bays!
+    if (abs(N.y) < 0.45 && mid != 10) {
       let wx = fract((in.wp.x + in.wp.z) * 0.22);
       let wy = fract(in.wp.y * 0.25);
-      // Balcony slab horizontal shadow bands + recessed window panes
       let slab = smoothstep(0.0, 0.09, wy) * smoothstep(1.0, 0.91, wy);
       ao *= mix(0.45, 1.0, slab);
       let win = step(0.18, wx) * step(wx, 0.82) * step(0.20, wy) * step(wy, 0.78);
@@ -511,7 +574,7 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
       }
     }
   } else if (mat == 1) {
-    // MAT_CITADEL: Obsidian-Gold Luxury Glass Skyscraper (Real HDRI mirror reflection + interior floor glow!)
+    // MAT_CITADEL: Obsidian-Gold Luxury Glass Skyscraper
     let na = perturb_normal_world(N, w_uv * 0.5, 7, 0.14);
     N = na[0];
     albedo = vec3f(0.025, 0.04, 0.075);
@@ -531,7 +594,7 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
       }
     }
   } else if (mat == 2) {
-    // MAT_ROMAN: Real Poly Haven large_sandstone_blocks (Layer 1) — Baalbek / Palace of Justice / Tyre!
+    // MAT_ROMAN: Real Poly Haven large_sandstone_blocks (Layer 1)
     let tex = pow(max(textureSampleLevel(pbr_diff, pbr_samp, w_uv * 0.8, 1, 0.0).rgb, vec3f(0.001)), vec3f(2.2));
     let na = perturb_normal_world(N, w_uv * 0.8, 1, 0.82);
     N = na[0];
@@ -539,7 +602,7 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
     ao = mix(0.55, 1.0, na[1].r);
     albedo = albedo * tex * 2.4;
   } else if (mat == 3) {
-    // MAT_CASTLE: Real Poly Haven cliff_side (Layer 4 for Raouche rocks) or castle_brick_07 (Layer 2 for Byblos/Sidon)!
+    // MAT_CASTLE: Real Poly Haven cliff_side (Layer 4 for Raouche photogrammetry rocks) or castle_brick_07 (Layer 2)
     let layer = select(2, 4, mid == 2 || mid == 7);
     let tex = pow(max(textureSampleLevel(pbr_diff, pbr_samp, w_uv * 0.9, layer, 0.0).rgb, vec3f(0.001)), vec3f(2.2));
     let na = perturb_normal_world(N, w_uv * 0.9, layer, 0.88);
@@ -548,50 +611,44 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
     ao = mix(0.52, 1.0, na[1].r);
     albedo = albedo * tex * 2.3;
   } else if (mat == 4) {
-    // MAT_CAR: Glossy Automotive Clearcoat (or matte vulcanized rubber tire + chrome alloy rim for wheels!)
-    if (mid == 4) {
-      let rim = smoothstep(0.36, 0.26, abs(in.uv.y - 0.5));
-      albedo = mix(vec3f(0.03, 0.032, 0.036), vec3f(0.68, 0.70, 0.74), rim);
-      rough = mix(0.78, 0.14, rim);
-      metal = mix(0.02, 0.92, rim);
-    } else {
-      rough = 0.09;
-      metal = 0.78;
-    }
+    // MAT_CAR: Glossy Metallic Automotive Clearcoat (Ferrari 458 / G-Class / Darak!)
+    rough = 0.075;
+    metal = 0.84;
   } else if (mat == 5) {
-    // MAT_EMISSIVE: HDR Neon / Xenon Headlights / Darak Sirens / Sodium Streetlamps / Fireballs -> BLOOM!
+    // MAT_EMISSIVE: HDR Neon / Sirens / Sodium Streetlamps / Fireballs -> BLOOM!
     let e_pow = max(in.emis, 1.5);
     return vec4f(albedo * e_pow * 1.45, 1.0);
   } else if (mat == 6) {
-    // MAT_ROAD: Real Poly Haven asphalt_02 (Layer 0) + Wet Puddle Reflections + Lebanese Highway Markings!
+    // MAT_ROAD: Real Poly Haven asphalt_02 (Layer 0) + Wet Puddle Reflections + Highway Markings!
     let r_uv = in.wp.xz * 0.18;
     let tex = pow(max(textureSampleLevel(pbr_diff, pbr_samp, r_uv, 0, 0.0).rgb, vec3f(0.001)), vec3f(2.2));
     let na = perturb_normal_world(N, r_uv, 0, 0.52);
     N = na[0];
-    // Procedural rain/coastal sea-spray puddles make wet Beirut roads mirror the sunset & sirens!
     let puddle_n = sin(in.wp.x * 0.11 + cos(in.wp.z * 0.09)) * cos(in.wp.z * 0.07 - in.wp.x * 0.05);
     let puddle = smoothstep(0.28, 0.68, puddle_n) * u.lamp_pos.w;
     albedo = tex * mix(0.72, 0.36, puddle);
     rough = mix(clamp(na[1].g * 0.88, 0.35, 0.88), 0.055, puddle);
     N = normalize(mix(N, vec3f(0.0, 1.0, 0.0), puddle * 0.88));
     ao = mix(0.70, 1.0, na[1].r);
-    // Crisp dashed golden highway centerline + white shoulder edge lines
     let dash = step(0.45, fract(in.uv.y * 3.0));
     let center = smoothstep(0.032, 0.012, abs(in.uv.x - 0.5)) * dash;
     let edge = smoothstep(0.025, 0.010, min(in.uv.x, 1.0 - in.uv.x));
     albedo = mix(albedo, vec3f(0.88, 0.66, 0.14), center * 0.85);
     albedo = mix(albedo, vec3f(0.75, 0.76, 0.78), edge * 0.65);
   } else {
-    // MAT_MATTE: Organic Foliage (Palm/Cedar fronds) & Sculpted Characters
+    // MAT_MATTE: Palm/Cedar Fronds, Photogrammetry Cafe Set (`mid == 11`), & Fallback Characters
     if (mid == 5) {
       let vein = 0.85 + 0.15 * sin(in.uv.y * 42.0);
       albedo *= vein;
       rough = 0.58;
-      // Subtle warm golden sunset translucency through palm fronds!
       let L = normalize(u.sun_dir.xyz);
       let V = normalize(u.cam_pos.xyz - in.wp);
       let back = pow(max(dot(V, -L), 0.0), 4.0) * 0.35;
       emissive = albedo * sun_color_hdr() * back;
+    } else if (mid == 11) {
+      albedo = vcol;
+      rough = 0.48;
+      metal = 0.25;
     } else {
       rough = 0.62;
     }

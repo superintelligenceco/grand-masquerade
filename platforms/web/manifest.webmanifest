@@ -1,10 +1,10 @@
 {
   "name": "THE GRAND MASQUERADE",
   "short_name": "Masquerade",
-  "description": "Open-world Lebanon crime thriller written in pure Blood (WebGPU / iOS Metal / Android Vulkan).",
+  "description": "Open-world Lebanon crime thriller written in pure Blood (WebGPU / WebGL2).",
   "start_url": "./",
-  "display": "standalone",
-  "orientation": "portrait",
+  "display": "fullscreen",
+  "orientation": "landscape",
   "background_color": "#070912",
   "theme_color": "#070912",
   "icons": [

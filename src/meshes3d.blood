@@ -18,7 +18,11 @@ pub const MESH_WHEEL: u32       = 4u32
 pub const MESH_PALM_CANOPY: u32 = 5u32
 pub const MESH_CAPSULE: u32     = 6u32
 pub const MESH_ARCH: u32        = 7u32
-pub const NUM_MESHES: u64       = 8u64
+pub const MESH_SOLDIER: u32     = 8u32
+pub const MESH_SUV_BODY: u32    = 9u32
+pub const MESH_BEIRUT_BLDG: u32 = 10u32
+pub const MESH_CAFE_SET: u32    = 11u32
+pub const NUM_MESHES: u64       = 12u64
 
 const PI_M: f32 = 3.14159265
 const TAU_M: f32 = 6.28318530
@@ -29,12 +33,12 @@ struct MeshCounts {
     i_cnt: u32
 }
 
-fn mb_vert(
+fn mb_vert_m(
     mut vo: [f32], mut c: MeshCounts,
-    px: f32, py: f32, pz: f32, nx: f32, ny: f32, nz: f32, u: f32, v: f32
+    px: f32, py: f32, pz: f32, nx: f32, ny: f32, nz: f32, u: f32, v: f32, meta: f32, rgb565: f32
 ) -> u32 {
-    let base = c.v_cnt.to_u64() * 8u64
-    if base + 8u64 > vo.len() { return if c.v_cnt > 0u32 { c.v_cnt - 1u32 } else { 0u32 } }
+    let base = c.v_cnt.to_u64() * 10u64
+    if base + 10u64 > vo.len() { return if c.v_cnt > 0u32 { c.v_cnt - 1u32 } else { 0u32 } }
     let idx = c.v_cnt
     let nl = std.f32.sqrt(nx * nx + ny * ny + nz * nz)
     let inv = if nl > 0.0001 { 1.0 / nl } else { 1.0 }
@@ -46,8 +50,48 @@ fn mb_vert(
     vo[base + 5u64] = nz * inv
     vo[base + 6u64] = u
     vo[base + 7u64] = v
+    vo[base + 8u64] = meta
+    vo[base + 9u64] = rgb565
     c.v_cnt += 1u32
     idx
+}
+
+fn mb_vert(
+    mut vo: [f32], mut c: MeshCounts,
+    px: f32, py: f32, pz: f32, nx: f32, ny: f32, nz: f32, u: f32, v: f32
+) -> u32 {
+    mb_vert_m(mut vo, mut c, px, py, pz, nx, ny, nz, u, v, 0.0, 65535.0)
+}
+
+fn mb_quad_m(
+    mut vo: [f32], mut io: [u32], mut c: MeshCounts,
+    x0: f32, y0: f32, z0: f32, x1: f32, y1: f32, z1: f32,
+    x2: f32, y2: f32, z2: f32, x3: f32, y3: f32, z3: f32,
+    meta: f32, rgb565: f32
+) {
+    let e1x = x1 - x0; let e1y = y1 - y0; let e1z = z1 - z0
+    let e2x = x2 - x0; let e2y = y2 - y0; let e2z = z2 - z0
+    let nx = e1y * e2z - e1z * e2y
+    let ny = e1z * e2x - e1x * e2z
+    let nz = e1x * e2y - e1y * e2x
+    let a = mb_vert_m(mut vo, mut c, x0, y0, z0, nx, ny, nz, 0.0, 0.0, meta, rgb565)
+    let bb = mb_vert_m(mut vo, mut c, x1, y1, z1, nx, ny, nz, 1.0, 0.0, meta, rgb565)
+    let cc = mb_vert_m(mut vo, mut c, x2, y2, z2, nx, ny, nz, 1.0, 1.0, meta, rgb565)
+    let d = mb_vert_m(mut vo, mut c, x3, y3, z3, nx, ny, nz, 0.0, 1.0, meta, rgb565)
+    mb_quad(mut io, mut c, a, bb, cc, d)
+}
+
+fn mb_box_m(
+    mut vo: [f32], mut io: [u32], mut c: MeshCounts,
+    cx: f32, cy: f32, cz: f32, sx: f32, sy: f32, sz: f32, meta: f32, rgb565: f32
+) {
+    let hx = sx * 0.5; let hy = sy * 0.5; let hz = sz * 0.5
+    mb_quad_m(mut vo, mut io, mut c, cx-hx, cy-hy, cz+hz, cx+hx, cy-hy, cz+hz, cx+hx, cy+hy, cz+hz, cx-hx, cy+hy, cz+hz, meta, rgb565)
+    mb_quad_m(mut vo, mut io, mut c, cx+hx, cy-hy, cz-hz, cx-hx, cy-hy, cz-hz, cx-hx, cy+hy, cz-hz, cx+hx, cy+hy, cz-hz, meta, rgb565)
+    mb_quad_m(mut vo, mut io, mut c, cx+hx, cy-hy, cz+hz, cx+hx, cy-hy, cz-hz, cx+hx, cy+hy, cz-hz, cx+hx, cy+hy, cz+hz, meta, rgb565)
+    mb_quad_m(mut vo, mut io, mut c, cx-hx, cy-hy, cz-hz, cx-hx, cy-hy, cz+hz, cx-hx, cy+hy, cz+hz, cx-hx, cy+hy, cz-hz, meta, rgb565)
+    mb_quad_m(mut vo, mut io, mut c, cx-hx, cy+hy, cz+hz, cx+hx, cy+hy, cz+hz, cx+hx, cy+hy, cz-hz, cx-hx, cy+hy, cz-hz, meta, rgb565)
+    mb_quad_m(mut vo, mut io, mut c, cx-hx, cy-hy, cz-hz, cx+hx, cy-hy, cz-hz, cx+hx, cy-hy, cz+hz, cx-hx, cy-hy, cz+hz, meta, rgb565)
 }
 
 fn mb_tri(mut io: [u32], mut c: MeshCounts, a: u32, bb: u32, cc: u32) {
@@ -322,19 +366,75 @@ fn build_mesh_arch(mut vo: [f32], mut io: [u32], mut c: MeshCounts) {
     mb_add_box_bevel(mut vo, mut io, mut c, 0.0, 0.47, 0.0, 1.04, 0.08, 1.04, 0.015)
 }
 
-/// Builds mesh archetype `mesh_id` into caller-provided vertex (`8 f32/vert`) and index (`u32`) slices.
+/// True 3D Multi-Story Beirut Apartment Tower sculpted in Pure Blood:
+/// Recessed tinted glass bays, protruding limestone balcony slabs & dark iron balustrades,
+/// ground-floor commercial awning, top stone cornice, rooftop stairwell & water tanks!
+fn build_mesh_beirut_bldg(mut vo: [f32], mut io: [u32], mut c: MeshCounts) {
+    // 1. Main limestone masonry structural core (recessed slightly so balconies & pilasters pop in 3D!)
+    mb_box_m(mut vo, mut io, mut c, 0.0, 0.0, 0.0, 0.88, 0.96, 0.88, 0.0, 65535.0)
+    // 2. Ground-floor stone podium & dark commercial glass storefront + striped café awning!
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.43, 0.0, 0.96, 0.14, 0.96, 0.0, 61340.0)
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.44, 0.0, 0.98, 0.08, 0.72, 1.0, 4226.0)
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.44, 0.0, 0.72, 0.08, 0.98, 1.0, 4226.0)
+    mb_box_m(mut vo, mut io, mut c, 0.0, -0.35, 0.0, 1.04, 0.025, 1.04, 3.0, 12678.0)
+
+    // 3. Four structural corner limestone pilasters running full height (real 3D depth!)
+    let px: [f32; 4] = [-0.44, 0.44, -0.44, 0.44]
+    let pz: [f32; 4] = [-0.44, -0.44, 0.44, 0.44]
+    for i in 0u64..4u64 {
+        mb_box_m(mut vo, mut io, mut c, px[i], 0.0, pz[i], 0.12, 0.98, 0.12, 0.0, 63454.0)
+    }
+
+    // 4. Five residential floors with REAL 3D protruding balconies, dark railings & reflective glass bays!
+    for fl in 0u32..5u32 {
+        let fy = -0.24 + fl.to_f32() * 0.165
+        // Protruding floor balcony slab wrapping all 4 facades
+        mb_box_m(mut vo, mut io, mut c, 0.0, fy - 0.055, 0.0, 1.02, 0.024, 1.02, 0.0, 63454.0)
+        // Dark iron balcony parapet railings (front/back & left/right)
+        mb_box_m(mut vo, mut io, mut c, 0.0, fy - 0.020,  0.50, 0.86, 0.044, 0.016, 3.0, 8452.0)
+        mb_box_m(mut vo, mut io, mut c, 0.0, fy - 0.020, -0.50, 0.86, 0.044, 0.016, 3.0, 8452.0)
+        mb_box_m(mut vo, mut io, mut c,  0.50, fy - 0.020, 0.0, 0.016, 0.044, 0.86, 3.0, 8452.0)
+        mb_box_m(mut vo, mut io, mut c, -0.50, fy - 0.020, 0.0, 0.016, 0.044, 0.86, 3.0, 8452.0)
+        // Recessed reflective glass window ribbon (meta=1 tinted glass + some warm lit bays meta=8!)
+        let win_m = if (fl % 2u32) == 0u32 { 1.0 } else { 8.0 }
+        mb_box_m(mut vo, mut io, mut c, 0.0, fy + 0.02, 0.0, 0.91, 0.092, 0.72, win_m, 4226.0)
+        mb_box_m(mut vo, mut io, mut c, 0.0, fy + 0.02, 0.0, 0.72, 0.092, 0.91, 1.0, 4226.0)
+    }
+
+    // 5. Heavy Lebanese top stone cornice + rooftop parapet + stairwell + silver water tank & AC units!
+    mb_box_m(mut vo, mut io, mut c, 0.0, 0.49, 0.0, 1.04, 0.045, 1.04, 0.0, 65535.0)
+    mb_box_m(mut vo, mut io, mut c, -0.14, 0.555, -0.10, 0.34, 0.09, 0.30, 0.0, 57083.0)
+    mb_box_m(mut vo, mut io, mut c,  0.24, 0.545,  0.18, 0.14, 0.07, 0.14, 2.0, 54970.0)
+    mb_box_m(mut vo, mut io, mut c,  0.22, 0.530, -0.22, 0.16, 0.045, 0.12, 3.0, 21130.0)
+}
+
+fn build_mesh_soldier_fallback(mut vo: [f32], mut io: [u32], mut c: MeshCounts) {
+    // Instant crisp tactical silhouette until real 11,376-tri Soldier.bmesh finishes streaming (<150ms)!
+    mb_box_m(mut vo, mut io, mut c, -0.07, -0.26, 0.0, 0.10, 0.48, 0.11, 19.0, 8452.0) // L leg (limb=1, submat=3)
+    mb_box_m(mut vo, mut io, mut c,  0.07, -0.26, 0.0, 0.10, 0.48, 0.11, 35.0, 8452.0) // R leg (limb=2, submat=3)
+    mb_box_m(mut vo, mut io, mut c,  0.00,  0.10, 0.0, 0.26, 0.32, 0.16, 0.0, 65535.0) // Torso
+    mb_box_m(mut vo, mut io, mut c, -0.18,  0.08, 0.0, 0.09, 0.30, 0.09, 48.0, 65535.0) // L arm (limb=3)
+    mb_box_m(mut vo, mut io, mut c,  0.18,  0.08, 0.0, 0.09, 0.30, 0.09, 64.0, 65535.0) // R arm (limb=4)
+    mb_box_m(mut vo, mut io, mut c,  0.00,  0.37, 0.0, 0.16, 0.18, 0.17, 1.0, 8452.0)  // Helmet/visor
+}
+
+/// Builds mesh archetype `mesh_id` into caller-provided vertex (`10 f32/vert`) and index (`u32`) slices.
 /// Returns packed u64: `(v_cnt << 32) | i_cnt`.
 pub fn build_mesh_3d(mesh_id: u32, mut v_out: [f32], mut i_out: [u32]) -> u64 {
     let c = MeshCounts { v_cnt: 0u32, i_cnt: 0u32 }
     match mesh_id {
-        0u32 => build_mesh_bevel_box(mut v_out, mut i_out, mut c),
-        1u32 => build_mesh_column(mut v_out, mut i_out, mut c),
-        2u32 => build_mesh_rock(mut v_out, mut i_out, mut c),
-        3u32 => build_mesh_car_body(mut v_out, mut i_out, mut c),
-        4u32 => build_mesh_wheel(mut v_out, mut i_out, mut c),
-        5u32 => build_mesh_palm_canopy(mut v_out, mut i_out, mut c),
-        6u32 => build_mesh_capsule(mut v_out, mut i_out, mut c),
-        _    => build_mesh_arch(mut v_out, mut i_out, mut c),
+        0u32  => build_mesh_bevel_box(mut v_out, mut i_out, mut c),
+        1u32  => build_mesh_column(mut v_out, mut i_out, mut c),
+        2u32  => build_mesh_rock(mut v_out, mut i_out, mut c),
+        3u32  => build_mesh_car_body(mut v_out, mut i_out, mut c),
+        4u32  => build_mesh_wheel(mut v_out, mut i_out, mut c),
+        5u32  => build_mesh_palm_canopy(mut v_out, mut i_out, mut c),
+        6u32  => build_mesh_capsule(mut v_out, mut i_out, mut c),
+        7u32  => build_mesh_arch(mut v_out, mut i_out, mut c),
+        8u32  => build_mesh_soldier_fallback(mut v_out, mut i_out, mut c),
+        9u32  => build_mesh_car_body(mut v_out, mut i_out, mut c),
+        10u32 => build_mesh_beirut_bldg(mut v_out, mut i_out, mut c),
+        _     => build_mesh_bevel_box(mut v_out, mut i_out, mut c),
     }
     (c.v_cnt.to_u64() << 32u64) | c.i_cnt.to_u64()
 }
