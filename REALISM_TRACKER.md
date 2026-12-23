@@ -9,27 +9,27 @@
 
 ---
 
-## Current Verified Score: **16.0 / 100** (`v0.5.0` · `?v=9` · commit `c543158`)
+## Current Verified Score: **22.5 / 100** (`v0.5.1` · `?v=10` · commit `1e5c306`)
 
 | # | Category | Weight | Current | Target | What's Missing for >= 80% in Category |
 | :-: | :--- | :-: | :-: | :-: | :--- |
 | 1 | **Geometry & Asset Fidelity** | 15 | **3.0** | 12.5 | Real road/curb/sidewalk/bridge meshes, palm/cedar/olive foliage `.bmesh`, streetlamps, traffic lights, seawall bollards, cafe umbrellas, parked traffic sedans, Ferrari cabin interior + dashboard + glass thickness, weapon viewmodels |
-| 2 | **Materials, Textures & Micro-Detail** | 12 | **2.0** | 10.0 | Crisp asphalt + lane markings + crosswalks + manhole/crack detail maps, weathered Lebanese sandstone/limestone ashlar + normal/roughness/AO, terracotta roof tiles, bark/frond alpha-cutout textures, clearcoat car paint flake + wet puddle roughness modulation |
-| 3 | **GI, Shadows & Atmospheric Lighting** | 14 | **2.0** | 11.5 | Real-time procedural sky-probe IBL specular + irradiance cubemap/octahedral reflections (so Ferrari paint & glass actually reflect sky/sun/buildings!), 2–3 cascade CSM shadows with PCF/PCSS penumbra, half-res bilateral GTAO/SSAO contact shadows, volumetric god-rays & coastal aerial perspective, ACES Filmic + auto-exposure |
+| 2 | **Materials, Textures & Micro-Detail** | 12 | **3.5** | 10.0 | Crisp asphalt + lane markings + crosswalks + manhole/crack detail maps, weathered Lebanese sandstone/limestone ashlar + normal/roughness/AO, terracotta roof tiles, bark/frond alpha-cutout textures, clearcoat car paint flake + wet puddle roughness modulation |
+| 3 | **GI, Shadows & Atmospheric Lighting** | 14 | **5.5** | 11.5 | Real-time procedural sky-probe IBL specular + irradiance cubemap/octahedral reflections (so Ferrari paint & glass actually reflect sky/sun/buildings!), 2–3 cascade CSM shadows with PCF/PCSS penumbra, half-res bilateral GTAO/SSAO contact shadows, volumetric god-rays & coastal aerial perspective, ACES Filmic + auto-exposure |
 | 4 | **Water, Coastline & Time-of-Day** | 8 | **1.0** | 6.5 | Multi-octave Gerstner Mediterranean waves, Beer-Lambert depth absorption, animated shoreline foam, planar/SSR sky & Beirut skyline reflections, Fresnel sun sparkle, dynamic Golden Hour / Noon / Twilight / Neon Beirut Night with emissive streetlights & dynamic car headlight pools |
 | 5 | **Lebanon World Density & Architecture** | 12 | **1.5** | 9.5 | Multi-archetype Beirut/Jounieh/Byblos/Baalbek architectural kits (arched Ottoman/French Mandate facades, shutters, rooftop water tanks, AC units, Lebanese street signage, Corniche promenade, Roman temple columns), distance-culled instancing & LODs |
 | 6 | **Animation, Physics & Vehicles** | 12 | **1.5** | 9.5 | Real bone-matrix GPU skeletal animation (idle/walk/sprint/aim/recoil/enter-car/ragdoll), Ackermann front-wheel steering + body pitch/roll suspension + drift tire marks + exhaust/tire smoke particles, volumetric headlight cones, muzzle flash + bullet tracers + brass casings + impact sparks/decals |
 | 7 | **Camera, Controls & Landscape UX** | 8 | **2.0** | 7.0 | Camera geometry collision spring-arm (never clips into buildings/ground), velocity-lagged cinematic vehicle chase + hood cam + over-the-shoulder ADS zoom, subtle driving/gunfire micro-shake, crisp diegetic compass & objective beacon |
 | 8 | **Audio & Spatial Immersion** | 6 | **0.5** | 4.5 | RPM-linked V8/V12 Ferrari + G-Class engine synth with turbo/shift pops, tire screech on lateral slip, surface-aware footsteps (asphalt/limestone/sand), Mediterranean surf loop, punchy layered firearms + outdoor slapback reverb |
-| 9 | **Performance, Boot & Dual-Backend** | 7 | **1.5** | 6.0 | Keep sub-250ms first frame, maintain >= 55 FPS desktop / >= 30 FPS mobile via frustum culling + LODs + GPU instancing, 0 WebGPU/WebGL2 errors, zero WGSL unused-preload warnings on WebGL2 |
-| 10 | **Visual Proof & Strict Critique** | 6 | **1.0** | 4.5 | Widescreen 16:9 multi-angle live Chrome verification (close-up vehicle paint/reflections, on-foot Beirut street-level, coastal Corniche golden-hour wide, night headlight test) every milestone with real defect-hunting & fixes |
-| | **TOTAL** | **100** | **16.0** | **81.5** | **Target: >= 80.0 / 100** |
+| 9 | **Performance, Boot & Dual-Backend** | 7 | **2.5** | 6.0 | Keep sub-250ms first frame, maintain >= 55 FPS desktop / >= 30 FPS mobile via frustum culling + LODs + GPU instancing, 0 WebGPU/WebGL2 errors, zero WGSL unused-preload warnings on WebGL2 |
+| 10 | **Visual Proof & Strict Critique** | 6 | **1.5** | 4.5 | Widescreen 16:9 multi-angle live Chrome verification (close-up vehicle paint/reflections, on-foot Beirut street-level, coastal Corniche golden-hour wide, night headlight test) every milestone with real defect-hunting & fixes |
+| | **TOTAL** | **100** | **22.5** | **81.5** | **Target: >= 80.0 / 100** |
 
 ---
 
 ## Ordered Milestone Roadmap (1 High-Impact Milestone Per Automation Run)
 
-- [ ] **M1 — Sky-Probe IBL Reflections + Dual-Cascade Soft Shadows (PCF) + Aerial Perspective + Clean 16:9 Verification** (`+9 pts` → `~25/100`)
+- [x] **M1 — Sky-Probe IBL Reflections + Dual-Cascade Soft Shadows (PCF) + Aerial Perspective + Clean 16:9 Verification** (`+9 pts` → `~25/100`)
   - Physically-based Rayleigh/Mie sky LUT/env-map sampled for real specular car-paint clearcoat, chrome, glass, and diffuse sky-hemisphere irradiance (both WebGPU & WebGL2).
   - Upgrade shadow map to 2-cascade CSM (near 28m ultra-crisp + far 140m) with rotated Poisson-disk PCF soft penumbra & normal-offset bias (eliminating peter-panning & shadow acne).
   - Add coastal Mediterranean aerial perspective (distance height-fog + sun in-scattering).
@@ -77,3 +77,4 @@
 | Run | Date (UTC) | Version | Milestone | Score Before → After | WebGPU | WebGL2 | Commit |
 | :-: | :--- | :-: | :--- | :-: | :-: | :-: | :--- |
 | 0 | 2026-12-23 | `v0.5.0` (`?v=9`) | Baseline: Landscape-Only, PUBG HUD, Pure Blood `BM3D` (6 models, 63.8k tris) | 3.0 → **16.0 / 100** | 145.5 ms · 0 err | 201.1 ms · 0 err | `c543158` |
+| 1 | 2026-12-23 | `v0.5.1` (`?v=10`) | M1: Pure Blood 2-Cascade 4K CSM, GPU Mipmaps + 8x Aniso, Mip HDRI IBL + Clearcoat, 16-Tap Vogel GTAO, Height-Mist | 16.0 → **22.5 / 100** | 0 err · 0 warn | 0 err · 0 warn | `1e5c306` |
