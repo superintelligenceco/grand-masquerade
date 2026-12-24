@@ -38,10 +38,18 @@ pub const NACT_RESET: u32         = 12u32
 
 @derive(Copy)
 pub struct NoirBox {
-    pub x: f32
-    pub y: f32
-    pub hx: f32
-    pub hy: f32
+    pub x0: f32
+    pub y0: f32
+    pub x1: f32
+    pub y1: f32
+    pub x2: f32
+    pub y2: f32
+    pub x3: f32
+    pub y3: f32
+    pub min_x: f32
+    pub max_x: f32
+    pub min_y: f32
+    pub max_y: f32
 }
 
 @derive(Copy)
@@ -138,11 +146,45 @@ fn wrap_ang(a: f32) -> f32 {
     r
 }
 
-fn add_box(mut w: NoirWorld, x: f32, y: f32, hx: f32, hy: f32) {
+fn min4_f32(a: f32, b: f32, c: f32, d: f32) -> f32 {
+    let m1 = if a < b { a } else { b }
+    let m2 = if c < d { c } else { d }
+    if m1 < m2 { m1 } else { m2 }
+}
+
+fn max4_f32(a: f32, b: f32, c: f32, d: f32) -> f32 {
+    let m1 = if a > b { a } else { b }
+    let m2 = if c > d { c } else { d }
+    if m1 > m2 { m1 } else { m2 }
+}
+
+// Add convex 4-vertex polygon in screen-CCW (+Y down) order (L -> B -> R -> T).
+// Outward normal of edge (ex, ey) is (-ey, ex) / len.
+fn add_quad(
+    mut w: NoirWorld,
+    x0: f32, y0: f32,
+    x1: f32, y1: f32,
+    x2: f32, y2: f32,
+    x3: f32, y3: f32,
+) {
     if w.box_count < NOIR_MAX_BOXES {
-        w.boxes[w.box_count] = NoirBox { x: x, y: y, hx: hx, hy: hy }
+        w.boxes[w.box_count] = NoirBox {
+            x0: x0, y0: y0,
+            x1: x1, y1: y1,
+            x2: x2, y2: y2,
+            x3: x3, y3: y3,
+            min_x: min4_f32(x0, x1, x2, x3),
+            max_x: max4_f32(x0, x1, x2, x3),
+            min_y: min4_f32(y0, y1, y2, y3),
+            max_y: max4_f32(y0, y1, y2, y3),
+        }
         w.box_count += 1u64
     }
+}
+
+fn add_box(mut w: NoirWorld, x: f32, y: f32, hx: f32, hy: f32) {
+    // Top-left -> Bot-left -> Bot-right -> Top-right (matches L->B->R->T outward normal convention!)
+    add_quad(mut w, x - hx, y - hy, x - hx, y + hy, x + hx, y + hy, x + hx, y - hy)
 }
 
 fn populate_world_colliders(mut w: NoirWorld) {
@@ -156,36 +198,37 @@ fn populate_world_colliders(mut w: NoirWorld) {
     add_box(mut w, -56.0,  248.0, 44.0,  22.0)
     add_box(mut w, -104.0, 206.0, 14.0,  44.0)
 
-    // ── Café Al-Manara & Raouche Waterfront District (tightly framed!)
-    add_box(mut w,  88.0,   16.0, 13.0, 10.0)  // Café Al-Manara main building (veranda at y~30..64 open!)
-    add_box(mut w, 132.0,   14.0, 14.0, 12.0)  // Raouche Limestone Villa 1
-    add_box(mut w, 182.0,   18.0, 15.0, 13.0)  // Raouche Limestone Villa 2
-    add_box(mut w,  96.0,   84.0, 14.0, 12.0)  // South Corniche Heritage Townhouse
-    add_box(mut w, 144.0,   82.0, 14.0, 12.0)  // South Corniche Villa 2
+    // ── Pixel-Traced Isometric Building Diamond Footprints (Exact 1:1 Match with WORLD_PROPS!)
+    // Café Al-Manara & Raouche Waterfront District
+    add_quad(mut w,   73.04,   20.53,   88.51,   29.33,  101.60,   22.21,   86.13,   13.41) // iso_cafe (88,22)
+    add_quad(mut w,  119.54,   17.92,  131.24,   24.42,  144.16,   17.34,  132.46,   10.84) // iso_villa (132,18)
+    add_quad(mut w,  169.21,   21.92,  181.22,   28.56,  194.48,   21.32,  182.47,   14.68) // iso_villa (182,22)
+    add_quad(mut w,   83.37,   85.92,   95.23,   92.49,  108.32,   85.33,   96.46,   78.76) // iso_villa (96,86)
+    add_quad(mut w,  131.21,   83.92,  143.22,   90.56,  156.48,   83.32,  144.47,   76.68) // iso_villa (144,84)
 
-    // ── Mid Corniche & Gemmayzeh Artisan Alley
-    add_box(mut w,  88.0,  -62.0, 13.0, 12.0)  // Gemmayzeh Corner Townhouse North
-    add_box(mut w, 134.0,  -60.0, 14.0, 12.0)  // Gemmayzeh Courtyard Villa
-    add_box(mut w, 182.0,  -64.0, 14.0, 12.0)  // Gemmayzeh East Mansion
-    add_box(mut w, 118.0, -122.0, 11.0, 10.0)  // Karim "The Tailor" Nassar's Artisan Shop
-    add_box(mut w,  88.0, -158.0, 13.0, 12.0)  // Gemmayzeh South Block 1
-    add_box(mut w, 136.0, -158.0, 14.0, 12.0)  // Gemmayzeh South Block 2
-    add_box(mut w, 184.0, -154.0, 14.0, 12.0)  // Gemmayzeh East Block
+    // Mid Corniche & Gemmayzeh Artisan Alley (Karim's Tailor Shop + Limestone Villas)
+    add_quad(mut w,   75.54,  -60.08,   87.24,  -53.58,  100.16,  -60.66,   88.46,  -67.16) // iso_villa (88,-60)
+    add_quad(mut w,  121.70,  -58.08,  133.25,  -51.66,  146.00,  -58.65,  134.45,  -65.07) // iso_villa (134,-58)
+    add_quad(mut w,  169.37,  -62.08,  181.23,  -55.51,  194.32,  -62.67,  182.46,  -69.24) // iso_villa (182,-62)
+    add_quad(mut w,  105.15, -118.09,  115.96, -111.37,  129.39, -117.36,  118.58, -124.08) // iso_tailor (118,-118)
+    add_quad(mut w,   75.54, -156.08,   87.24, -149.58,  100.16, -156.66,   88.46, -163.16) // iso_villa (88,-156)
+    add_quad(mut w,  123.37, -156.08,  135.23, -149.51,  148.32, -156.67,  136.46, -163.24) // iso_villa (136,-156)
+    add_quad(mut w,  171.54, -152.08,  183.24, -145.58,  196.16, -152.66,  184.46, -159.16) // iso_villa (184,-152)
 
-    // ── Beirut Port Pier 4 Industrial Cargo Depot
-    add_box(mut w, 108.0, -258.0, 16.0, 12.0)  // Container 44-B & Crane Depot (front apron at x~72..94 open!)
-    add_box(mut w, 158.0, -250.0, 15.0, 12.0)  // East Port Warehouse Stack
-    add_box(mut w,  86.0, -300.0, 13.0, 11.0)  // Port Customs Block
+    // Beirut Port Pier 4 Industrial Cargo Depot
+    add_quad(mut w,   90.22, -253.51,  108.00, -242.56,  125.78, -253.61,  108.00, -264.56) // iso_pier4 (108,-252)
+    add_quad(mut w,  142.16, -245.34,  158.00, -235.61,  173.84, -245.43,  158.00, -255.16) // iso_pier4 (158,-244)
+    add_quad(mut w,   74.03, -296.08,   85.27, -289.87,   97.68, -296.63,   86.44, -302.84) // iso_villa (86,-296)
 
-    // ── Jounieh Cliffside Terrace & Eliya Goldratt's Villa
-    add_box(mut w, 122.0, -372.0, 16.0, 12.0)  // Goldratt's Jounieh Cliff Villa
-    add_box(mut w,  84.0, -396.0, 13.0, 11.0)  // Jounieh North Pine Villa
-    add_box(mut w, 176.0, -356.0, 15.0, 12.0)  // Jounieh East Villa
+    // Jounieh Cliffside Terrace & Eliya Goldratt's Villa
+    add_quad(mut w,  103.70, -368.56,  127.82, -358.13,  140.30, -365.20,  116.18, -375.63) // iso_jounieh (122,-366)
+    add_quad(mut w,   72.03, -394.08,   83.27, -387.87,   95.68, -394.63,   84.44, -400.84) // iso_villa (84,-394)
+    add_quad(mut w,  160.16, -356.21,  181.04, -347.21,  191.84, -353.31,  170.96, -362.31) // iso_jounieh (176,-354)
 
-    // ── Ancient Sea Citadel Fortress Keep (closely framed on West Sea Jetty!)
-    add_box(mut w, -58.0,  192.0, 14.0, 12.0)  // Crusader Sea Citadel Keep (courtyard at x~-38..-12 open!)
-    add_box(mut w,  96.0,  166.0, 14.0, 12.0)  // Citadel Avenue Heritage House
-    add_box(mut w, 144.0,  228.0, 14.0, 12.0)  // South Bay Villa
+    // Ancient Sea Citadel Fortress Keep & South Bay Villas
+    add_quad(mut w,  -75.12,  196.42,  -52.56,  209.59,  -32.88,  199.13,  -55.44,  185.96) // iso_citadel (-54,198)
+    add_quad(mut w,   83.54,  165.92,   95.24,  172.42,  108.16,  165.34,   96.46,  158.84) // iso_villa (96,166)
+    add_quad(mut w,  131.37,  227.92,  143.23,  234.49,  156.32,  227.33,  144.46,  220.76) // iso_villa (144,228)
 
     // ── Outer World Boundaries
     add_box(mut w, 240.0,  -60.0, 16.0, 390.0) // East mountain wall
@@ -256,7 +299,7 @@ pub fn NoirWorld.new() -> NoirWorld {
         x: 0.0, y: 0.0, home_x: 0.0, home_y: 0.0, ang: 0.0, walk: 0.0,
         role_id: 5u32, visible: true, patrol_r: 12.0, phase: 0.0,
     }
-    let dummy_box = NoirBox { x: 0.0, y: 0.0, hx: 1.0, hy: 1.0 }
+    let dummy_box = NoirBox { x0: 0.0, y0: 0.0, x1: 0.0, y1: 1.0, x2: 1.0, y2: 1.0, x3: 1.0, y3: 0.0, min_x: 0.0, max_x: 1.0, min_y: 0.0, max_y: 1.0 }
 
     let w = NoirWorld {
         time: 0.0,
@@ -329,38 +372,89 @@ pub fn NoirWorld.new() -> NoirWorld {
     w
 }
 
-fn resolve_circle_boxes(w: NoirWorld, x: f32, y: f32, rad: f32) -> (f32, f32, f32) {
+fn resolve_circle_boxes(w: NoirWorld, x: f32, y: f32, rad: f32) -> (f32, f32, f32, f32, f32) {
     let rx = x
     let ry = y
     let hit: f32 = 0.0
-    for i in 0u64..w.box_count {
-        let b = w.boxes[i]
-        let cx = clamp_f32(rx, b.x - b.hx, b.x + b.hx)
-        let cy = clamp_f32(ry, b.y - b.hy, b.y + b.hy)
-        let dx = rx - cx
-        let dy = ry - cy
-        let d2 = dx * dx + dy * dy
-        if d2 < rad * rad {
-            if d2 > 0.0001 {
-                let d = std.f32.sqrt(d2)
-                let push = rad - d
-                rx += (dx / d) * push
-                ry += (dy / d) * push
-                if push > hit { hit = push }
-            } else {
-                let ox = (b.hx + rad) - std.f32.abs(rx - b.x)
-                let oy = (b.hy + rad) - std.f32.abs(ry - b.y)
-                if ox < oy {
-                    rx = if rx >= b.x { b.x + b.hx + rad } else { b.x - b.hx - rad }
-                    if ox > hit { hit = ox }
-                } else {
-                    ry = if ry >= b.y { b.y + b.hy + rad } else { b.y - b.hy - rad }
-                    if oy > hit { hit = oy }
+    let hit_nx: f32 = 0.0
+    let hit_ny: f32 = 0.0
+    let r2 = rad * rad
+
+    // Two solver passes handle tight corners/alleys cleanly without snagging.
+    for _pass in 0u64..2u64 {
+        for i in 0u64..w.box_count {
+            let q = w.boxes[i]
+            if rx < q.min_x - rad || rx > q.max_x + rad || ry < q.min_y - rad || ry > q.max_y + rad {
+                continue
+            }
+
+            let xs: [f32; 4] = [q.x0, q.x1, q.x2, q.x3]
+            let ys: [f32; 4] = [q.y0, q.y1, q.y2, q.y3]
+
+            let max_sd: f32 = -100000.0
+            let deep_nx: f32 = 0.0
+            let deep_ny: f32 = -1.0
+            let best_d2: f32 = 1000000.0
+            let best_dx: f32 = 0.0
+            let best_dy: f32 = 0.0
+
+            for k in 0u64..4u64 {
+                let k2 = if k == 3u64 { 0u64 } else { k + 1u64 }
+                let ax = xs[k]
+                let ay = ys[k]
+                let ex = xs[k2] - ax
+                let ey = ys[k2] - ay
+                let elen2 = ex * ex + ey * ey
+                if elen2 < 0.00001 { continue }
+                let elen = std.f32.sqrt(elen2)
+                let nx = -ey / elen
+                let ny = ex / elen
+                let sd = (rx - ax) * nx + (ry - ay) * ny
+                if sd > max_sd {
+                    max_sd = sd
+                    deep_nx = nx
+                    deep_ny = ny
+                }
+                let t = clamp_f32(((rx - ax) * ex + (ry - ay) * ey) / elen2, 0.0, 1.0)
+                let cx = ax + ex * t
+                let cy = ay + ey * t
+                let dx = rx - cx
+                let dy = ry - cy
+                let d2 = dx * dx + dy * dy
+                if d2 < best_d2 {
+                    best_d2 = d2
+                    best_dx = dx
+                    best_dy = dy
+                }
+            }
+
+            if max_sd <= 0.0 {
+                let push = rad - max_sd
+                rx += deep_nx * push
+                ry += deep_ny * push
+                if push > hit {
+                    hit = push
+                    hit_nx = deep_nx
+                    hit_ny = deep_ny
+                }
+            } else if best_d2 < r2 {
+                if best_d2 > 0.00001 {
+                    let d = std.f32.sqrt(best_d2)
+                    let push = rad - d
+                    let pnx = best_dx / d
+                    let pny = best_dy / d
+                    rx += pnx * push
+                    ry += pny * push
+                    if push > hit {
+                        hit = push
+                        hit_nx = pnx
+                        hit_ny = pny
+                    }
                 }
             }
         }
     }
-    (rx, ry, hit)
+    (rx, ry, hit, hit_nx, hit_ny)
 }
 
 pub fn step_noir_world(
@@ -490,16 +584,23 @@ pub fn step_noir_world(
 
         let nx = c.x + c.vx * dt
         let ny = c.y + c.vy * dt
-        let (rx_pos, ry_pos, hit) = resolve_circle_boxes(w, nx, ny, 2.35)
-        if hit > 0.02 {
-            let imp = clamp_f32(spd_abs / 22.0, 0.15, 1.0)
-            if spd_abs > 11.0 {
-                w.crash_imp = imp
-                w.shake = imp * 0.75
+        let (rx_pos, ry_pos, hit, hnx, hny) = resolve_circle_boxes(w, nx, ny, 1.95)
+        if hit > 0.01 {
+            let vn = c.vx * hnx + c.vy * hny
+            if vn < 0.0 {
+                let impact_spd = -vn
+                if impact_spd > 9.5 {
+                    let imp = clamp_f32(impact_spd / 22.0, 0.18, 1.0)
+                    w.crash_imp = imp
+                    w.shake = imp * 0.72
+                }
+                // Cancel inward normal velocity & preserve tangential slide along isometric walls!
+                c.vx -= hnx * vn * 1.15
+                c.vy -= hny * vn * 1.15
+                c.vx *= 0.90
+                c.vy *= 0.90
+                c.speed = c.vx * nfx + c.vy * nfy
             }
-            c.vx *= -0.32
-            c.vy *= -0.32
-            c.speed *= -0.32
         }
         c.x = rx_pos
         c.y = ry_pos
@@ -512,7 +613,7 @@ pub fn step_noir_world(
         if w.active_hero == 0u32 {
             w.tvx = ix * run_spd
             w.tvy = iy * run_spd
-            let (ntx, nty, _) = resolve_circle_boxes(w, w.tx + w.tvx * dt, w.ty + w.tvy * dt, 0.95)
+            let (ntx, nty, _, _, _) = resolve_circle_boxes(w, w.tx + w.tvx * dt, w.ty + w.tvy * dt, 0.75)
             w.tx = ntx; w.ty = nty
             if ilen > 0.08 {
                 w.tang = std.f32.atan2(ix, -iy)
@@ -525,7 +626,7 @@ pub fn step_noir_world(
             let ad = std.f32.sqrt(adx * adx + ady * ady)
             if ad > 0.65 {
                 let aspd = clamp_f32(ad * 3.8, 3.0, 12.5)
-                let (nax, nay, _) = resolve_circle_boxes(w, w.ax + (adx / ad) * aspd * dt, w.ay + (ady / ad) * aspd * dt, 0.9)
+                let (nax, nay, _, _, _) = resolve_circle_boxes(w, w.ax + (adx / ad) * aspd * dt, w.ay + (ady / ad) * aspd * dt, 0.72)
                 w.ax = nax; w.ay = nay
                 w.aang = std.f32.atan2(adx, -ady)
                 w.awalk += dt * 7.8
@@ -535,7 +636,7 @@ pub fn step_noir_world(
         } else {
             w.avx = ix * run_spd
             w.avy = iy * run_spd
-            let (nax, nay, _) = resolve_circle_boxes(w, w.ax + w.avx * dt, w.ay + w.avy * dt, 0.95)
+            let (nax, nay, _, _, _) = resolve_circle_boxes(w, w.ax + w.avx * dt, w.ay + w.avy * dt, 0.75)
             w.ax = nax; w.ay = nay
             if ilen > 0.08 {
                 w.aang = std.f32.atan2(ix, -iy)
@@ -548,7 +649,7 @@ pub fn step_noir_world(
             let td = std.f32.sqrt(tdx * tdx + tdy * tdy)
             if td > 0.65 {
                 let tspd = clamp_f32(td * 3.8, 3.0, 12.5)
-                let (ntx, nty, _) = resolve_circle_boxes(w, w.tx + (tdx / td) * tspd * dt, w.ty + (tdy / td) * tspd * dt, 0.9)
+                let (ntx, nty, _, _, _) = resolve_circle_boxes(w, w.tx + (tdx / td) * tspd * dt, w.ty + (tdy / td) * tspd * dt, 0.72)
                 w.tx = ntx; w.ty = nty
                 w.tang = std.f32.atan2(tdx, -tdy)
                 w.twalk += dt * 7.8
@@ -578,7 +679,7 @@ pub fn step_noir_world(
                 c.vx = std.f32.sin(c.ang) * spd
                 c.vy = -std.f32.cos(c.ang) * spd
                 c.speed = spd
-                let (nx, ny, _) = resolve_circle_boxes(w, c.x + c.vx * dt, c.y + c.vy * dt, 2.3)
+                let (nx, ny, _, _, _) = resolve_circle_boxes(w, c.x + c.vx * dt, c.y + c.vy * dt, 1.95)
                 c.x = nx; c.y = ny
             }
             c.brake = 1.0
@@ -711,9 +812,9 @@ pub fn apply_noir_action(mut w: NoirWorld, cmd: u32, arg: i32) -> i32 {
             let c = w.cars[ci]
             let sx = c.x + std.f32.cos(c.ang) * 3.1
             let sy = c.y + std.f32.sin(c.ang) * 3.1
-            let (tx, ty, _) = resolve_circle_boxes(w, sx, sy, 0.95)
+            let (tx, ty, _, _, _) = resolve_circle_boxes(w, sx, sy, 0.75)
             w.tx = tx; w.ty = ty
-            let (ax, ay, _) = resolve_circle_boxes(w, c.x - std.f32.cos(c.ang) * 3.1, c.y - std.f32.sin(c.ang) * 3.1, 0.95)
+            let (ax, ay, _, _, _) = resolve_circle_boxes(w, c.x - std.f32.cos(c.ang) * 3.1, c.y - std.f32.sin(c.ang) * 3.1, 0.75)
             w.ax = ax; w.ay = ay
             w.in_car = -1
             return -1

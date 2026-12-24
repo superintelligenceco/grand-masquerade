@@ -52,6 +52,34 @@ WORLD_PROPS.push({ kind: 'iso_palm', x: 114, y: 58,   w: 112, h: 168, anchorY: 0
 WORLD_PROPS.push({ kind: 'iso_palm', x: 76,  y: -332, w: 118, h: 176, anchorY: 0.88 });
 WORLD_PROPS.push({ kind: 'iso_palm', x: 118, y: -330, w: 116, h: 172, anchorY: 0.88 });
 
+// Exact pixel-traced isometric ground footprints (1:1 mirror of src/noir_sim.blood add_quad colliders!)
+const FOOTPRINTS_UV = {
+  iso_cafe:    { L: [0.06, 0.765], B: [0.515, 0.975], R: [0.90, 0.805] },
+  iso_villa:   { L: [0.09, 0.818], B: [0.475, 0.975], R: [0.90, 0.804] },
+  iso_tailor:  { L: [0.06, 0.818], B: [0.430, 0.975], R: [0.89, 0.835] },
+  iso_pier4:   { L: [0.06, 0.760], B: [0.500, 0.978], R: [0.94, 0.758] },
+  iso_jounieh: { L: [0.06, 0.742], B: [0.640, 0.978], R: [0.94, 0.818] },
+  iso_citadel: { L: [0.06, 0.742], B: [0.530, 0.976], R: [0.94, 0.790] },
+};
+
+for (const p of WORLD_PROPS) {
+  const wWorld = p.w / PX_PER_M;
+  const hWorld = p.h / (PX_PER_M * Y_SQUASH);
+  p.roofTopY = p.y - p.anchorY * hWorld;
+  p.halfWWorld = wWorld * 0.46;
+  const uv = FOOTPRINTS_UV[p.kind];
+  if (uv) {
+    const toW = ([u, v]) => [p.x + (u - 0.5) * wWorld, p.y + (v - p.anchorY) * hWorld];
+    const L = toW(uv.L), B = toW(uv.B), R = toW(uv.R);
+    const T = [L[0] + R[0] - B[0], L[1] + R[1] - B[1]];
+    p.fp = [L, B, R, T];
+    // Isometric front-V depth line: L->B->R mid height for crisp painter's order!
+    p.midY = (L[1] + R[1]) * 0.5;
+  } else {
+    p.midY = p.y;
+  }
+}
+
 const CAFE_TABLES = [[72, 34], [83, 39], [72, 50], [90, 49], [100, 42]];
 const PIER_CRATES = [[71, -252, 5.2, 4.2, '#6b492b'], [76, -254, 4.4, 3.8, '#7c5534'], [122, -226, 5.6, 4.2, '#5a3d24'], [67, -222, 3.8, 3.6, '#475569']];
 const PIER_PUDDLES = [[78, -242, 11, 5.5], [96, -230, 13, 6], [68, -228, 9, 4.5], [112, -232, 10, 5]];
@@ -124,6 +152,7 @@ export class NoirRenderer {
     this.bakedTiles = [{}, {}, {}, {}]; // [tod][tileKey] -> fast 1:1 CanvasPattern
     this.avatarCircles = {};            // pre-clipped circular portrait canvases for 0-clip NPC rendering!
     this.loaded = false;
+    this.debugHitboxes = false;
     this.skids = [];
     this.particles = [];
     this.bubbles = [];
@@ -223,7 +252,7 @@ export class NoirRenderer {
         resolve();
       };
       img.onerror = () => { done++; resolve(); };
-      img.src = url + '?v=35';
+      img.src = url + '?v=36';
     })));
     this.loaded = true;
   }
@@ -573,9 +602,30 @@ export class NoirRenderer {
       const px = toSX(p.x), py = toSY(p.y);
       const sw = p.w * propMul, sh = p.h * propMul;
       if (px + sw < -80 || px - sw > W + 80 || py + sh < -80 || py - sh > H + 120) continue;
-      const behind = !p.sea && p.kind !== 'iso_palm'
-        && Math.abs(activeX - p.x) < 15 && activeY < p.y - 2 && activeY > p.y - 26;
-      list.push({ sortY: p.sea ? -9999 : p.y, type: DT_PROP, prop: p, px, py, sw, sh, extra: behind ? 1 : 0 });
+      // Compute exact isometric front-edge depth at entity X so driving/walking behind tall roofs smoothly fades roof!
+      let bSortY = p.sea ? -9999 : p.midY;
+      let behind = false;
+      if (p.fp) {
+        const [L, B, R] = p.fp;
+        // If active hero/car is visually behind the building's roof silhouette, make roof translucent!
+        if (Math.abs(activeX - p.x) < p.halfWWorld && activeY < p.midY + 2.0 && activeY > p.roofTopY) {
+          // Check that active point is actually north of the front-V wall (L->B->R)
+          let frontY = p.midY;
+          if (activeX <= B[0] && B[0] > L[0]) {
+            const t = Math.max(0, Math.min(1, (activeX - L[0]) / (B[0] - L[0])));
+            frontY = L[1] + (B[1] - L[1]) * t;
+          } else if (activeX > B[0] && R[0] > B[0]) {
+            const t = Math.max(0, Math.min(1, (activeX - B[0]) / (R[0] - B[0])));
+            frontY = B[1] + (R[1] - B[1]) * t;
+          }
+          if (activeY < frontY) {
+            behind = true;
+            // Ensure building draws AFTER the occluded hero/car when behind its front wall!
+            bSortY = Math.max(bSortY, activeY + 0.5);
+          }
+        }
+      }
+      list.push({ sortY: bSortY, type: DT_PROP, prop: p, px, py, sw, sh, extra: behind ? 1 : 0 });
     }
 
     for (let i = 0; i < 8; i++) {
@@ -615,7 +665,7 @@ export class NoirRenderer {
           ctx.ellipse(it.px + it.sw * 0.08, it.py + it.sh * 0.03, it.sw * 0.38, it.sh * 0.15, -0.15, 0, Math.PI * 2);
           ctx.fill();
         }
-        if (it.extra) ctx.globalAlpha = 0.68;
+        if (it.extra) ctx.globalAlpha = 0.58;
         ctx.drawImage(img, it.px - it.sw * 0.5, it.py - it.sh * p.anchorY, it.sw, it.sh);
         if (it.extra) ctx.globalAlpha = 1;
         if (p.label) {
@@ -730,6 +780,31 @@ export class NoirRenderer {
         ctx.textBaseline = 'middle';
         ctx.fillText(lbl, it.px, tyTag);
       }
+    }
+
+    // ── 8b. Optional Debug Hitbox Overlay (window.__noir.debugHitboxes(true))
+    if (this.debugHitboxes) {
+      ctx.save();
+      ctx.lineWidth = 2.2;
+      for (let i = 0; i < WORLD_PROPS.length; i++) {
+        const p = WORLD_PROPS[i];
+        if (!p.fp) continue;
+        ctx.fillStyle = 'rgba(0, 255, 220, 0.20)';
+        ctx.strokeStyle = '#00ffdd';
+        ctx.beginPath();
+        ctx.moveTo(toSX(p.fp[0][0]), toSY(p.fp[0][1]));
+        for (let k = 1; k < 4; k++) ctx.lineTo(toSX(p.fp[k][0]), toSY(p.fp[k][1]));
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      // Draw active player/car collision circle
+      const cr = inCar >= 0 ? 1.95 : 0.75;
+      ctx.strokeStyle = '#ff4466';
+      ctx.beginPath();
+      ctx.ellipse(toSX(activeX), toSY(activeY), cr * scale, cr * syScale, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
     }
 
     // ── 9. Smoke Particles
