@@ -119,7 +119,7 @@ const DT_HERO = 3;
 export class NoirRenderer {
   constructor(canvas) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+    this.ctx = canvas.getContext('2d', { alpha: false });
     this.images = {};
     this.bakedTiles = [{}, {}, {}, {}]; // [tod][tileKey] -> fast 1:1 CanvasPattern
     this.avatarCircles = {};            // pre-clipped circular portrait canvases for 0-clip NPC rendering!
@@ -223,7 +223,7 @@ export class NoirRenderer {
         resolve();
       };
       img.onerror = () => { done++; resolve(); };
-      img.src = url + '?v=34';
+      img.src = url + '?v=35';
     })));
     this.loaded = true;
   }
