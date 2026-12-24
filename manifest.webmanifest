@@ -1,12 +1,12 @@
 {
   "name": "THE GRAND MASQUERADE",
   "short_name": "Masquerade",
-  "description": "Open-world Lebanon crime thriller written in pure Blood (WebGPU / WebGL2).",
+  "description": "Hand-painted 2.5D Mediterranean Noir adventure in Beirut, powered by Pure Blood WASM.",
   "start_url": "./",
-  "display": "fullscreen",
-  "orientation": "landscape",
-  "background_color": "#070912",
-  "theme_color": "#070912",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#110d0b",
+  "theme_color": "#110d0b",
   "icons": [
     {
       "src": "./icon.svg",

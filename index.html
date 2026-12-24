@@ -3,449 +3,545 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-<meta name="theme-color" content="#120e0b" />
-<title>THE GRAND MASQUERADE — Mediterranean Noir (Pure Blood WASM)</title>
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="theme-color" content="#110d0b" />
+<title>THE GRAND MASQUERADE — Mediterranean Noir</title>
 <link rel="icon" type="image/svg+xml" href="icon.svg" />
 <link rel="manifest" href="manifest.webmanifest" />
 <style>
   :root {
     --ink: #110d0b;
-    --panel: rgba(16, 12, 10, 0.88);
-    --panel-deep: rgba(14, 11, 9, 0.95);
+    --panel: rgba(17, 13, 11, 0.92);
+    --panel-deep: rgba(13, 10, 9, 0.96);
     --gold: #e6b868;
     --gold-bright: #f5d28c;
-    --gold-soft: rgba(230, 184, 104, 0.34);
+    --gold-soft: rgba(230, 184, 104, 0.36);
     --cream: #f4ead6;
     --muted: #b8a991;
     --mint: #86efac;
     --coral: #fca5a5;
     --serif: "Playfair Display", Georgia, "Times New Roman", serif;
     --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    --sat: env(safe-area-inset-top, 0px);
+    --sab: env(safe-area-inset-bottom, 0px);
+    --sal: env(safe-area-inset-left, 0px);
+    --sar: env(safe-area-inset-right, 0px);
   }
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
   html, body {
     margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    overscroll-behavior: none; touch-action: none;
     background: var(--ink); color: var(--cream); font-family: var(--sans);
   }
   .hidden { display: none !important; }
 
   #world-canvas {
     position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+    touch-action: none;
   }
 
-  /* ── Title Screen (Full-Bleed Hand-Painted Raouche Key Art) ── */
+  /* Zero-CPU static GPU vignette overlay (replaces expensive per-frame Canvas2D radial gradient!) */
+  #vignette-layer {
+    position: fixed; inset: 0; z-index: 5; pointer-events: none;
+    background: radial-gradient(ellipse at center, rgba(0,0,0,0) 48%, rgba(8,10,14,0.50) 100%);
+  }
+
+  /* ── 1. Title Screen (App Store / Play Store Mobile-First Splash) ── */
   #title-screen {
     position: fixed; inset: 0; z-index: 40;
-    background: url('assets/noir/key_beirut.webp?v=33') center/cover no-repeat;
-    display: flex; align-items: flex-end; justify-content: space-between;
-    padding: clamp(24px, 5vw, 60px);
+    background: url('assets/noir/key_beirut.webp?v=34') center/cover no-repeat;
+    display: flex; align-items: flex-end; justify-content: flex-start;
+    padding: calc(18px + var(--sat)) calc(18px + var(--sar)) calc(24px + var(--sab)) calc(18px + var(--sal));
   }
   #title-screen::before {
     content: ""; position: absolute; inset: 0;
     background:
-      linear-gradient(102deg, rgba(10, 8, 7, 0.95) 0%, rgba(12, 10, 9, 0.78) 44%, rgba(10, 15, 22, 0.16) 100%),
-      linear-gradient(0deg, rgba(10, 8, 7, 0.92) 0%, rgba(10, 8, 7, 0.0) 46%);
+      linear-gradient(102deg, rgba(10, 8, 7, 0.94) 0%, rgba(12, 10, 9, 0.72) 48%, rgba(10, 15, 22, 0.16) 100%),
+      linear-gradient(0deg, rgba(10, 8, 7, 0.95) 0%, rgba(10, 8, 7, 0.20) 56%, rgba(10, 8, 7, 0.0) 100%);
   }
   .title-content {
-    position: relative; z-index: 2; max-width: 550px;
+    position: relative; z-index: 2; width: min(540px, 100%);
   }
   .title-eyebrow {
-    margin-top: 12px;
-    display: inline-flex; align-items: center; gap: 8px;
-    font-size: 10.5px; letter-spacing: 0.24em; font-weight: 700;
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 10px; letter-spacing: 0.20em; font-weight: 700;
     color: var(--gold); text-transform: uppercase;
-    padding: 6px 13px; border: 1px solid var(--gold-soft);
-    background: rgba(16, 12, 10, 0.78); border-radius: 4px;
-    margin-bottom: 16px;
+    padding: 5px 11px; border: 1px solid var(--gold-soft);
+    background: rgba(16, 12, 10, 0.84); border-radius: 4px;
+    margin-bottom: 12px;
   }
   .title-h1 {
     font-family: var(--serif); font-weight: 700; line-height: 0.95;
-    font-size: clamp(40px, 6.2vw, 74px); letter-spacing: 0.02em;
-    margin: 0 0 14px; color: #fbf3e1;
-    text-shadow: 0 10px 34px rgba(0, 0, 0, 0.85);
+    font-size: clamp(36px, 8.5vw, 72px); letter-spacing: 0.02em;
+    margin: 0 0 12px; color: #fbf3e1;
+    text-shadow: 0 8px 28px rgba(0, 0, 0, 0.85);
   }
   .title-h1 span { color: var(--gold); display: block; font-style: italic; font-weight: 600; }
   .title-lead {
-    font-size: 14.5px; line-height: 1.6; color: #e2d5be;
-    margin: 0 0 22px; max-width: 470px;
-    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.8);
+    font-size: clamp(13px, 3.4vw, 14.5px); line-height: 1.54; color: #e2d5be;
+    margin: 0 0 16px; max-width: 460px;
   }
   .cast-strip {
-    display: flex; align-items: center; gap: 12px; margin-bottom: 24px; flex-wrap: wrap;
+    display: flex; align-items: center; gap: 8px; margin-bottom: 18px; flex-wrap: wrap;
   }
   .cast-chip {
-    display: flex; align-items: center; gap: 9px;
-    padding: 5px 13px 5px 5px; border-radius: 6px;
-    background: rgba(16, 12, 10, 0.84); border: 1px solid rgba(230, 184, 104, 0.28);
-    backdrop-filter: blur(8px);
+    display: flex; align-items: center; gap: 8px;
+    padding: 4px 10px 4px 4px; border-radius: 6px;
+    background: rgba(16, 12, 10, 0.90); border: 1px solid rgba(230, 184, 104, 0.28);
   }
   .cast-chip img {
-    width: 34px; height: 34px; border-radius: 4px; object-fit: cover; object-position: top;
+    width: 30px; height: 30px; border-radius: 4px; object-fit: cover; object-position: top;
     border: 1px solid rgba(230, 184, 104, 0.55);
   }
-  .cast-chip b { display: block; font-size: 10.5px; letter-spacing: 0.08em; color: var(--cream); }
-  .cast-chip small { display: block; font-size: 9.5px; color: var(--muted); }
+  .cast-chip b { display: block; font-size: 10px; letter-spacing: 0.06em; color: var(--cream); }
+  .cast-chip small { display: block; font-size: 9px; color: var(--muted); }
 
-  /* Editorial Burnished Obsidian & Antique Gold CTA Buttons (Disco Elysium / Noir Print Luxury) */
-  .title-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+  .title-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
   .btn-gold {
-    appearance: none; cursor: pointer;
-    background: linear-gradient(180deg, #2d2116 0%, #1a120c 100%);
+    appearance: none; cursor: pointer; touch-action: manipulation;
+    background: linear-gradient(180deg, #322417 0%, #1b130c 100%);
     color: var(--gold-bright);
     border: 1.5px solid var(--gold);
-    font-weight: 800; font-size: 12.5px; letter-spacing: 0.16em;
-    padding: 14px 28px; border-radius: 4px;
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(245, 210, 140, 0.28);
-    transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+    font-weight: 800; font-size: 12.5px; letter-spacing: 0.14em;
+    min-height: 48px; padding: 12px 24px; border-radius: 6px;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.60);
+    transition: transform 0.12s ease, background 0.12s ease;
   }
-  .btn-gold:hover:not(:disabled) {
-    transform: translateY(-1px);
-    background: linear-gradient(180deg, #3c2c1c 0%, #241910 100%);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.78), 0 0 18px rgba(230, 184, 104, 0.22);
-  }
-  .btn-gold:disabled { opacity: 0.5; cursor: wait; }
+  .btn-gold:active:not(:disabled) { transform: scale(0.97); }
+  .btn-gold:disabled { opacity: 0.5; }
   .btn-ghost {
-    appearance: none; cursor: pointer;
-    background: rgba(16, 12, 10, 0.72); color: var(--cream);
-    border: 1px solid rgba(244, 234, 214, 0.26);
-    font-weight: 700; font-size: 12px; letter-spacing: 0.15em;
-    padding: 14px 22px; border-radius: 4px; backdrop-filter: blur(8px);
-    transition: border-color 0.15s ease, background 0.15s ease;
+    appearance: none; cursor: pointer; touch-action: manipulation;
+    background: rgba(16, 12, 10, 0.86); color: var(--cream);
+    border: 1px solid rgba(244, 234, 214, 0.28);
+    font-weight: 700; font-size: 12px; letter-spacing: 0.13em;
+    min-height: 48px; padding: 12px 20px; border-radius: 6px;
+    transition: transform 0.12s ease, border-color 0.12s ease;
   }
-  .btn-ghost:hover:not(:disabled) { border-color: var(--gold); background: rgba(28, 20, 14, 0.90); }
-  .btn-ghost:disabled { opacity: 0.45; cursor: wait; }
+  .btn-ghost:active:not(:disabled) { transform: scale(0.97); border-color: var(--gold); }
+  .btn-ghost:disabled { opacity: 0.45; }
 
-  #load-wrap { display: flex; align-items: center; gap: 12px; opacity: 0.9; }
-  .load-bar { width: 130px; height: 3px; background: rgba(255,255,255,0.16); border-radius: 99px; overflow: hidden; }
+  #load-wrap { display: flex; align-items: center; gap: 10px; opacity: 0.9; }
+  .load-bar { width: 110px; height: 3px; background: rgba(255,255,255,0.16); border-radius: 99px; overflow: hidden; }
   #load-fill { height: 100%; width: 12%; background: var(--gold); transition: width 0.2s ease; }
-  #load-txt { font-size: 10px; letter-spacing: 0.16em; color: var(--muted); font-weight: 600; }
+  #load-txt { font-size: 9.5px; letter-spacing: 0.14em; color: var(--muted); font-weight: 600; }
 
-  /* ── Minimal Editorial Live HUD (Consolidated Obsidian & Brass Strip) ── */
+  /* ── 2. Mobile-First Live World HUD (Zero backdrop-filter, Zero keyboard hints!) ── */
   #hud { position: fixed; inset: 0; pointer-events: none; z-index: 15; }
-  #hud button { pointer-events: auto; }
+  #hud button, #hud .tappable { pointer-events: auto; touch-action: manipulation; }
 
   .hud-top {
-    position: absolute; top: 14px; left: 16px; right: 16px;
-    display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+    position: absolute;
+    top: calc(10px + var(--sat));
+    left: calc(10px + var(--sal));
+    right: calc(10px + var(--sar));
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
   }
   .obj-card {
-    background: var(--panel); border: 1px solid var(--gold-soft);
-    border-left: 3px solid var(--gold); border-radius: 5px;
-    padding: 9px 14px; max-width: 430px; backdrop-filter: blur(10px);
-    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.48);
+    cursor: pointer; text-align: left; border: 1px solid var(--gold-soft);
+    background: var(--panel); border-left: 3px solid var(--gold); border-radius: 6px;
+    padding: 8px 12px; max-width: min(360px, 56vw);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.48);
   }
   #hud-ch-num {
-    font-size: 9.5px; font-weight: 800; letter-spacing: 0.20em; color: var(--gold);
-    margin-bottom: 3px;
+    font-size: 9px; font-weight: 800; letter-spacing: 0.18em; color: var(--gold);
+    margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  #hud-obj-txt { font-size: 12.5px; line-height: 1.36; color: var(--cream); font-weight: 500; }
+  #hud-obj-txt {
+    font-size: 11.5px; line-height: 1.32; color: var(--cream); font-weight: 500;
+  }
 
   .hud-right-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
   .hud-bar {
     display: inline-flex; align-items: center;
     background: var(--panel); border: 1px solid var(--gold-soft);
-    border-radius: 5px; backdrop-filter: blur(10px);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
+    border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.48);
     overflow: hidden;
   }
   .hud-seg {
-    padding: 8px 11px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.1em;
+    min-height: 38px; padding: 6px 10px; font-size: 10px; font-weight: 800; letter-spacing: 0.08em;
     color: var(--cream); background: transparent; border: none;
     border-right: 1px solid rgba(230, 184, 104, 0.18);
-    display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
+    display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
   }
   .hud-seg:last-child { border-right: none; }
-  button.hud-seg { cursor: pointer; transition: background 0.14s, color 0.14s; }
-  button.hud-seg:hover { background: rgba(230, 184, 104, 0.14); color: var(--gold-bright); }
+  button.hud-seg { cursor: pointer; }
+  button.hud-seg:active { background: rgba(230, 184, 104, 0.18); color: var(--gold-bright); }
   #hud-duo-pill { color: var(--gold-bright); }
-  .stat-dot { color: var(--muted); font-weight: 600; font-size: 9.5px; letter-spacing: 0.08em; }
-  .stat-dot b { color: var(--cream); font-size: 10.5px; }
+  .mini-av {
+    width: 22px; height: 22px; border-radius: 50%; object-fit: cover; object-position: top;
+    border: 1.5px solid var(--gold);
+  }
+  .clue-badge {
+    background: rgba(230, 184, 104, 0.22); color: var(--gold-bright);
+    padding: 2px 6px; border-radius: 99px; font-size: 9.5px;
+  }
   #hud-wanted {
-    background: rgba(127, 29, 29, 0.94); border: 1px solid #f87171; color: #fecaca;
-    padding: 5px 12px; border-radius: 4px; font-size: 10.5px; font-weight: 800; letter-spacing: 0.14em;
-    animation: pulseAlert 1s infinite alternate;
+    background: rgba(127, 29, 29, 0.95); border: 1px solid #f87171; color: #fecaca;
+    padding: 4px 10px; border-radius: 4px; font-size: 10px; font-weight: 800; letter-spacing: 0.12em;
   }
-  @keyframes pulseAlert { from { opacity: 0.85; } to { opacity: 1; } }
 
-  /* Contextual Bottom Interaction & Speed Strip */
-  .hud-bottom {
-    position: absolute; bottom: 16px; left: 16px; right: 16px;
-    display: flex; align-items: flex-end; justify-content: space-between; gap: 12px;
+  /* ── Bottom-Left Tactile Virtual Thumbstick (Always visible & touch-ready!) ── */
+  #joy-zone {
+    position: absolute; left: 0; bottom: 0; width: 46vw; max-width: 280px; height: 46vh; max-height: 260px;
+    pointer-events: auto; touch-action: none;
   }
-  .controls-hint {
-    background: rgba(15, 11, 9, 0.78); border: 1px solid rgba(230, 184, 104, 0.18);
-    border-radius: 5px; padding: 7px 12px; font-size: 10.5px; color: var(--muted);
-    letter-spacing: 0.04em; backdrop-filter: blur(6px);
+  #joy-base {
+    position: absolute;
+    left: calc(22px + var(--sal));
+    bottom: calc(22px + var(--sab));
+    width: 116px; height: 116px; border-radius: 50%;
+    border: 2px solid rgba(230, 184, 104, 0.45);
+    background: radial-gradient(circle, rgba(230, 184, 104, 0.10) 0%, rgba(16, 12, 10, 0.52) 100%);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+    pointer-events: none;
+    display: flex; align-items: center; justify-content: center;
   }
-  .controls-hint b { color: var(--gold); font-weight: 700; }
-  .ctx-stack { display: flex; gap: 10px; align-items: center; }
-  .btn-ctx {
-    pointer-events: auto; cursor: pointer;
-    background: linear-gradient(180deg, #322417 0%, #1c130c 100%);
-    color: var(--gold-bright); border: 1.5px solid var(--gold);
+  #joy-knob {
+    width: 48px; height: 48px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #f5d28c 0%, #c89138 75%, #8a5e1f 100%);
+    border: 2px solid #fff3d6;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
+    transform: translate3d(0, 0, 0);
+    will-change: transform;
+  }
+  .joy-hint {
+    position: absolute; bottom: -18px; width: 100%; text-align: center;
+    font-size: 9px; font-weight: 800; letter-spacing: 0.16em; color: rgba(244, 234, 214, 0.56);
+  }
+
+  /* ── Bottom-Right Native Mobile Thumb Action Cluster ── */
+  .mobile-actions {
+    position: absolute;
+    right: calc(16px + var(--sar));
+    bottom: calc(20px + var(--sab));
+    display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
+    pointer-events: none;
+  }
+  .ctx-row { display: flex; align-items: center; gap: 8px; }
+  .pad-row { display: flex; align-items: center; gap: 10px; }
+
+  .btn-talk-pill {
+    pointer-events: auto; cursor: pointer; touch-action: manipulation;
+    display: inline-flex; align-items: center; gap: 10px;
+    background: linear-gradient(180deg, #3c2b1a 0%, #1e150d 100%);
+    color: var(--gold-bright); border: 2px solid var(--gold);
+    padding: 8px 16px 8px 8px; border-radius: 999px;
+    font-weight: 800; font-size: 12px; letter-spacing: 0.10em;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.68);
+  }
+  .btn-talk-pill:active { transform: scale(0.96); }
+  .btn-talk-pill img {
+    width: 34px; height: 34px; border-radius: 50%; object-fit: cover; object-position: top;
+    border: 1.5px solid var(--gold-bright);
+  }
+
+  .btn-drive-pill {
+    pointer-events: auto; cursor: pointer; touch-action: manipulation;
+    background: rgba(18, 14, 11, 0.94); color: var(--cream);
+    border: 1.5px solid var(--gold); min-height: 46px; padding: 0 18px; border-radius: 999px;
     font-weight: 800; font-size: 11.5px; letter-spacing: 0.12em;
-    padding: 10px 18px; border-radius: 4px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.62);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.62);
   }
-  .btn-ctx.alt {
-    background: rgba(16, 12, 10, 0.90); color: var(--cream);
-    border: 1px solid rgba(230, 184, 104, 0.55);
+  .btn-drive-pill:active { transform: scale(0.96); background: rgba(48, 34, 20, 0.96); }
+
+  .thumb-btn {
+    pointer-events: auto; cursor: pointer; touch-action: none;
+    width: 64px; height: 64px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #2c2118 0%, #14100d 100%);
+    border: 2px solid rgba(230, 184, 104, 0.58);
+    color: var(--cream); font-weight: 800; font-size: 10px; letter-spacing: 0.10em;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.62);
   }
+  .thumb-btn.primary {
+    width: 72px; height: 72px;
+    background: radial-gradient(circle at 35% 30%, #44301c 0%, #1d140c 100%);
+    border-color: var(--gold); color: var(--gold-bright); font-size: 10.5px;
+  }
+  .thumb-btn.pressed, .thumb-btn:active {
+    transform: scale(0.93);
+    background: radial-gradient(circle, #604426 0%, #2b1d10 100%);
+    border-color: #fff0c7;
+  }
+  .thumb-btn span.ico { font-size: 16px; line-height: 1; }
+
   #hud-speed {
-    font-family: var(--serif); font-size: 19px; font-weight: 700; color: var(--gold-bright);
+    font-family: var(--serif); font-size: 17px; font-weight: 700; color: var(--gold-bright);
     background: var(--panel); border: 1px solid var(--gold-soft);
-    padding: 7px 15px; border-radius: 5px;
+    padding: 5px 12px; border-radius: 6px;
   }
 
-  #touch-pad {
-    display: none; pointer-events: auto; position: absolute; left: 20px; bottom: 24px;
-    width: 112px; height: 112px; border-radius: 50%;
-    border: 1.5px solid rgba(230, 184, 104, 0.42); background: rgba(16, 12, 10, 0.36);
-    touch-action: none;
-  }
-  @media (pointer: coarse) {
-    #touch-pad { display: block; }
-    .controls-hint { display: none; }
-  }
-
-  /* ── Theatrical Dual-Portrait Dialogue Stage (Tight, Textured, Zero Dead Void) ── */
+  /* ── 3. Mobile-First Theatrical Dual-Portrait Dialogue Stage ── */
   #dialogue-stage {
     position: fixed; inset: 0; z-index: 30;
     display: flex; flex-direction: column; justify-content: flex-end;
-    padding: clamp(14px, 2.6vw, 32px);
+    padding: calc(12px + var(--sat)) calc(14px + var(--sar)) calc(14px + var(--sab)) calc(14px + var(--sal));
   }
   #dlg-backdrop {
     position: absolute; inset: 0; background-size: cover; background-position: center;
     filter: brightness(0.56) saturate(1.06);
-    transition: background-image 0.45s ease;
   }
   #dlg-backdrop::after {
     content: ""; position: absolute; inset: 0;
-    background: linear-gradient(180deg, rgba(12,10,9,0.52) 0%, rgba(12,10,9,0.12) 42%, rgba(11,9,8,0.92) 86%);
+    background: linear-gradient(180deg, rgba(12,10,9,0.52) 0%, rgba(12,10,9,0.14) 40%, rgba(11,9,8,0.95) 86%);
   }
   .dlg-header {
-    position: relative; z-index: 2; align-self: center;
-    margin-bottom: auto;
-    font-size: 10.5px; font-weight: 800; letter-spacing: 0.24em; color: var(--gold);
-    background: rgba(15, 11, 9, 0.80); border: 1px solid var(--gold-soft);
-    padding: 6px 16px; border-radius: 4px; backdrop-filter: blur(8px);
+    position: relative; z-index: 2; align-self: center; margin-bottom: auto;
+    font-size: 10px; font-weight: 800; letter-spacing: 0.20em; color: var(--gold);
+    background: rgba(15, 11, 9, 0.88); border: 1px solid var(--gold-soft);
+    padding: 5px 14px; border-radius: 4px;
   }
   .dlg-portraits {
     position: relative; z-index: 2;
-    width: min(980px, 100%); margin: 0 auto -10px;
+    width: min(940px, 100%); margin: 0 auto -8px;
     display: flex; justify-content: space-between; align-items: flex-end;
-    pointer-events: none; padding: 0 clamp(8px, 2vw, 22px);
+    pointer-events: none; padding: 0 6px;
   }
   .portrait-frame {
-    width: clamp(144px, 22vw, 250px);
+    width: clamp(128px, 34vw, 240px);
     aspect-ratio: 3 / 4;
     border-radius: 8px 8px 2px 2px;
     overflow: hidden; position: relative;
-    border: 1.5px solid rgba(230, 184, 104, 0.32);
-    box-shadow: 0 20px 44px rgba(0, 0, 0, 0.72);
-    transition: transform 0.26s ease, filter 0.26s ease, border-color 0.26s ease, opacity 0.26s ease;
+    border: 1.5px solid rgba(230, 184, 104, 0.34);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);
+    transition: transform 0.22s ease, opacity 0.22s ease, border-color 0.22s ease;
     background: #14110f;
   }
   .portrait-frame img { width: 100%; height: 100%; object-fit: cover; object-position: top center; display: block; }
-  .portrait-frame.speaking {
-    transform: translateY(-8px) scale(1.02);
-    border-color: var(--gold);
-    box-shadow: 0 22px 52px rgba(0, 0, 0, 0.84), 0 0 14px rgba(230, 184, 104, 0.22);
-    filter: brightness(1.04); opacity: 1;
-  }
   .portrait-frame::after {
     content: ""; position: absolute; inset: 0; pointer-events: none;
     background: linear-gradient(180deg, rgba(240, 185, 105, 0.08) 0%, rgba(0, 0, 0, 0) 38%, rgba(14, 10, 8, 0.42) 100%);
   }
+  .portrait-frame.speaking {
+    transform: translateY(-6px) scale(1.02);
+    border-color: var(--gold);
+    opacity: 1;
+  }
   .portrait-frame.listening {
-    transform: translateY(6px) scale(0.96);
-    filter: brightness(0.84) saturate(0.88); opacity: 0.94;
+    transform: translateY(6px) scale(0.95);
+    filter: brightness(0.82) saturate(0.86);
+    opacity: 0.92;
   }
 
   .dlg-box {
-    position: relative; z-index: 3;
-    width: min(980px, 100%); margin: 0 auto;
-    background:
-      radial-gradient(ellipse at top left, rgba(230, 184, 104, 0.06), transparent 65%),
-      linear-gradient(180deg, rgba(21, 16, 13, 0.96) 0%, rgba(13, 10, 9, 0.97) 100%);
+    position: relative; z-index: 3; cursor: pointer;
+    width: min(940px, 100%); margin: 0 auto;
+    background: linear-gradient(180deg, rgba(21, 16, 13, 0.97) 0%, rgba(13, 10, 9, 0.98) 100%);
     border: 1px solid var(--gold-soft); border-top: 2px solid var(--gold);
-    border-radius: 6px; padding: clamp(14px, 2vw, 20px) clamp(18px, 2.6vw, 26px);
-    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.85);
-    backdrop-filter: blur(14px);
+    border-radius: 8px; padding: clamp(13px, 2.6vw, 20px) clamp(15px, 3vw, 24px);
+    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.85);
   }
   #dlg-prev {
-    font-size: 12px; line-height: 1.42; color: var(--muted);
-    padding-bottom: 8px; margin-bottom: 8px;
+    font-size: 11.5px; line-height: 1.38; color: var(--muted);
+    padding-bottom: 7px; margin-bottom: 7px;
     border-bottom: 1px solid rgba(230, 184, 104, 0.14);
   }
-  #dlg-prev-who { font-weight: 800; letter-spacing: 0.08em; margin-right: 6px; }
-  .dlg-speaker-row { display: flex; align-items: baseline; gap: 12px; margin-bottom: 6px; flex-wrap: wrap; }
-  #dlg-speaker { font-family: var(--serif); font-size: clamp(18px, 2vw, 22px); font-weight: 700; letter-spacing: 0.03em; }
-  #dlg-role { font-size: 9.5px; font-weight: 700; letter-spacing: 0.18em; color: var(--muted); }
+  #dlg-prev-who { font-weight: 800; letter-spacing: 0.06em; margin-right: 5px; }
+  .dlg-speaker-row { display: flex; align-items: baseline; gap: 10px; margin-bottom: 5px; flex-wrap: wrap; }
+  #dlg-speaker { font-family: var(--serif); font-size: clamp(17px, 4.2vw, 22px); font-weight: 700; }
+  #dlg-role { font-size: 9px; font-weight: 700; letter-spacing: 0.16em; color: var(--muted); }
   #dlg-text {
-    font-size: clamp(14.5px, 1.65vw, 17px); line-height: 1.52; color: #fbf4e4;
-    margin-bottom: 12px; max-width: 900px;
+    font-size: clamp(14px, 3.6vw, 17px); line-height: 1.50; color: #fbf4e4;
+    margin-bottom: 12px;
   }
-  .dlg-footer { display: flex; flex-direction: column; gap: 7px; }
-  #dlg-choices { display: flex; flex-direction: column; gap: 7px; }
+  .dlg-footer { display: flex; flex-direction: column; gap: 8px; }
+  #dlg-choices { display: flex; flex-direction: column; gap: 8px; }
   .dlg-choice-btn {
-    cursor: pointer; text-align: left;
+    cursor: pointer; text-align: left; touch-action: manipulation;
     display: flex; align-items: center; gap: 11px;
-    background: rgba(34, 26, 20, 0.86); color: var(--cream);
-    border: 1px solid rgba(230, 184, 104, 0.30); border-radius: 5px;
-    padding: 10px 14px; font-size: 13.5px; font-weight: 500; line-height: 1.35;
-    transition: background 0.14s, border-color 0.14s, transform 0.12s;
+    min-height: 46px;
+    background: rgba(34, 26, 20, 0.92); color: var(--cream);
+    border: 1px solid rgba(230, 184, 104, 0.34); border-radius: 6px;
+    padding: 10px 14px; font-size: clamp(13px, 3.4vw, 14px); font-weight: 500; line-height: 1.34;
   }
-  .dlg-choice-btn:hover {
-    background: rgba(56, 40, 26, 0.96); border-color: var(--gold); transform: translateX(4px);
+  .dlg-choice-btn:active { background: rgba(60, 42, 26, 0.98); border-color: var(--gold); }
+  .choice-mark {
+    flex: 0 0 20px; color: var(--gold-bright); font-size: 13px; text-align: center;
   }
-  .choice-num {
-    flex: 0 0 22px; height: 22px; border-radius: 4px;
-    background: rgba(230, 184, 104, 0.16); border: 1px solid var(--gold);
-    color: var(--gold-bright); font-weight: 800; font-size: 11px;
-    display: inline-flex; align-items: center; justify-content: center;
-  }
-  #btn-dlg-next { align-self: flex-end; padding: 11px 22px; font-size: 11.5px; }
+  #btn-dlg-next { align-self: flex-end; min-height: 42px; padding: 9px 20px; font-size: 11.5px; }
 
-  /* ── Case Dossier & Chapter Fast-Travel Modal ── */
+  /* ── 4. Case Dossier & Chapter Fast-Travel Sheet ── */
   #dossier-modal {
     position: fixed; inset: 0; z-index: 35;
-    background: rgba(10, 8, 7, 0.82); backdrop-filter: blur(10px);
-    display: flex; align-items: center; justify-content: center; padding: 20px;
+    background: rgba(10, 8, 7, 0.88);
+    display: flex; align-items: center; justify-content: center;
+    padding: calc(14px + var(--sat)) calc(14px + var(--sar)) calc(14px + var(--sab)) calc(14px + var(--sal));
   }
   .dossier-sheet {
-    width: min(860px, 100%); max-height: 88vh; overflow-y: auto;
+    width: min(820px, 100%); max-height: 88vh; overflow-y: auto;
+    -webkit-overflow-scrolling: touch; touch-action: pan-y;
     background: #17120f; border: 1.5px solid var(--gold-soft); border-radius: 8px;
-    padding: 24px 28px; box-shadow: 0 28px 70px rgba(0,0,0,0.85);
+    padding: 18px 20px; box-shadow: 0 22px 60px rgba(0,0,0,0.85);
   }
-  .dos-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
-  .dos-top h2 { font-family: var(--serif); margin: 0; color: var(--gold); font-size: 24px; }
-  .rel-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 20px; }
-  .rel-card { background: rgba(255,255,255,0.03); border: 1px solid rgba(230,184,104,0.18); border-radius: 6px; padding: 12px; }
-  .rel-lbl { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; margin-bottom: 7px; }
+  .dos-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; gap: 10px; }
+  .dos-top h2 { font-family: var(--serif); margin: 0; color: var(--gold); font-size: clamp(18px, 4.5vw, 24px); }
+  .rel-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 16px; }
+  .rel-card { background: rgba(255,255,255,0.03); border: 1px solid rgba(230,184,104,0.18); border-radius: 6px; padding: 10px 12px; }
+  .rel-lbl { display: flex; justify-content: space-between; font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; margin-bottom: 6px; }
   .rel-bar { height: 6px; background: rgba(255,255,255,0.1); border-radius: 99px; overflow: hidden; }
-  .rel-bar > div { height: 100%; transition: width 0.3s ease; }
+  .rel-bar > div { height: 100%; transition: width 0.25s ease; }
 
-  .sec-h { font-size: 10.5px; font-weight: 800; letter-spacing: 0.2em; color: var(--gold); margin: 16px 0 10px; }
-  .clues-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
-  .clue-card { background: rgba(255,255,255,0.025); border: 1px solid rgba(255,255,255,0.08); border-radius: 5px; padding: 10px 12px; opacity: 0.55; }
-  .clue-card.unlocked { opacity: 1; border-color: rgba(230,184,104,0.45); background: rgba(230,184,104,0.06); }
-  .clue-head { font-size: 12px; font-weight: 700; color: var(--gold); margin-bottom: 4px; }
-  .clue-desc { font-size: 11.5px; line-height: 1.42; color: #ddd1bc; }
-
-  .ch-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; }
+  .sec-h { font-size: 10px; font-weight: 800; letter-spacing: 0.20em; color: var(--gold); margin: 14px 0 8px; }
+  .clues-grid, .ch-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
+  .clue-card { background: rgba(255,255,255,0.025); border: 1px solid rgba(255,255,255,0.08); border-radius: 5px; padding: 9px 11px; opacity: 0.55; }
+  .clue-card.unlocked { opacity: 1; border-color: rgba(230,184,104,0.45); background: rgba(230,184,104,0.07); }
+  .clue-head { font-size: 11.5px; font-weight: 700; color: var(--gold); margin-bottom: 3px; }
+  .clue-desc { font-size: 11px; line-height: 1.40; color: #ddd1bc; }
   .ch-jump-btn {
-    cursor: pointer; text-align: left; padding: 10px 12px; border-radius: 5px;
-    background: rgba(255,255,255,0.03); border: 1px solid rgba(230,184,104,0.22); color: var(--cream);
+    cursor: pointer; text-align: left; min-height: 54px; padding: 10px 12px; border-radius: 6px;
+    background: rgba(255,255,255,0.03); border: 1px solid rgba(230,184,104,0.24); color: var(--cream);
   }
-  .ch-jump-btn:hover, .ch-jump-btn.active { border-color: var(--gold); background: rgba(230,184,104,0.12); }
-  .ch-j-num { display: block; font-size: 9.5px; letter-spacing: 0.16em; color: var(--gold); font-weight: 800; }
-  .ch-j-title { display: block; font-size: 13px; font-weight: 700; margin: 2px 0; }
-  .ch-j-dist { display: block; font-size: 10px; color: var(--muted); }
+  .ch-jump-btn:active, .ch-jump-btn.active { border-color: var(--gold); background: rgba(230,184,104,0.14); }
+  .ch-j-num { display: block; font-size: 9px; letter-spacing: 0.16em; color: var(--gold); font-weight: 800; }
+  .ch-j-title { display: block; font-size: 12.5px; font-weight: 700; margin: 2px 0; }
+  .ch-j-dist { display: block; font-size: 9.5px; color: var(--muted); }
 
   #toast {
-    position: fixed; top: 74px; left: 50%; transform: translate(-50%, -14px);
-    z-index: 45; opacity: 0; pointer-events: none;
-    background: rgba(15, 11, 9, 0.94); border: 1px solid var(--gold); color: var(--gold-bright);
-    padding: 8px 16px; border-radius: 4px; font-size: 11px; font-weight: 800; letter-spacing: 0.14em;
-    box-shadow: 0 10px 28px rgba(0,0,0,0.65); transition: opacity 0.25s ease, transform 0.25s ease;
+    position: fixed; top: calc(68px + var(--sat)); left: 50%; transform: translate(-50%, -12px);
+    z-index: 45; opacity: 0; pointer-events: none; max-width: 90vw; text-align: center;
+    background: rgba(15, 11, 9, 0.95); border: 1px solid var(--gold); color: var(--gold-bright);
+    padding: 7px 14px; border-radius: 999px; font-size: 10.5px; font-weight: 800; letter-spacing: 0.12em;
+    box-shadow: 0 8px 22px rgba(0,0,0,0.65); transition: opacity 0.22s ease, transform 0.22s ease;
   }
   #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
-  @media (max-width: 820px) {
-    .hud-bar { flex-wrap: wrap; max-width: 340px; }
-    .portrait-frame { width: 126px; }
-    .obj-card { max-width: 240px; padding: 8px 11px; }
-    #hud-obj-txt { font-size: 11.5px; }
+  /* Landscape phone compact adjustments */
+  @media (max-height: 460px) {
+    .portrait-frame { width: 112px; }
+    .dlg-box { padding: 10px 14px; }
+    #dlg-text { font-size: 13.5px; margin-bottom: 8px; }
+    #joy-base { width: 96px; height: 96px; }
+    #joy-knob { width: 40px; height: 40px; }
+    .thumb-btn { width: 54px; height: 54px; }
+    .thumb-btn.primary { width: 62px; height: 62px; }
+    .title-lead { display: none; }
   }
 </style>
 </head>
 <body>
   <canvas id="world-canvas"></canvas>
+  <div id="vignette-layer"></div>
 
-  <!-- 1. Full-Bleed Hand-Painted Title Screen -->
+  <!-- 1. Mobile-First Hand-Painted Title Screen -->
   <section id="title-screen">
     <div class="title-content">
-      <div class="title-eyebrow">PURE BLOOD WASM • HAND-PAINTED 2.5D MEDITERRANEAN NOIR</div>
+      <div class="title-eyebrow">HAND-PAINTED 2.5D MEDITERRANEAN NOIR</div>
       <h1 class="title-h1">THE GRAND <span>MASQUERADE</span></h1>
       <p class="title-lead">
-        Beirut at golden hour. <b>Tony Khoury</b> &amp; <b>Ali Haddad</b> are inseparable — until a smiling financier named <b>Eliya Goldratt</b> buys their coffee at Café Al-Manara, and a ghost container tied to 1998 surfaces on Pier 4.
+        Beirut at golden hour. <b>Tony Khoury</b> &amp; <b>Ali Haddad</b> are inseparable — until a smiling financier named <b>Eliya Goldratt</b> buys their coffee at Café Al-Manara, and a ghost container from 1998 surfaces on Pier 4.
       </p>
       <div class="cast-strip">
         <div class="cast-chip">
-          <img src="assets/noir/portrait_tony.webp?v=33" alt="Tony Khoury" />
+          <img src="assets/noir/portrait_tony.webp?v=34" alt="Tony Khoury" />
           <div><b>TONY KHOURY</b><small>Beirut Driver</small></div>
         </div>
         <div class="cast-chip">
-          <img src="assets/noir/portrait_ali.webp?v=33" alt="Ali Haddad" />
+          <img src="assets/noir/portrait_ali.webp?v=34" alt="Ali Haddad" />
           <div><b>ALI HADDAD</b><small>Tony’s Partner</small></div>
         </div>
         <div class="cast-chip">
-          <img src="assets/noir/portrait_goldratt.webp?v=33" alt="Eliya Goldratt" />
+          <img src="assets/noir/portrait_goldratt.webp?v=34" alt="Eliya Goldratt" />
           <div><b>ELIYA GOLDRATT</b><small>Financier</small></div>
         </div>
       </div>
       <div class="title-actions">
-        <button id="btn-start-story" class="btn-gold" disabled>▶ PLAY STORY MODE</button>
-        <button id="btn-start-roam" class="btn-ghost" disabled>FREE ROAM BEIRUT</button>
+        <button id="btn-start-story" class="btn-gold" disabled>▶ PLAY STORY</button>
+        <button id="btn-start-roam" class="btn-ghost" disabled>FREE ROAM</button>
       </div>
       <div id="load-wrap">
         <div class="load-bar"><div id="load-fill"></div></div>
-        <span id="load-txt">LOADING BLOOD WASM &amp; PAINTED BEIRUT…</span>
+        <span id="load-txt">LOADING PAINTED BEIRUT…</span>
       </div>
     </div>
   </section>
 
-  <!-- 2. Minimal Luxury Live World HUD -->
+  <!-- 2. Native Mobile Live World HUD (Touch-First, Zero Keyboard Prompts!) -->
   <section id="hud" class="hidden">
     <div class="hud-top">
-      <div class="obj-card">
+      <button id="btn-obj-card" class="obj-card">
         <div id="hud-ch-num">CHAPTER I — COFFEE ON THE CORNICHE</div>
-        <div id="hud-obj-txt">Walk over to Uncle Fadi &amp; Eliya Goldratt on Café Al-Manara’s veranda</div>
-      </div>
+        <div id="hud-obj-txt">Walk over to Uncle Fadi &amp; Eliya Goldratt</div>
+      </button>
       <div class="hud-right-wrap">
         <div class="hud-bar">
-          <button id="hud-duo-pill" class="hud-seg" title="Swap control between Tony &amp; Ali">★ TONY · ALI [TAB]</button>
-          <div class="hud-seg">
-            <span class="stat-dot">BOND <b id="hud-bond-val">84%</b></span>
-            <span class="stat-dot">HEAT <b id="hud-heat-val">15%</b></span>
-            <span class="stat-dot">CLUES <b id="hud-clues-val">0/7</b></span>
-          </div>
-          <button id="btn-dossier" class="hud-seg">DOSSIER [J]</button>
-          <button id="btn-tod" class="hud-seg">LIGHT [T]</button>
-          <button id="btn-audio" class="hud-seg">AUDIO</button>
+          <button id="hud-duo-pill" class="hud-seg" title="Swap Tony &amp; Ali">
+            <img id="hud-duo-av" class="mini-av" src="assets/noir/portrait_tony.webp?v=34" alt="Active Hero" />
+            <span id="hud-duo-txt">TONY</span>
+          </button>
+          <button id="btn-dossier" class="hud-seg">
+            <span>CASE</span>
+            <span id="hud-clues-val" class="clue-badge">0/7</span>
+          </button>
+          <button id="btn-tod" class="hud-seg" aria-label="Lighting">☀</button>
+          <button id="btn-audio" class="hud-seg" aria-label="Audio">🔊</button>
         </div>
         <div id="hud-wanted" class="hidden">DARAK ALERT ★</div>
       </div>
     </div>
 
-    <div id="touch-pad" aria-label="Move joystick"></div>
+    <!-- Bottom-Left Floating Virtual Thumbstick -->
+    <div id="joy-zone" aria-label="Move or steer joystick">
+      <div id="joy-base">
+        <div id="joy-knob"></div>
+        <div class="joy-hint">MOVE / STEER</div>
+      </div>
+    </div>
 
-    <div class="hud-bottom">
-      <div class="controls-hint">
-        <b>WASD</b> Move / Drive &nbsp;•&nbsp; <b>[E]</b> Talk &nbsp;•&nbsp; <b>[F]</b> Enter / Exit Car &nbsp;•&nbsp; <b>[Tab]</b> Swap Tony ↔ Ali &nbsp;•&nbsp; <b>[Space]</b> Drift &nbsp;•&nbsp; <b>[Shift]</b> Nitro
+    <!-- Bottom-Right Mobile Action Cluster -->
+    <div class="mobile-actions">
+      <div class="ctx-row">
+        <div id="hud-speed" class="hidden">0 KM/H</div>
+        <button id="btn-ctx-talk" class="btn-talk-pill hidden">
+          <img id="btn-talk-av" src="assets/noir/portrait_fadi.webp?v=34" alt="Contact" />
+          <span id="btn-talk-lbl">TALK</span>
+        </button>
+        <button id="btn-ctx-car" class="btn-drive-pill hidden">🚗 DRIVE</button>
       </div>
-      <div class="ctx-stack">
-        <button id="btn-ctx-talk" class="btn-ctx hidden">[E] TALK</button>
-        <button id="btn-ctx-car" class="btn-ctx alt hidden">[F] DRIVE VEHICLE</button>
+      <!-- On-Foot Thumb Pad -->
+      <div id="pad-foot" class="pad-row">
+        <button id="btn-swap-thumb" class="thumb-btn">
+          <span class="ico">⇄</span>
+          <span>SWAP</span>
+        </button>
+        <button id="btn-sprint" class="thumb-btn primary">
+          <span class="ico">⚡</span>
+          <span>RUN</span>
+        </button>
       </div>
-      <div id="hud-speed" class="hidden">0 KM/H</div>
+      <!-- Driving Thumb Pad -->
+      <div id="pad-drive" class="pad-row hidden">
+        <button id="btn-drift" class="thumb-btn">
+          <span class="ico">↻</span>
+          <span>DRIFT</span>
+        </button>
+        <button id="btn-nitro" class="thumb-btn primary">
+          <span class="ico">🔥</span>
+          <span>NITRO</span>
+        </button>
+      </div>
     </div>
   </section>
 
-  <!-- 3. Theatrical Dual-Portrait Dialogue Stage (Disco Elysium × Hades) -->
+  <!-- 3. Theatrical Dual-Portrait Dialogue Stage (Tap Anywhere to Continue!) -->
   <section id="dialogue-stage" class="hidden">
     <div id="dlg-backdrop"></div>
     <div id="dlg-chapter-tag" class="dlg-header">CHAPTER I • CAFÉ AL-MANARA</div>
     <div class="dlg-portraits">
       <div id="dlg-portrait-left" class="portrait-frame speaking">
-        <img id="dlg-img-left" src="assets/noir/portrait_tony.webp?v=33" alt="Left Character" />
+        <img id="dlg-img-left" src="assets/noir/portrait_tony.webp?v=34" alt="Left Character" />
       </div>
       <div id="dlg-portrait-right" class="portrait-frame listening">
-        <img id="dlg-img-right" src="assets/noir/portrait_ali.webp?v=33" alt="Right Character" />
+        <img id="dlg-img-right" src="assets/noir/portrait_ali.webp?v=34" alt="Right Character" />
       </div>
     </div>
-    <div class="dlg-box">
+    <div id="dlg-box" class="dlg-box">
       <div id="dlg-prev" class="hidden">
         <span id="dlg-prev-who"></span><span id="dlg-prev-txt"></span>
       </div>
@@ -456,17 +552,17 @@
       <div id="dlg-text"></div>
       <div class="dlg-footer">
         <div id="dlg-choices"></div>
-        <button id="btn-dlg-next" class="btn-gold">CONTINUE ▶</button>
+        <button id="btn-dlg-next" class="btn-gold">TAP TO CONTINUE ▶</button>
       </div>
     </div>
   </section>
 
-  <!-- 4. Case Dossier & Chapter Fast-Travel Modal -->
+  <!-- 4. Case Dossier & Chapter Fast-Travel Sheet -->
   <section id="dossier-modal" class="hidden">
     <div class="dossier-sheet">
       <div class="dos-top">
         <h2>CASE DOSSIER — BEIRUT 1998</h2>
-        <button id="btn-dossier-close" class="btn-ghost" style="padding:8px 14px;font-size:11px;">CLOSE [ESC]</button>
+        <button id="btn-dossier-close" class="btn-ghost" style="min-height:38px;padding:6px 14px;font-size:11px;">CLOSE ✕</button>
       </div>
       <div class="rel-grid">
         <div class="rel-card">
@@ -484,13 +580,13 @@
       </div>
       <div class="sec-h">INVESTIGATION CLUES</div>
       <div id="dos-clues" class="clues-grid"></div>
-      <div class="sec-h">STORY CHAPTERS (CLICK TO FAST-TRAVEL)</div>
+      <div class="sec-h">CHAPTERS (TAP TO TRAVEL)</div>
       <div id="dos-chapters" class="ch-grid"></div>
     </div>
   </section>
 
   <div id="toast"></div>
 
-  <script type="module" src="noir/game.js?v=33"></script>
+  <script type="module" src="noir/game.js?v=34"></script>
 </body>
 </html>

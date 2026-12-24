@@ -6,7 +6,7 @@ export class NoirAudio {
     this.ctx = null;
     this.master = null;
     this.muted = false;
-    this.voicesOn = true;
+    this.voicesOn = !(typeof window !== 'undefined' && (window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window));
     this.musicTimer = null;
     this.musicStep = 0;
     this.engineOsc = null;

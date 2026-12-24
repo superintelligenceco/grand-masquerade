@@ -1,9 +1,9 @@
-// THE GRAND MASQUERADE (v1.1 Mediterranean Noir Remake)
-// Pure-Blood WASM Simulation Host + Theatrical Dual-Portrait Dialogue Stage + Live World HUD
+// THE GRAND MASQUERADE (v1.3 Mobile-First 60FPS Edition)
+// Pure-Blood WASM Host + Mobile Thumbstick & Tap-to-Walk/Talk + Dirty-Checked HUD + Zero Idle GPU Burn
 
-import { CAST, CLUES, CHAPTERS, DIALOGUES, SWAP_BANTER, CRASH_BANTER, AMBIENT_BANTER } from './story.js?v=33';
-import { NoirRenderer } from './renderer.js?v=33';
-import { NoirAudio } from './audio.js?v=33';
+import { CAST, CLUES, CHAPTERS, DIALOGUES, SWAP_BANTER, CRASH_BANTER, AMBIENT_BANTER } from './story.js?v=34';
+import { NoirRenderer } from './renderer.js?v=34';
+import { NoirAudio } from './audio.js?v=34';
 
 const NACT_SWAP_DUO      = 1;
 const NACT_TOGGLE_CAR    = 2;
@@ -19,6 +19,13 @@ const NACT_TELEPORT_CH   = 11;
 const NACT_RESET         = 12;
 
 const STATE_FLOATS = 192;
+const NPC_META = [
+  { name: 'UNCLE FADI',       portrait: 'assets/noir/portrait_fadi.webp?v=34' },
+  { name: 'ELIYA GOLDRATT',   portrait: 'assets/noir/portrait_goldratt.webp?v=34' },
+  { name: 'NADIA HADDAD',     portrait: 'assets/noir/portrait_nadia.webp?v=34' },
+  { name: 'CAPT. TARIQ',      portrait: 'assets/noir/portrait_tariq.webp?v=34' },
+  { name: 'KARIM THE TAILOR', portrait: 'assets/noir/portrait_karim.webp?v=34' },
+];
 
 const $ = (id) => document.getElementById(id);
 
@@ -33,15 +40,18 @@ class MasqueradeApp {
     this.state = new Float32Array(STATE_FLOATS);
 
     this.mode = 'title';
+    this.dossierOpen = false;
     this.keys = 0;
+    this.touchKeys = 0; // Sprint / Nitro / Drift held via mobile thumb buttons
     this.joyX = 0;
     this.joyY = 0;
+    this.tapTarget = null; // { type: 'ground'|'npc'|'car', id, x, y }
     this.lastTime = 0;
     this.swapIdx = 0;
     this.crashIdx = 0;
     this.ambientIdx = 0;
     this.crashCooldown = 0;
-    this.ambientTimer = 16;
+    this.ambientTimer = 18;
 
     this.dlg = null;
     this.dlgNodeId = null;
@@ -49,6 +59,11 @@ class MasqueradeApp {
     this.dlgLeft = 'TONY';
     this.dlgRight = 'ALI';
     this.banterTimers = [];
+
+    // Dirty-check HUD cache so mobile DOM is NEVER touched unless values actually change!
+    this._hud = {};
+    // Rolling frame-render telemetry (ms)
+    this._perfSamples = [];
 
     this._bindEvents();
     this._boot();
@@ -69,7 +84,7 @@ class MasqueradeApp {
       this.statePtr = this.wasm.blood_alloc(STATE_FLOATS * 4, 16) >>> 0;
       this._pullState();
 
-      if (progTxt) progTxt.textContent = 'PURE BLOOD WASM • HAND-PAINTED 2.5D BEIRUT READY';
+      if (progTxt) progTxt.textContent = 'READY TO PLAY';
       $('btn-start-story').disabled = false;
       $('btn-start-roam').disabled = false;
       $('load-wrap').classList.add('ready');
@@ -81,6 +96,22 @@ class MasqueradeApp {
         openDialogue: (id) => this.openDialogue(id),
         swap: () => this._swapDuo(),
         talk: () => this._triggerInteract(),
+        enterWorld: () => {
+          $('title-screen').classList.add('hidden');
+          $('dialogue-stage').classList.add('hidden');
+          $('hud').classList.remove('hidden');
+          this.dlg = null;
+          this.mode = 'play';
+          this._act(NACT_SET_PAUSED, 0);
+          this.renderer.render(this.state, 0.016);
+        },
+        perf: () => {
+          const s = this._perfSamples;
+          if (!s.length) return { avgRenderMs: 0, maxRenderMs: 0, samples: 0, dpr: this.renderer.dpr };
+          const avg = s.reduce((a, b) => a + b, 0) / s.length;
+          const mx = Math.max(...s);
+          return { avgRenderMs: Math.round(avg * 100) / 100, maxRenderMs: Math.round(mx * 100) / 100, samples: s.length, dpr: this.renderer.dpr };
+        },
       };
 
       this.lastTime = performance.now();
@@ -92,7 +123,7 @@ class MasqueradeApp {
   }
 
   async _loadBloodWasm() {
-    const resp = await fetch('surface.wasm?v=33');
+    const resp = await fetch('surface.wasm?v=34');
     if (!resp.ok) throw new Error(`Failed to fetch surface.wasm (${resp.status})`);
     const bytes = await resp.arrayBuffer();
     const decoder = new TextDecoder();
@@ -112,16 +143,12 @@ class MasqueradeApp {
     const needed = WebAssembly.Module.imports(mod);
     for (const imp of needed) {
       if (!imports[imp.module]) imports[imp.module] = {};
-      if (!(imp.name in imports[imp.module])) {
-        imports[imp.module][imp.name] = () => 0;
-      }
+      if (!(imp.name in imports[imp.module])) imports[imp.module][imp.name] = () => 0;
     }
     const inst = await WebAssembly.instantiate(mod, imports);
     mem = inst.exports.memory;
     const e = inst.exports;
-    if (typeof e.noir_init !== 'function') {
-      throw new Error('surface.wasm missing noir_init export');
-    }
+    if (typeof e.noir_init !== 'function') throw new Error('surface.wasm missing noir_init export');
     return {
       memory: mem,
       blood_alloc: e.blood_alloc,
@@ -147,17 +174,59 @@ class MasqueradeApp {
     this.state.set(view);
   }
 
+  _computeAutoMove() {
+    // Combine left-thumbstick input with optional Tap-to-Walk/Talk/Drive steering!
+    if (Math.hypot(this.joyX, this.joyY) > 0.08 || (this.keys & 15) !== 0) {
+      this.tapTarget = null;
+      return { jx: this.joyX, jy: this.joyY };
+    }
+    if (!this.tapTarget || this.mode !== 'play') return { jx: 0, jy: 0 };
+
+    const activeHero = this.state[1] | 0;
+    const hx = activeHero === 0 ? this.state[3] : this.state[7];
+    const hy = activeHero === 0 ? this.state[4] : this.state[8];
+    let tx = this.tapTarget.x;
+    let ty = this.tapTarget.y;
+
+    if (this.tapTarget.type === 'npc') {
+      const off = 96 + this.tapTarget.id * 6;
+      tx = this.state[off]; ty = this.state[off + 1];
+    } else if (this.tapTarget.type === 'car') {
+      const off = 32 + this.tapTarget.id * 8;
+      tx = this.state[off]; ty = this.state[off + 1];
+    }
+
+    const dx = tx - hx;
+    const dy = ty - hy;
+    const dist = Math.hypot(dx, dy);
+    const arriveDist = this.tapTarget.type === 'npc' ? 6.5 : (this.tapTarget.type === 'car' ? 5.2 : 1.6);
+
+    if (dist <= arriveDist) {
+      const tgt = this.tapTarget;
+      this.tapTarget = null;
+      if (tgt.type === 'npc') this._triggerInteract(tgt.id);
+      else if (tgt.type === 'car' && Math.round(this.state[2]) < 0) this._toggleCar();
+      return { jx: 0, jy: 0 };
+    }
+    return { jx: dx / dist, jy: dy / dist };
+  }
+
   _frame(now) {
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
 
-    if (this.wasm && this.handle) {
-      this.wasm.noir_step(this.handle, dt, this.keys >>> 0, this.joyX, this.joyY);
+    // ZERO wasted CPU/GPU when on Title Screen, Dialogue Stage, or Case Dossier!
+    if (this.mode === 'play' && !this.dossierOpen && this.wasm && this.handle) {
+      const { jx, jy } = this._computeAutoMove();
+      const combinedKeys = (this.keys | this.touchKeys) >>> 0;
+      const t0 = performance.now();
+      this.wasm.noir_step(this.handle, dt, combinedKeys, jx, jy);
       this._pullState();
-    }
-
-    if (this.mode !== 'title') {
       this.renderer.render(this.state, dt);
+      const ms = performance.now() - t0;
+      this._perfSamples.push(ms);
+      if (this._perfSamples.length > 60) this._perfSamples.shift();
+
       this._syncHud();
       this._tickReactiveEvents(dt);
     }
@@ -166,7 +235,6 @@ class MasqueradeApp {
   }
 
   _tickReactiveEvents(dt) {
-    if (this.mode !== 'play') return;
     const inCar = Math.round(this.state[2]);
     const spd = this.state[28];
     const drift = this.state[29];
@@ -183,7 +251,7 @@ class MasqueradeApp {
 
     this.ambientTimer -= dt;
     if (this.ambientTimer <= 0) {
-      this.ambientTimer = 24 + Math.random() * 10;
+      this.ambientTimer = 26 + Math.random() * 10;
       const pair = AMBIENT_BANTER[this.ambientIdx++ % AMBIENT_BANTER.length];
       this._playBanterPair(pair);
     }
@@ -196,7 +264,7 @@ class MasqueradeApp {
       const t = setTimeout(() => {
         if (this.mode !== 'play') return;
         const sp = CAST[line.sp] || CAST.TONY;
-        this.renderer.pushBubble(line.sp, sp.name, line.text, sp.color, 4.4);
+        this.renderer.pushBubble(line.sp, sp.name, line.text, sp.color, 4.2);
         this.audio.speak(sp, line.text);
       }, idx * 2900);
       this.banterTimers.push(t);
@@ -210,6 +278,7 @@ class MasqueradeApp {
     $('hud').classList.remove('hidden');
     this._act(NACT_RESET, 0);
     this._act(NACT_SET_PAUSED, 1);
+    this.renderer.render(this.state, 0.016);
     this.openDialogue('intro_opening');
   }
 
@@ -227,6 +296,7 @@ class MasqueradeApp {
   openDialogue(dlgId) {
     const dlg = DIALOGUES[dlgId];
     if (!dlg) return;
+    this.tapTarget = null;
     this.dlg = dlg;
     this.dlgNodeId = dlg.start;
     this.dlgPrev = null;
@@ -237,7 +307,7 @@ class MasqueradeApp {
 
     const stage = $('dialogue-stage');
     stage.classList.remove('hidden');
-    $('dlg-backdrop').style.backgroundImage = `url('${dlg.backdrop}?v=33')`;
+    $('dlg-backdrop').style.backgroundImage = `url('${dlg.backdrop}?v=34')`;
     $('dlg-chapter-tag').textContent = dlg.chapterTag;
     this._renderDialogueNode();
   }
@@ -250,19 +320,12 @@ class MasqueradeApp {
 
     let activeSide = 'left';
     if (node.sp === 'TONY') {
-      this.dlgLeft = 'TONY';
-      activeSide = 'left';
+      this.dlgLeft = 'TONY'; activeSide = 'left';
     } else if (node.sp === 'ALI') {
-      if (this.dlg.right === 'ALI') {
-        this.dlgRight = 'ALI';
-        activeSide = 'right';
-      } else {
-        this.dlgLeft = 'ALI';
-        activeSide = 'left';
-      }
+      if (this.dlg.right === 'ALI') { this.dlgRight = 'ALI'; activeSide = 'right'; }
+      else { this.dlgLeft = 'ALI'; activeSide = 'left'; }
     } else {
-      this.dlgRight = node.sp;
-      activeSide = 'right';
+      this.dlgRight = node.sp; activeSide = 'right';
     }
 
     const leftCast = CAST[this.dlgLeft] || CAST.TONY;
@@ -270,8 +333,8 @@ class MasqueradeApp {
 
     const pL = $('dlg-portrait-left');
     const pR = $('dlg-portrait-right');
-    $('dlg-img-left').src = `${leftCast.portrait}?v=33`;
-    $('dlg-img-right').src = `${rightCast.portrait}?v=33`;
+    $('dlg-img-left').src = `${leftCast.portrait}?v=34`;
+    $('dlg-img-right').src = `${rightCast.portrait}?v=34`;
 
     pL.classList.toggle('speaking', activeSide === 'left');
     pL.classList.toggle('listening', activeSide !== 'left');
@@ -299,16 +362,16 @@ class MasqueradeApp {
 
     if (node.choices && node.choices.length) {
       nextBtn.classList.add('hidden');
-      node.choices.forEach((ch, idx) => {
+      node.choices.forEach((ch) => {
         const b = document.createElement('button');
         b.className = 'dlg-choice-btn';
-        b.innerHTML = `<span class="choice-num">${idx + 1}</span><span>${ch.label}</span>`;
-        b.onclick = () => this._pickDialogueChoice(ch, node);
+        b.innerHTML = `<span class="choice-mark">◆</span><span>${ch.label}</span>`;
+        b.onclick = (e) => { e.stopPropagation(); this._pickDialogueChoice(ch, node); };
         choicesBox.appendChild(b);
       });
     } else {
       nextBtn.classList.remove('hidden');
-      nextBtn.textContent = node.end ? 'ENTER BEIRUT ▶' : 'CONTINUE ▶';
+      nextBtn.textContent = node.end ? 'ENTER BEIRUT ▶' : 'TAP TO CONTINUE ▶';
     }
 
     this.audio.speak(sp, node.text);
@@ -386,15 +449,16 @@ class MasqueradeApp {
   _toggleCar() {
     if (this.mode !== 'play') return;
     this.audio.playClick();
+    this.tapTarget = null;
     const res = this._act(NACT_TOGGLE_CAR, 0);
     if (res >= 0) {
-      this.renderer.pushBubble('ALI', 'ALI HADDAD', 'Shotgun! Hit [Space] to drift & [Shift] for turbo!', CAST.ALI.color, 3.6);
+      this.renderer.pushBubble('ALI', 'ALI HADDAD', 'Shotgun! Hold Drift to slide corners & Nitro to fly!', CAST.ALI.color, 3.6);
     }
   }
 
-  _triggerInteract() {
+  _triggerInteract(forcedNpc = null) {
     if (this.mode !== 'play') return;
-    const nearNpc = Math.round(this.state[26]);
+    const nearNpc = forcedNpc !== null ? forcedNpc : Math.round(this.state[26]);
     const ch = this.state[15] | 0;
     const st = this.state[16] | 0;
     if (nearNpc < 0) return;
@@ -419,7 +483,7 @@ class MasqueradeApp {
       const lines = {
         FADI: 'Cardamom coffee is always hot for you and Ali, habibi. Follow the gold beacon when you’re ready.',
         GOLDRATT: 'Enjoying the Corniche breeze, boys? We’ll speak properly very soon.',
-        NADIA: 'Stay sharp, Tony and Ali. Check your Case Dossier [J] if you want to review the clues.',
+        NADIA: 'Stay sharp, Tony and Ali. Open your Case Dossier anytime to review the clues.',
         TARIQ: 'Keep moving, Khoury. Pier 4 has ears everywhere.',
         KARIM: 'Need a linen jacket tailored for Jounieh? Come back when you have the Pier 4 seal.',
       };
@@ -429,73 +493,95 @@ class MasqueradeApp {
     }
   }
 
+  // Dirty-checked HUD sync — ZERO DOM writes unless a visible value actually changed!
   _syncHud() {
-    const ch = Math.min(5, this.state[15] | 0);
+    const h = this._hud;
     const rawCh = this.state[15] | 0;
+    const ch = Math.min(5, rawCh);
     const st = this.state[16] | 0;
     const activeHero = this.state[1] | 0;
     const inCar = Math.round(this.state[2]);
     const wanted = this.state[18] | 0;
-    const bond = Math.round(this.state[19]);
-    const heat = Math.round(this.state[20]);
     const cluesMask = this.state[22] | 0;
     const objDist = Math.round(this.state[25]);
     const nearNpc = Math.round(this.state[26]);
     const nearCar = Math.round(this.state[27]);
     const speed = Math.round(this.state[28]);
 
-    let clueCnt = 0;
-    for (let i = 0; i < 7; i++) if (cluesMask & (1 << i)) clueCnt++;
-
     const chSpec = CHAPTERS[ch];
-    $('hud-ch-num').textContent = rawCh >= 6 ? 'EPILOGUE • FREE ROAM' : `${chSpec.num} — ${chSpec.title.toUpperCase()}`;
-    $('hud-obj-txt').textContent = rawCh >= 6
-      ? 'Beirut is yours — cruise the Corniche, swap Tony ↔ Ali [Tab], or replay any chapter in Dossier [J]'
-      : `${st === 1 && chSpec.objectiveStep1 ? chSpec.objectiveStep1 : chSpec.objective} (${objDist}m)`;
-
-    $('hud-duo-pill').textContent = activeHero === 0 ? '★ TONY · ALI [TAB]' : '★ ALI · TONY [TAB]';
-    $('hud-bond-val').textContent = `${bond}%`;
-    $('hud-heat-val').textContent = `${heat}%`;
-    $('hud-clues-val').textContent = `${clueCnt}/7`;
-
-    const wantedEl = $('hud-wanted');
-    if (wanted > 0) {
-      wantedEl.classList.remove('hidden');
-      wantedEl.textContent = `DARAK ALERT ${'★'.repeat(wanted)}`;
-    } else {
-      wantedEl.classList.add('hidden');
+    const chTitle = rawCh >= 6 ? 'EPILOGUE • FREE ROAM' : `${chSpec.num} — ${chSpec.title.toUpperCase()}`;
+    if (h.chTitle !== chTitle) {
+      h.chTitle = chTitle;
+      $('hud-ch-num').textContent = chTitle;
     }
 
-    const speedEl = $('hud-speed');
-    if (inCar >= 0) {
-      speedEl.classList.remove('hidden');
-      speedEl.textContent = `${speed} KM/H`;
-    } else {
-      speedEl.classList.add('hidden');
+    const objTxt = rawCh >= 6
+      ? 'Explore Beirut, swap Tony ↔ Ali, or replay any chapter in Case'
+      : `${st === 1 && chSpec.objectiveStep1 ? chSpec.objectiveStep1 : chSpec.objective} • ${objDist}m`;
+    if (h.objTxt !== objTxt) {
+      h.objTxt = objTxt;
+      $('hud-obj-txt').textContent = objTxt;
     }
 
-    const talkBtn = $('btn-ctx-talk');
-    const npcNames = ['UNCLE FADI', 'ELIYA GOLDRATT', 'NADIA HADDAD', 'CAPT. TARIQ', 'KARIM THE TAILOR'];
-    if (nearNpc >= 0 && this.mode === 'play') {
-      talkBtn.classList.remove('hidden');
-      talkBtn.textContent = `[E] TALK TO ${npcNames[nearNpc] || 'CONTACT'}`;
-    } else {
-      talkBtn.classList.add('hidden');
+    if (h.activeHero !== activeHero) {
+      h.activeHero = activeHero;
+      $('hud-duo-txt').textContent = activeHero === 0 ? 'TONY' : 'ALI';
+      $('hud-duo-av').src = activeHero === 0 ? 'assets/noir/portrait_tony.webp?v=34' : 'assets/noir/portrait_ali.webp?v=34';
     }
 
-    const carBtn = $('btn-ctx-car');
-    if (this.mode === 'play' && (inCar >= 0 || nearCar >= 0)) {
-      carBtn.classList.remove('hidden');
-      carBtn.textContent = inCar >= 0 ? '[F] STEP OUT OF CAR' : '[F] DRIVE VEHICLE';
-    } else {
-      carBtn.classList.add('hidden');
+    if (h.cluesMask !== cluesMask) {
+      h.cluesMask = cluesMask;
+      let cnt = 0;
+      for (let i = 0; i < 7; i++) if (cluesMask & (1 << i)) cnt++;
+      $('hud-clues-val').textContent = `${cnt}/7`;
+    }
+
+    if (h.wanted !== wanted) {
+      h.wanted = wanted;
+      const wantedEl = $('hud-wanted');
+      wantedEl.classList.toggle('hidden', wanted <= 0);
+      if (wanted > 0) wantedEl.textContent = `DARAK ALERT ${'★'.repeat(wanted)}`;
+    }
+
+    const driving = inCar >= 0;
+    if (h.driving !== driving) {
+      h.driving = driving;
+      $('hud-speed').classList.toggle('hidden', !driving);
+      $('pad-foot').classList.toggle('hidden', driving);
+      $('pad-drive').classList.toggle('hidden', !driving);
+    }
+    if (driving && h.speed !== speed) {
+      h.speed = speed;
+      $('hud-speed').textContent = `${speed} KM/H`;
+    }
+
+    const showTalk = nearNpc >= 0 && this.mode === 'play' && !driving;
+    const talkKey = showTalk ? nearNpc : -1;
+    if (h.talkKey !== talkKey) {
+      h.talkKey = talkKey;
+      const talkBtn = $('btn-ctx-talk');
+      talkBtn.classList.toggle('hidden', talkKey < 0);
+      if (talkKey >= 0) {
+        const meta = NPC_META[talkKey] || NPC_META[0];
+        $('btn-talk-av').src = meta.portrait;
+        $('btn-talk-lbl').textContent = `TALK • ${meta.name}`;
+      }
+    }
+
+    const carMode = this.mode !== 'play' ? 0 : (driving ? 2 : (nearCar >= 0 ? 1 : 0));
+    if (h.carMode !== carMode) {
+      h.carMode = carMode;
+      const carBtn = $('btn-ctx-car');
+      carBtn.classList.toggle('hidden', carMode === 0);
+      if (carMode === 2) carBtn.textContent = 'EXIT CAR';
+      else if (carMode === 1) carBtn.textContent = '🚗 DRIVE';
     }
   }
 
   openDossier() {
     this.audio.playClick();
-    const m = $('dossier-modal');
-    m.classList.remove('hidden');
+    this.dossierOpen = true;
+    $('dossier-modal').classList.remove('hidden');
     this._act(NACT_SET_PAUSED, 1);
 
     const bond = Math.round(this.state[19]);
@@ -508,8 +594,7 @@ class MasqueradeApp {
     $('dos-heat').style.width = `${heat}%`; $('dos-heat-txt').textContent = `${heat}%`;
     $('dos-trust').style.width = `${trust}%`; $('dos-trust-txt').textContent = `${trust}%`;
 
-    const clList = $('dos-clues');
-    clList.innerHTML = CLUES.map(c => {
+    $('dos-clues').innerHTML = CLUES.map(c => {
       const unlocked = (cluesMask & (1 << (c.id - 1))) !== 0;
       return `<div class="clue-card ${unlocked ? 'unlocked' : ''}">
         <div class="clue-head">${unlocked ? '◆' : '◇'} ${unlocked ? c.title : 'CLASSIFIED LEAD'}</div>
@@ -531,12 +616,13 @@ class MasqueradeApp {
         this.audio.playClick();
         this._act(NACT_TELEPORT_CH, target);
         this.closeDossier();
-        this._toast(`WARPED TO ${CHAPTERS[target].num}: ${CHAPTERS[target].title.toUpperCase()}`, '#f5c26b');
+        this._toast(`${CHAPTERS[target].num}: ${CHAPTERS[target].title.toUpperCase()}`, '#f5c26b');
       };
     });
   }
 
   closeDossier() {
+    this.dossierOpen = false;
     $('dossier-modal').classList.add('hidden');
     if (this.mode === 'play') this._act(NACT_SET_PAUSED, 0);
   }
@@ -548,7 +634,50 @@ class MasqueradeApp {
     t.style.color = color;
     t.classList.add('show');
     clearTimeout(this._toastTimer);
-    this._toastTimer = setTimeout(() => t.classList.remove('show'), 3600);
+    this._toastTimer = setTimeout(() => t.classList.remove('show'), 3200);
+  }
+
+  _handleWorldTap(clientX, clientY) {
+    if (this.mode !== 'play' || this.dossierOpen) return;
+    this.audio.unlock();
+    const wpt = this.renderer.screenToWorld(clientX, clientY);
+
+    // 1. Did player tap directly on a named story character?
+    let bestNpc = -1, bestNd = 7.2;
+    for (let i = 0; i < 5; i++) {
+      const off = 96 + i * 6;
+      if (this.state[off + 5] <= 0.5) continue;
+      const d = Math.hypot(this.state[off] - wpt.x, this.state[off + 1] - wpt.y);
+      if (d < bestNd) { bestNd = d; bestNpc = i; }
+    }
+    if (bestNpc >= 0) {
+      this.renderer.setTapMarker(this.state[96 + bestNpc * 6], this.state[96 + bestNpc * 6 + 1]);
+      if (Math.round(this.state[26]) === bestNpc && Math.round(this.state[2]) < 0) {
+        this._triggerInteract(bestNpc);
+      } else {
+        this.tapTarget = { type: 'npc', id: bestNpc, x: this.state[96 + bestNpc * 6], y: this.state[96 + bestNpc * 6 + 1] };
+      }
+      return;
+    }
+
+    // 2. Did player tap directly on a vehicle while on foot?
+    if (Math.round(this.state[2]) < 0) {
+      let bestCar = -1, bestCd = 6.5;
+      for (let i = 0; i < 8; i++) {
+        const off = 32 + i * 8;
+        const d = Math.hypot(this.state[off] - wpt.x, this.state[off + 1] - wpt.y);
+        if (d < bestCd) { bestCd = d; bestCar = i; }
+      }
+      if (bestCar >= 0) {
+        this.renderer.setTapMarker(this.state[32 + bestCar * 8], this.state[32 + bestCar * 8 + 1]);
+        this.tapTarget = { type: 'car', id: bestCar, x: this.state[32 + bestCar * 8], y: this.state[32 + bestCar * 8 + 1] };
+        return;
+      }
+    }
+
+    // 3. Otherwise Tap-to-Walk / Tap-to-Steer to ground point!
+    this.renderer.setTapMarker(wpt.x, wpt.y);
+    this.tapTarget = { type: 'ground', id: -1, x: wpt.x, y: wpt.y };
   }
 
   _bindEvents() {
@@ -556,8 +685,11 @@ class MasqueradeApp {
 
     $('btn-start-story').onclick = () => this.startStory();
     $('btn-start-roam').onclick = () => this.startFreeRoam();
-    $('btn-dlg-next').onclick = () => this.advanceDialogue();
+    $('btn-dlg-next').onclick = (e) => { e.stopPropagation(); this.advanceDialogue(); };
+    $('dlg-box').onclick = () => this.advanceDialogue();
+    $('btn-obj-card').onclick = () => this.openDossier();
     $('hud-duo-pill').onclick = () => this._swapDuo();
+    $('btn-swap-thumb').onclick = () => this._swapDuo();
     $('btn-ctx-talk').onclick = () => this._triggerInteract();
     $('btn-ctx-car').onclick = () => this._toggleCar();
     $('btn-dossier').onclick = () => this.openDossier();
@@ -567,83 +699,130 @@ class MasqueradeApp {
       this.audio.playClick();
       const nextTod = ((this.state[17] | 0) + 1) % 4;
       this._act(NACT_SET_TOD, nextTod);
+      const icons = ['☀', '🌇', '🌙', '✨'];
       const names = ['GOLDEN SUNSET', 'HARBOR TWILIGHT', 'BEIRUT MIDNIGHT', 'CITADEL MOONLIGHT'];
-      this._toast(`LIGHTING: ${names[nextTod]}`, '#fde68a');
+      $('btn-tod').textContent = icons[nextTod];
+      this._toast(names[nextTod], '#fde68a');
     };
 
     $('btn-audio').onclick = () => {
       this.audio.unlock();
       this.audio.setMuted(!this.audio.muted);
-      $('btn-audio').textContent = this.audio.muted ? 'MUTE' : 'AUDIO';
+      $('btn-audio').textContent = this.audio.muted ? '🔇' : '🔊';
     };
 
+    // Holdable mobile thumb buttons: SPRINT (32), NITRO (32), DRIFT (16)
+    const bindHoldBtn = (el, bit) => {
+      const down = (e) => {
+        e.preventDefault();
+        this.audio.unlock();
+        this.touchKeys |= bit;
+        el.classList.add('pressed');
+      };
+      const up = (e) => {
+        if (e) e.preventDefault();
+        this.touchKeys &= ~bit;
+        el.classList.remove('pressed');
+      };
+      el.addEventListener('pointerdown', down);
+      el.addEventListener('pointerup', up);
+      el.addEventListener('pointercancel', up);
+      el.addEventListener('pointerleave', up);
+    };
+    bindHoldBtn($('btn-sprint'), 32);
+    bindHoldBtn($('btn-nitro'), 32);
+    bindHoldBtn($('btn-drift'), 16);
+
+    // Tactile Left-Thumb Virtual Joystick (with smooth knob visual feedback!)
+    const joyZone = $('joy-zone');
+    const joyBase = $('joy-base');
+    const joyKnob = $('joy-knob');
+    let joyPid = null;
+    let joyCx = 0, joyCy = 0;
+    const maxR = 44;
+
+    const updateJoy = (clientX, clientY) => {
+      const dx = clientX - joyCx;
+      const dy = clientY - joyCy;
+      const d = Math.hypot(dx, dy) || 1;
+      const cl = Math.min(d, maxR);
+      const nx = (dx / d) * cl;
+      const ny = (dy / d) * cl;
+      this.joyX = nx / maxR;
+      this.joyY = ny / maxR;
+      this.tapTarget = null;
+      joyKnob.style.transform = `translate3d(${nx}px, ${ny}px, 0)`;
+    };
+
+    joyZone.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.audio.unlock();
+      joyPid = e.pointerId;
+      const rect = joyBase.getBoundingClientRect();
+      // If user touches inside visible ring, anchor at ring center; else float slightly toward thumb!
+      const inRing = Math.hypot(e.clientX - (rect.left + rect.width * 0.5), e.clientY - (rect.top + rect.height * 0.5)) < 75;
+      joyCx = inRing ? (rect.left + rect.width * 0.5) : e.clientX;
+      joyCy = inRing ? (rect.top + rect.height * 0.5) : e.clientY;
+      joyZone.setPointerCapture(e.pointerId);
+      updateJoy(e.clientX, e.clientY);
+    });
+    joyZone.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== joyPid) return;
+      e.preventDefault();
+      updateJoy(e.clientX, e.clientY);
+    });
+    const endJoy = (e) => {
+      if (e.pointerId !== joyPid) return;
+      joyPid = null;
+      this.joyX = 0; this.joyY = 0;
+      joyKnob.style.transform = 'translate3d(0, 0, 0)';
+    };
+    joyZone.addEventListener('pointerup', endJoy);
+    joyZone.addEventListener('pointercancel', endJoy);
+
+    // Direct Tap-to-Walk / Tap-to-Talk / Tap-to-Drive on the 2.5D world canvas!
+    let tapDown = null;
+    this.canvas.addEventListener('pointerdown', (e) => {
+      tapDown = { x: e.clientX, y: e.clientY, t: performance.now() };
+    });
+    this.canvas.addEventListener('pointerup', (e) => {
+      if (!tapDown) return;
+      const moved = Math.hypot(e.clientX - tapDown.x, e.clientY - tapDown.y);
+      const dur = performance.now() - tapDown.t;
+      tapDown = null;
+      if (moved < 22 && dur < 420) {
+        this._handleWorldTap(e.clientX, e.clientY);
+      }
+    });
+
+    // Silent background keyboard support for desktop testers (never advertised in mobile UI!)
     const setKey = (code, down) => {
       const bit = {
-        KeyW: 1, ArrowUp: 1,
-        KeyS: 2, ArrowDown: 2,
-        KeyA: 4, ArrowLeft: 4,
-        KeyD: 8, ArrowRight: 8,
-        Space: 16,
-        ShiftLeft: 32, ShiftRight: 32,
+        KeyW: 1, ArrowUp: 1, KeyS: 2, ArrowDown: 2,
+        KeyA: 4, ArrowLeft: 4, KeyD: 8, ArrowRight: 8,
+        Space: 16, ShiftLeft: 32, ShiftRight: 32,
       }[code];
       if (!bit) return;
       if (down) this.keys |= bit;
       else this.keys &= ~bit;
     };
-
     window.addEventListener('keydown', (e) => {
       this.audio.unlock();
       if (this.mode === 'dialogue') {
-        if (e.code === 'Space' || e.code === 'Enter') {
-          e.preventDefault();
-          this.advanceDialogue();
-        } else if (e.key === '1' || e.key === '2' || e.key === '3') {
-          const idx = parseInt(e.key, 10) - 1;
-          const btns = $('dlg-choices').querySelectorAll('.dlg-choice-btn');
-          if (btns[idx]) btns[idx].click();
-        }
+        if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); this.advanceDialogue(); }
         return;
       }
       if (e.code === 'Tab') { e.preventDefault(); this._swapDuo(); return; }
       if (e.code === 'KeyE') { this._triggerInteract(); return; }
       if (e.code === 'KeyF') { this._toggleCar(); return; }
-      if (e.code === 'KeyJ') {
-        if ($('dossier-modal').classList.contains('hidden')) this.openDossier();
-        else this.closeDossier();
-        return;
-      }
-      if (e.code === 'KeyT') { $('btn-tod').click(); return; }
       if (e.code === 'Escape') { this.closeDossier(); return; }
       setKey(e.code, true);
     });
-
     window.addEventListener('keyup', (e) => setKey(e.code, false));
-    window.addEventListener('blur', () => { this.keys = 0; this.joyX = 0; this.joyY = 0; });
-
-    const pad = $('touch-pad');
-    let touchId = null;
-    let ox = 0, oy = 0;
-    pad.addEventListener('pointerdown', (e) => {
-      this.audio.unlock();
-      touchId = e.pointerId;
-      ox = e.clientX; oy = e.clientY;
-      pad.setPointerCapture(e.pointerId);
+    window.addEventListener('blur', () => {
+      this.keys = 0; this.touchKeys = 0; this.joyX = 0; this.joyY = 0;
+      joyKnob.style.transform = 'translate3d(0, 0, 0)';
     });
-    pad.addEventListener('pointermove', (e) => {
-      if (e.pointerId !== touchId) return;
-      const dx = e.clientX - ox, dy = e.clientY - oy;
-      const maxR = 48;
-      const d = Math.hypot(dx, dy) || 1;
-      const cl = Math.min(d, maxR);
-      this.joyX = (dx / d) * (cl / maxR);
-      this.joyY = (dy / d) * (cl / maxR);
-    });
-    const endJoy = (e) => {
-      if (e.pointerId !== touchId) return;
-      touchId = null; this.joyX = 0; this.joyY = 0;
-    };
-    pad.addEventListener('pointerup', endJoy);
-    pad.addEventListener('pointercancel', endJoy);
   }
 }
 
