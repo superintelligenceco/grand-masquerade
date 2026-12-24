@@ -1,9 +1,9 @@
-// THE GRAND MASQUERADE (v1.0 Mediterranean Noir Remake)
+// THE GRAND MASQUERADE (v1.1 Mediterranean Noir Remake)
 // Pure-Blood WASM Simulation Host + Theatrical Dual-Portrait Dialogue Stage + Live World HUD
 
-import { CAST, CLUES, CHAPTERS, DIALOGUES, SWAP_BANTER, CRASH_BANTER, AMBIENT_BANTER } from './story.js?v=31';
-import { NoirRenderer } from './renderer.js?v=31';
-import { NoirAudio } from './audio.js?v=31';
+import { CAST, CLUES, CHAPTERS, DIALOGUES, SWAP_BANTER, CRASH_BANTER, AMBIENT_BANTER } from './story.js?v=32';
+import { NoirRenderer } from './renderer.js?v=32';
+import { NoirAudio } from './audio.js?v=32';
 
 const NACT_SWAP_DUO      = 1;
 const NACT_TOGGLE_CAR    = 2;
@@ -32,7 +32,7 @@ class MasqueradeApp {
     this.statePtr = 0;
     this.state = new Float32Array(STATE_FLOATS);
 
-    this.mode = 'title'; // 'title' | 'play' | 'dialogue' | 'victory'
+    this.mode = 'title';
     this.keys = 0;
     this.joyX = 0;
     this.joyY = 0;
@@ -43,10 +43,9 @@ class MasqueradeApp {
     this.crashCooldown = 0;
     this.ambientTimer = 16;
 
-    // Active dialogue state
     this.dlg = null;
     this.dlgNodeId = null;
-    this.dlgPrev = null; // { name, color, text }
+    this.dlgPrev = null;
     this.dlgLeft = 'TONY';
     this.dlgRight = 'ALI';
     this.banterTimers = [];
@@ -75,7 +74,6 @@ class MasqueradeApp {
       $('btn-start-roam').disabled = false;
       $('load-wrap').classList.add('ready');
 
-      // Expose clean read/test interface on window
       window.__noir = {
         mode: () => this.mode,
         state: () => Array.from(this.state.slice(0, 32)),
@@ -94,7 +92,7 @@ class MasqueradeApp {
   }
 
   async _loadBloodWasm() {
-    const resp = await fetch('surface.wasm?v=31');
+    const resp = await fetch('surface.wasm?v=32');
     if (!resp.ok) throw new Error(`Failed to fetch surface.wasm (${resp.status})`);
     const bytes = await resp.arrayBuffer();
     const decoder = new TextDecoder();
@@ -111,7 +109,6 @@ class MasqueradeApp {
       },
     };
     const mod = await WebAssembly.compile(bytes);
-    // Satisfy any additional optional env imports gracefully
     const needed = WebAssembly.Module.imports(mod);
     for (const imp of needed) {
       if (!imports[imp.module]) imports[imp.module] = {};
@@ -184,7 +181,6 @@ class MasqueradeApp {
       this._playBanterPair(pair);
     }
 
-    // Periodic lively Tony <-> Ali ambient banter while cruising or strolling
     this.ambientTimer -= dt;
     if (this.ambientTimer <= 0) {
       this.ambientTimer = 24 + Math.random() * 10;
@@ -207,7 +203,6 @@ class MasqueradeApp {
     });
   }
 
-  // ── Start Game Flows
   startStory() {
     this.audio.unlock();
     this.audio.playClick();
@@ -229,7 +224,6 @@ class MasqueradeApp {
     this._playBanterPair(SWAP_BANTER[2]);
   }
 
-  // ── Theatrical Dual-Portrait Dialogue Stage (Disco Elysium / Hades Style)
   openDialogue(dlgId) {
     const dlg = DIALOGUES[dlgId];
     if (!dlg) return;
@@ -243,7 +237,7 @@ class MasqueradeApp {
 
     const stage = $('dialogue-stage');
     stage.classList.remove('hidden');
-    $('dlg-backdrop').style.backgroundImage = `url('${dlg.backdrop}?v=31')`;
+    $('dlg-backdrop').style.backgroundImage = `url('${dlg.backdrop}?v=32')`;
     $('dlg-chapter-tag').textContent = dlg.chapterTag;
     this._renderDialogueNode();
   }
@@ -254,13 +248,11 @@ class MasqueradeApp {
     if (!node) return;
     const sp = CAST[node.sp] || CAST.TONY;
 
-    // Assign speaker portrait to left (Tony/Ali) or right (Goldratt/Nadia/Fadi/Tariq/Karim)
     let activeSide = 'left';
     if (node.sp === 'TONY') {
       this.dlgLeft = 'TONY';
       activeSide = 'left';
     } else if (node.sp === 'ALI') {
-      // If Tony is on left and dialogue is Tony<->Ali only, put Ali on right; otherwise Ali swaps onto left duo slot!
       if (this.dlg.right === 'ALI') {
         this.dlgRight = 'ALI';
         activeSide = 'right';
@@ -278,17 +270,14 @@ class MasqueradeApp {
 
     const pL = $('dlg-portrait-left');
     const pR = $('dlg-portrait-right');
-    $('dlg-img-left').src = `${leftCast.portrait}?v=31`;
-    $('dlg-name-left').textContent = leftCast.name;
-    $('dlg-img-right').src = `${rightCast.portrait}?v=31`;
-    $('dlg-name-right').textContent = rightCast.name;
+    $('dlg-img-left').src = `${leftCast.portrait}?v=32`;
+    $('dlg-img-right').src = `${rightCast.portrait}?v=32`;
 
     pL.classList.toggle('speaking', activeSide === 'left');
     pL.classList.toggle('listening', activeSide !== 'left');
     pR.classList.toggle('speaking', activeSide === 'right');
     pR.classList.toggle('listening', activeSide !== 'right');
 
-    // Previous turn echo for genuine back-and-forth conversation feel
     const prevEl = $('dlg-prev');
     if (this.dlgPrev) {
       prevEl.classList.remove('hidden');
@@ -386,7 +375,6 @@ class MasqueradeApp {
     this._renderDialogueNode();
   }
 
-  // ── World Interactions ([E] Talk, [Tab] Swap Tony <-> Ali, [F] Drive/Exit)
   _swapDuo() {
     if (this.mode !== 'play') return;
     this.audio.playClick();
@@ -412,7 +400,6 @@ class MasqueradeApp {
     if (nearNpc < 0) return;
 
     this.audio.playClick();
-    // Map current chapter + nearby cast member to rich interactive scenes!
     if (ch === 0 && st === 0 && (nearNpc === 0 || nearNpc === 1)) {
       this.openDialogue('ch1_goldratt_cafe');
     } else if (ch === 0 && st === 1 && nearNpc === 2) {
@@ -428,7 +415,6 @@ class MasqueradeApp {
     } else if (ch === 5 && (nearNpc === 1 || nearNpc === 2)) {
       this.openDialogue('ch6_citadel_finale');
     } else {
-      // Friendly ambient chat if talking to another character off-mission
       const mapSp = ['FADI', 'GOLDRATT', 'NADIA', 'TARIQ', 'KARIM'][nearNpc] || 'FADI';
       const lines = {
         FADI: 'Cardamom coffee is always hot for you and Ali, habibi. Follow the gold beacon when you’re ready.',
@@ -443,7 +429,6 @@ class MasqueradeApp {
     }
   }
 
-  // ── HUD Sync & Modals
   _syncHud() {
     const ch = Math.min(5, this.state[15] | 0);
     const rawCh = this.state[15] | 0;
@@ -468,7 +453,7 @@ class MasqueradeApp {
       ? 'Beirut is yours — cruise the Corniche, swap Tony ↔ Ali [Tab], or replay any chapter in Dossier [J]'
       : `${st === 1 && chSpec.objectiveStep1 ? chSpec.objectiveStep1 : chSpec.objective} (${objDist}m)`;
 
-    $('hud-duo-pill').textContent = activeHero === 0 ? '★ TONY • ALI  [TAB]' : '★ ALI • TONY  [TAB]';
+    $('hud-duo-pill').textContent = activeHero === 0 ? '★ TONY · ALI [TAB]' : '★ ALI · TONY [TAB]';
     $('hud-bond-val').textContent = `${bond}%`;
     $('hud-heat-val').textContent = `${heat}%`;
     $('hud-clues-val').textContent = `${clueCnt}/7`;
@@ -489,7 +474,6 @@ class MasqueradeApp {
       speedEl.classList.add('hidden');
     }
 
-    // Dynamic contextual action pills (bottom center)
     const talkBtn = $('btn-ctx-talk');
     const npcNames = ['UNCLE FADI', 'ELIYA GOLDRATT', 'NADIA HADDAD', 'CAPT. TARIQ', 'KARIM THE TAILOR'];
     if (nearNpc >= 0 && this.mode === 'play') {
@@ -590,10 +574,9 @@ class MasqueradeApp {
     $('btn-audio').onclick = () => {
       this.audio.unlock();
       this.audio.setMuted(!this.audio.muted);
-      $('btn-audio').textContent = this.audio.muted ? 'SOUND: OFF' : 'SOUND: ON';
+      $('btn-audio').textContent = this.audio.muted ? 'MUTE' : 'AUDIO';
     };
 
-    // Keyboard controls
     const setKey = (code, down) => {
       const bit = {
         KeyW: 1, ArrowUp: 1,
@@ -637,7 +620,6 @@ class MasqueradeApp {
     window.addEventListener('keyup', (e) => setKey(e.code, false));
     window.addEventListener('blur', () => { this.keys = 0; this.joyX = 0; this.joyY = 0; });
 
-    // Responsive Touch Virtual Joystick (mobile & tablets)
     const pad = $('touch-pad');
     let touchId = null;
     let ox = 0, oy = 0;
