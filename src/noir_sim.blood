@@ -409,10 +409,26 @@ pub fn step_noir_world(
     if w.in_car >= 0 && w.in_car < 8 {
         let ci = w.in_car.to_u64()
         let c = w.cars[ci]
-        let fwd_in = -iy
-        let steer_in = ix
+        let joy_mag = std.f32.sqrt(joy_x * joy_x + joy_y * joy_y)
+        let using_touch_stick = joy_mag > 0.12
         let drifting = (keys & NK_DRIFT) != 0u32
         let nitro = (keys & NK_NITRO) != 0u32
+
+        let fwd_in: f32 = -iy
+        let steer_in: f32 = ix
+        if using_touch_stick {
+            // Mobile-first 1-thumb directional driving (GTA Chinatown Wars style!):
+            // Push stick in ANY direction to steer smoothly & drive toward that heading!
+            let target_ang = std.f32.atan2(joy_x, -joy_y)
+            let ang_err = wrap_ang(target_ang - c.ang)
+            steer_in = clamp_f32(ang_err * 2.2, -1.0, 1.0)
+            let stick_pow = clamp_f32(joy_mag, 0.0, 1.0)
+            fwd_in = if std.f32.abs(ang_err) > 2.35 && std.f32.abs(c.speed) < 6.0 {
+                -stick_pow * 0.75
+            } else {
+                stick_pow
+            }
+        }
 
         let max_spd: f32 = if c.kind == 1u32 { 44.0 } else if c.kind == 0u32 { 34.0 } else { 30.0 }
         if nitro { max_spd *= 1.32 }
@@ -439,15 +455,19 @@ pub fn step_noir_world(
                 c.brake = 0.5
             }
         } else {
-            v_fwd *= 1.0 - clamp_f32(dt * 1.8, 0.0, 0.5)
+            v_fwd *= 1.0 - clamp_f32(dt * 2.2, 0.0, 0.5)
             c.brake = 0.0
         }
         v_fwd = clamp_f32(v_fwd, -12.0, max_spd)
 
         let spd_abs = std.f32.abs(v_fwd)
-        let turn_rate: f32 = if drifting { 3.35 } else { 2.55 }
+        let turn_rate: f32 = if using_touch_stick {
+            if drifting { 4.2 } else { 3.5 }
+        } else {
+            if drifting { 3.35 } else { 2.55 }
+        }
         let dir_sign = if v_fwd >= -0.2 { 1.0 } else { -1.0 }
-        let steer_fac = clamp_f32(spd_abs / 6.5, 0.0, 1.0)
+        let steer_fac = if using_touch_stick { clamp_f32(spd_abs / 3.2 + 0.35, 0.35, 1.0) } else { clamp_f32(spd_abs / 6.5, 0.0, 1.0) }
         c.ang = wrap_ang(c.ang + steer_in * turn_rate * steer_fac * dir_sign * dt)
 
         let nfx = std.f32.sin(c.ang)

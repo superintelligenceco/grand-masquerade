@@ -114,7 +114,7 @@ export const CHAPTERS = [
     num: 'CHAPTER II',
     title: 'Pier 4 After Dark',
     district: 'BEIRUT PORT • PIER 4',
-    objective: 'Hop in your black G-Class [F] and drive north along the Corniche to Port Pier 4',
+    objective: 'Hop in your black G-Class and drive north along the Corniche to Port Pier 4',
     objectiveStep1: 'Confront Capt. Tariq Mansour beside Container 44-B',
     sceneBg: 'assets/noir/scene_pier4.webp',
   },
@@ -301,7 +301,7 @@ export const DIALOGUES = {
       },
       m5a: {
         sp: 'ALI',
-        text: 'Say the word, bro. Tony and Ali on the midnight run — hit [F] by our black G-Class on the Corniche and let’s fly north to Pier 4!',
+        text: 'Say the word, bro. Tony and Ali on the midnight run — hop in our black G-Class on the Corniche and let’s fly north to Pier 4!',
         end: { advance: 10, pause: false }, // chapter 1, step 0
       },
       m5b: {
