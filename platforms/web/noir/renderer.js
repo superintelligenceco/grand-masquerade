@@ -146,7 +146,7 @@ export class NoirRenderer {
         resolve();
       };
       img.onerror = () => { done++; resolve(); };
-      img.src = url + '?v=32';
+      img.src = url + '?v=33';
     })));
     this.loaded = true;
   }
@@ -365,7 +365,41 @@ export class NoirRenderer {
 
     // ── 5. Oil-Painted Asphalt Corniche Highway & District Streets
     // Main Corniche 2-lane highway (x: 16..64)
-    fillPaintedWorldRect(16, -420, 64, 280, 'tile_asphalt', 0.42, '#343130', todGrade.roadTint, 'rgba(24, 18, 14, 0.55)', 2.4);
+    fillPaintedWorldRect(16, -420, 64, 280, 'tile_asphalt', 0.62, '#343130', todGrade.roadTint, 'rgba(24, 18, 14, 0.55)', 2.4);
+    // Organic weathered road decals, sunlit ochre curb grit, & tar repair strips to eliminate asphalt tiling!
+    ctx.save();
+    for (let ry = -400; ry <= 260; ry += 26) {
+      const syD = toScreenY(ry);
+      if (syD < -80 || syD > H + 80) continue;
+      const hash = Math.abs(Math.sin(ry * 12.9898) * 43758.5453) % 1;
+      const rxD = toScreenX(20 + hash * 36);
+      // Warm dusty tire track / oil stain decal
+      ctx.fillStyle = hash > 0.5 ? 'rgba(18, 14, 12, 0.22)' : 'rgba(175, 138, 92, 0.14)';
+      ctx.beginPath();
+      ctx.ellipse(rxD, syD, (16 + hash * 22) * camZoom, (5 + hash * 6) * camZoom, (hash - 0.5) * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+      // Subtle weathered tar seam
+      if (hash > 0.38) {
+        ctx.strokeStyle = 'rgba(15, 12, 11, 0.34)';
+        ctx.lineWidth = 1.4 * camZoom;
+        ctx.beginPath();
+        ctx.moveTo(toScreenX(17), syD + 6 * camZoom);
+        ctx.lineTo(toScreenX(26 + hash * 18), syD + (4 + hash * 8) * camZoom);
+        ctx.stroke();
+      }
+    }
+    // Weathered sandy curb grit feathering both edges of Corniche asphalt
+    const curbL = ctx.createLinearGradient(toScreenX(15), 0, toScreenX(22), 0);
+    curbL.addColorStop(0, tod >= 2 ? 'rgba(14, 12, 12, 0.48)' : 'rgba(182, 146, 98, 0.36)');
+    curbL.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = curbL;
+    ctx.fillRect(toScreenX(16), 0, toScreenX(22) - toScreenX(16), H);
+    const curbR = ctx.createLinearGradient(toScreenX(65), 0, toScreenX(58), 0);
+    curbR.addColorStop(0, tod >= 2 ? 'rgba(14, 12, 12, 0.48)' : 'rgba(182, 146, 98, 0.34)');
+    curbR.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = curbR;
+    ctx.fillRect(toScreenX(58), 0, toScreenX(64) - toScreenX(58), H);
+    ctx.restore();
     // Gemmayzeh Artisan Alley (x: 64..175, y: -128..-86)
     fillPaintedWorldRect(64, -128, 175, -86, 'tile_asphalt', 0.40, '#33302f', todGrade.roadTint, 'rgba(24, 18, 14, 0.45)', 1.8);
     // Beirut Port Pier 4 Industrial Apron (x: 64..170, y: -270..-214)
@@ -394,6 +428,40 @@ export class NoirRenderer {
       ctx.moveTo(toScreenX(66), toScreenY(-220));
       ctx.lineTo(toScreenX(148), toScreenY(-220));
       ctx.stroke();
+      ctx.restore();
+
+      // Pier 4 industrial stenciled bay marking, cargo crates, mooring bollards, & coiled harbor ropes!
+      ctx.save();
+      ctx.font = `800 ${Math.round(14 * camZoom)}px "Inter", system-ui, sans-serif`;
+      ctx.fillStyle = 'rgba(235, 188, 92, 0.28)';
+      ctx.textAlign = 'center';
+      ctx.fillText('BAY 44-B  •  RESTRICTED', toScreenX(92), toScreenY(-225));
+      // Stacked wooden shipping crates & steel drums near Pier 4 apron
+      const crates = [[71, -252, 5.2, 4.2, '#6b492b'], [76, -254, 4.4, 3.8, '#7c5534'], [122, -226, 5.6, 4.2, '#5a3d24'], [67, -222, 3.8, 3.6, '#475569']];
+      for (const [cxw, cyw, cw, ch, col] of crates) {
+        const x0 = toScreenX(cxw), y0 = toScreenY(cyw);
+        const pw = cw * scale * 0.72, ph = ch * scale * 0.68;
+        ctx.fillStyle = 'rgba(6, 8, 12, 0.46)';
+        ctx.fillRect(x0 + 4 * camZoom, y0 + 4 * camZoom, pw, ph);
+        ctx.fillStyle = col;
+        ctx.strokeStyle = '#181310';
+        ctx.lineWidth = 1.4 * camZoom;
+        ctx.fillRect(x0, y0, pw, ph);
+        ctx.strokeRect(x0, y0, pw, ph);
+        ctx.strokeStyle = 'rgba(240, 210, 160, 0.22)';
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + pw, y0 + ph); ctx.stroke();
+      }
+      // Heavy iron mooring bollards & rope coils along Pier 4 edge
+      for (const byw of [-262, -244, -226]) {
+        const bx = toScreenX(66.5), by = toScreenY(byw);
+        ctx.strokeStyle = '#8b7355';
+        ctx.lineWidth = 2.2 * camZoom;
+        ctx.beginPath(); ctx.arc(bx + 7 * camZoom, by + 3 * camZoom, 5 * camZoom, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = '#2b303a';
+        ctx.strokeStyle = '#0f1216';
+        ctx.lineWidth = 1.5 * camZoom;
+        ctx.beginPath(); ctx.arc(bx, by, 4.2 * camZoom, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
       ctx.restore();
 
       // Reflective wet harbor puddles catching sodium crane light!
@@ -570,12 +638,15 @@ export class NoirRenderer {
             ctx.stroke();
           }
 
-          const headAlpha = tod === 0 ? 0.16 : (tod === 1 ? 0.38 : 0.48);
+          const headAlpha = tod === 0 ? 0.12 : (tod === 1 ? 0.30 : 0.40);
           ctx.save();
           ctx.rotate(cang);
-          const hg = ctx.createLinearGradient(0, -vh * 0.42, 0, -vh * 2.6);
-          hg.addColorStop(0, `rgba(255, 232, 175, ${headAlpha})`);
-          hg.addColorStop(1, 'rgba(255, 232, 175, 0)');
+          ctx.save();
+          ctx.globalCompositeOperation = 'screen';
+          const hg = ctx.createLinearGradient(0, -vh * 0.42, 0, -vh * 2.5);
+          hg.addColorStop(0, `rgba(255, 214, 140, ${headAlpha})`);
+          hg.addColorStop(0.55, `rgba(255, 196, 110, ${headAlpha * 0.38})`);
+          hg.addColorStop(1, 'rgba(255, 185, 95, 0)');
           ctx.fillStyle = hg;
           ctx.beginPath();
           ctx.moveTo(-vw * 0.38, -vh * 0.42);
@@ -584,6 +655,7 @@ export class NoirRenderer {
           ctx.lineTo(vw * 0.38, -vh * 0.42);
           ctx.closePath();
           ctx.fill();
+          ctx.restore();
 
           ctx.fillStyle = 'rgba(8, 6, 6, 0.50)';
           this._roundRect(ctx, -vw * 0.48 + 5 * camZoom, -vh * 0.46 + 6 * camZoom, vw * 0.96, vh * 0.94, 8 * camZoom);
@@ -856,9 +928,14 @@ export class NoirRenderer {
       ctx.stroke();
     }
 
-    ctx.fillStyle = 'rgba(12, 9, 7, 0.44)';
+    // Elongated Noir directional cast shadow
+    ctx.fillStyle = 'rgba(10, 7, 6, 0.42)';
     ctx.beginPath();
-    ctx.ellipse(3 * z, 3 * z, 10 * z, 6.5 * z, 0, 0, Math.PI * 2);
+    ctx.ellipse(9 * z, 5 * z, 15 * z, 5.8 * z, 0.24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(10, 7, 6, 0.35)';
+    ctx.beginPath();
+    ctx.ellipse(1 * z, 2 * z, 8.5 * z, 4.8 * z, 0, 0, Math.PI * 2);
     ctx.fill();
 
     const stride = Math.sin(walk) * 4.5 * z;
