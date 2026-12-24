@@ -1,9 +1,9 @@
-// THE GRAND MASQUERADE (v1.3 Mobile-First 60FPS Edition)
+// THE GRAND MASQUERADE (v1.4 Mobile-First 60FPS Edition (Bulletproof Touch + Floating Stick + Keyboard))
 // Pure-Blood WASM Host + Mobile Thumbstick & Tap-to-Walk/Talk + Dirty-Checked HUD + Zero Idle GPU Burn
 
-import { CAST, CLUES, CHAPTERS, DIALOGUES, SWAP_BANTER, CRASH_BANTER, AMBIENT_BANTER } from './story.js?v=34';
-import { NoirRenderer } from './renderer.js?v=34';
-import { NoirAudio } from './audio.js?v=34';
+import { CAST, CLUES, CHAPTERS, DIALOGUES, SWAP_BANTER, CRASH_BANTER, AMBIENT_BANTER } from './story.js?v=35';
+import { NoirRenderer } from './renderer.js?v=35';
+import { NoirAudio } from './audio.js?v=35';
 
 const NACT_SWAP_DUO      = 1;
 const NACT_TOGGLE_CAR    = 2;
@@ -20,11 +20,11 @@ const NACT_RESET         = 12;
 
 const STATE_FLOATS = 192;
 const NPC_META = [
-  { name: 'UNCLE FADI',       portrait: 'assets/noir/portrait_fadi.webp?v=34' },
-  { name: 'ELIYA GOLDRATT',   portrait: 'assets/noir/portrait_goldratt.webp?v=34' },
-  { name: 'NADIA HADDAD',     portrait: 'assets/noir/portrait_nadia.webp?v=34' },
-  { name: 'CAPT. TARIQ',      portrait: 'assets/noir/portrait_tariq.webp?v=34' },
-  { name: 'KARIM THE TAILOR', portrait: 'assets/noir/portrait_karim.webp?v=34' },
+  { name: 'UNCLE FADI',       portrait: 'assets/noir/portrait_fadi.webp?v=35' },
+  { name: 'ELIYA GOLDRATT',   portrait: 'assets/noir/portrait_goldratt.webp?v=35' },
+  { name: 'NADIA HADDAD',     portrait: 'assets/noir/portrait_nadia.webp?v=35' },
+  { name: 'CAPT. TARIQ',      portrait: 'assets/noir/portrait_tariq.webp?v=35' },
+  { name: 'KARIM THE TAILOR', portrait: 'assets/noir/portrait_karim.webp?v=35' },
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -123,7 +123,7 @@ class MasqueradeApp {
   }
 
   async _loadBloodWasm() {
-    const resp = await fetch('surface.wasm?v=34');
+    const resp = await fetch('surface.wasm?v=35');
     if (!resp.ok) throw new Error(`Failed to fetch surface.wasm (${resp.status})`);
     const bytes = await resp.arrayBuffer();
     const decoder = new TextDecoder();
@@ -272,6 +272,7 @@ class MasqueradeApp {
   }
 
   startStory() {
+    try { document.activeElement?.blur?.(); } catch (_) {}
     this.audio.unlock();
     this.audio.playClick();
     $('title-screen').classList.add('hidden');
@@ -283,6 +284,7 @@ class MasqueradeApp {
   }
 
   startFreeRoam() {
+    try { document.activeElement?.blur?.(); } catch (_) {}
     this.audio.unlock();
     this.audio.playClick();
     $('title-screen').classList.add('hidden');
@@ -307,7 +309,7 @@ class MasqueradeApp {
 
     const stage = $('dialogue-stage');
     stage.classList.remove('hidden');
-    $('dlg-backdrop').style.backgroundImage = `url('${dlg.backdrop}?v=34')`;
+    $('dlg-backdrop').style.backgroundImage = `url('${dlg.backdrop}?v=35')`;
     $('dlg-chapter-tag').textContent = dlg.chapterTag;
     this._renderDialogueNode();
   }
@@ -333,8 +335,8 @@ class MasqueradeApp {
 
     const pL = $('dlg-portrait-left');
     const pR = $('dlg-portrait-right');
-    $('dlg-img-left').src = `${leftCast.portrait}?v=34`;
-    $('dlg-img-right').src = `${rightCast.portrait}?v=34`;
+    $('dlg-img-left').src = `${leftCast.portrait}?v=35`;
+    $('dlg-img-right').src = `${rightCast.portrait}?v=35`;
 
     pL.classList.toggle('speaking', activeSide === 'left');
     pL.classList.toggle('listening', activeSide !== 'left');
@@ -425,6 +427,7 @@ class MasqueradeApp {
       this.audio.stopSpeech();
       $('dialogue-stage').classList.add('hidden');
       this.dlg = null;
+      try { document.activeElement?.blur?.(); } catch (_) {}
       this._act(NACT_SET_PAUSED, 0);
       this.mode = 'play';
       if (node.end.victory) {
@@ -526,7 +529,7 @@ class MasqueradeApp {
     if (h.activeHero !== activeHero) {
       h.activeHero = activeHero;
       $('hud-duo-txt').textContent = activeHero === 0 ? 'TONY' : 'ALI';
-      $('hud-duo-av').src = activeHero === 0 ? 'assets/noir/portrait_tony.webp?v=34' : 'assets/noir/portrait_ali.webp?v=34';
+      $('hud-duo-av').src = activeHero === 0 ? 'assets/noir/portrait_tony.webp?v=35' : 'assets/noir/portrait_ali.webp?v=35';
     }
 
     if (h.cluesMask !== cluesMask) {
@@ -712,99 +715,213 @@ class MasqueradeApp {
     };
 
     // Holdable mobile thumb buttons: SPRINT (32), NITRO (32), DRIFT (16)
+    const heldButtons = [];
     const bindHoldBtn = (el, bit) => {
+      if (!el) return;
       const down = (e) => {
-        e.preventDefault();
+        if (e.cancelable) e.preventDefault();
+        e.stopPropagation();
         this.audio.unlock();
         this.touchKeys |= bit;
         el.classList.add('pressed');
       };
-      const up = (e) => {
-        if (e) e.preventDefault();
+      const up = () => {
         this.touchKeys &= ~bit;
         el.classList.remove('pressed');
       };
-      el.addEventListener('pointerdown', down);
+      el.addEventListener('touchstart', down, { passive: false });
+      el.addEventListener('touchend', up, { passive: true });
+      el.addEventListener('touchcancel', up, { passive: true });
+      el.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'touch') return;
+        down(e);
+      });
       el.addEventListener('pointerup', up);
       el.addEventListener('pointercancel', up);
       el.addEventListener('pointerleave', up);
+      heldButtons.push(up);
     };
     bindHoldBtn($('btn-sprint'), 32);
     bindHoldBtn($('btn-nitro'), 32);
     bindHoldBtn($('btn-drift'), 16);
 
-    // Tactile Left-Thumb Virtual Joystick (with smooth knob visual feedback!)
+    // ── Bulletproof Unified Touch + Mouse + Pointer Virtual Joystick & Tap-to-Walk ──
+    // Works on iOS Safari, Android Chrome, WebViews, iPads, and Desktop without setPointerCapture!
+    // • Touch inside bottom-left ring -> instant anchored joystick
+    // • Drag ANYWHERE on the world canvas -> instant floating virtual thumbstick under your thumb
+    // • Quick tap anywhere on the world -> Tap-to-Walk / Tap-to-Talk / Tap-to-Drive!
     const joyZone = $('joy-zone');
     const joyBase = $('joy-base');
     const joyKnob = $('joy-knob');
-    let joyPid = null;
-    let joyCx = 0, joyCy = 0;
     const maxR = 44;
 
-    const updateJoy = (clientX, clientY) => {
-      const dx = clientX - joyCx;
-      const dy = clientY - joyCy;
-      const d = Math.hypot(dx, dy) || 1;
+    let drag = null; // { kind: 'touch'|'pointer', id, startX, startY, cx, cy, t0, active, floating, moved }
+    let lastTouchTime = 0;
+
+    const resetJoyVisual = () => {
+      this.joyX = 0;
+      this.joyY = 0;
+      joyBase.classList.remove('active', 'floating');
+      joyBase.style.left = '';
+      joyBase.style.top = '';
+      joyKnob.style.transform = 'translate3d(0, 0, 0)';
+    };
+
+    const applyJoy = (clientX, clientY) => {
+      if (!drag) return;
+      const dx = clientX - drag.cx;
+      const dy = clientY - drag.cy;
+      const d = Math.hypot(dx, dy);
+      if (d < 2) {
+        this.joyX = 0;
+        this.joyY = 0;
+        joyKnob.style.transform = 'translate3d(0, 0, 0)';
+        return;
+      }
       const cl = Math.min(d, maxR);
       const nx = (dx / d) * cl;
       const ny = (dy / d) * cl;
       this.joyX = nx / maxR;
       this.joyY = ny / maxR;
       this.tapTarget = null;
-      joyKnob.style.transform = `translate3d(${nx}px, ${ny}px, 0)`;
+      joyKnob.style.transform = `translate3d(${nx.toFixed(1)}px, ${ny.toFixed(1)}px, 0)`;
     };
 
-    joyZone.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
+    const beginMove = (kind, id, clientX, clientY, fromJoyZone) => {
+      if (this.mode !== 'play' || this.dossierOpen) return;
+      if (drag) return;
       this.audio.unlock();
-      joyPid = e.pointerId;
+
       const rect = joyBase.getBoundingClientRect();
-      // If user touches inside visible ring, anchor at ring center; else float slightly toward thumb!
-      const inRing = Math.hypot(e.clientX - (rect.left + rect.width * 0.5), e.clientY - (rect.top + rect.height * 0.5)) < 75;
-      joyCx = inRing ? (rect.left + rect.width * 0.5) : e.clientX;
-      joyCy = inRing ? (rect.top + rect.height * 0.5) : e.clientY;
-      joyZone.setPointerCapture(e.pointerId);
-      updateJoy(e.clientX, e.clientY);
-    });
-    joyZone.addEventListener('pointermove', (e) => {
-      if (e.pointerId !== joyPid) return;
-      e.preventDefault();
-      updateJoy(e.clientX, e.clientY);
-    });
-    const endJoy = (e) => {
-      if (e.pointerId !== joyPid) return;
-      joyPid = null;
-      this.joyX = 0; this.joyY = 0;
-      joyKnob.style.transform = 'translate3d(0, 0, 0)';
-    };
-    joyZone.addEventListener('pointerup', endJoy);
-    joyZone.addEventListener('pointercancel', endJoy);
+      const ringCx = rect.left + rect.width * 0.5;
+      const ringCy = rect.top + rect.height * 0.5;
+      const inRing = fromJoyZone && Math.hypot(clientX - ringCx, clientY - ringCy) < 74;
 
-    // Direct Tap-to-Walk / Tap-to-Talk / Tap-to-Drive on the 2.5D world canvas!
-    let tapDown = null;
-    this.canvas.addEventListener('pointerdown', (e) => {
-      tapDown = { x: e.clientX, y: e.clientY, t: performance.now() };
-    });
-    this.canvas.addEventListener('pointerup', (e) => {
-      if (!tapDown) return;
-      const moved = Math.hypot(e.clientX - tapDown.x, e.clientY - tapDown.y);
-      const dur = performance.now() - tapDown.t;
-      tapDown = null;
-      if (moved < 22 && dur < 420) {
-        this._handleWorldTap(e.clientX, e.clientY);
+      drag = {
+        kind,
+        id,
+        startX: clientX,
+        startY: clientY,
+        cx: inRing ? ringCx : clientX,
+        cy: inRing ? ringCy : clientY,
+        t0: performance.now(),
+        active: inRing,
+        floating: false,
+        moved: 0,
+      };
+
+      if (inRing) {
+        joyBase.classList.add('active');
+        applyJoy(clientX, clientY);
       }
+    };
+
+    const updateMove = (kind, id, clientX, clientY) => {
+      if (!drag || drag.kind !== kind || drag.id !== id) return;
+      const dist = Math.hypot(clientX - drag.startX, clientY - drag.startY);
+      if (dist > drag.moved) drag.moved = dist;
+
+      if (!drag.active && dist >= 10) {
+        drag.active = true;
+        drag.floating = true;
+        drag.cx = drag.startX;
+        drag.cy = drag.startY;
+        joyBase.classList.add('active', 'floating');
+        joyBase.style.left = `${drag.cx}px`;
+        joyBase.style.top = `${drag.cy}px`;
+      }
+      if (drag.active) {
+        applyJoy(clientX, clientY);
+      }
+    };
+
+    const endMove = (kind, id, clientX, clientY, cancelled = false) => {
+      if (!drag || drag.kind !== kind || drag.id !== id) return;
+      const finished = drag;
+      drag = null;
+      resetJoyVisual();
+
+      if (!cancelled && !finished.active) {
+        const dur = performance.now() - finished.t0;
+        const moved = Math.hypot(clientX - finished.startX, clientY - finished.startY);
+        if (moved < 18 && dur < 550) {
+          this._handleWorldTap(clientX, clientY);
+        }
+      }
+    };
+
+    // 1. Native Touch Events (Guaranteed smooth 60FPS drag on iOS Safari, Android Chrome & WebViews!)
+    const onTouchStart = (fromJoy) => (e) => {
+      if (this.mode !== 'play' || this.dossierOpen) return;
+      lastTouchTime = performance.now();
+      if (e.cancelable) e.preventDefault();
+      const t = e.changedTouches[0];
+      if (!t) return;
+      beginMove('touch', t.identifier, t.clientX, t.clientY, fromJoy);
+    };
+    joyZone.addEventListener('touchstart', onTouchStart(true), { passive: false });
+    this.canvas.addEventListener('touchstart', onTouchStart(false), { passive: false });
+
+    window.addEventListener('touchmove', (e) => {
+      if (!drag || drag.kind !== 'touch') return;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (t.identifier === drag.id) {
+          if (e.cancelable) e.preventDefault();
+          updateMove('touch', t.identifier, t.clientX, t.clientY);
+          break;
+        }
+      }
+    }, { passive: false });
+
+    const onTouchEnd = (cancelled) => (e) => {
+      if (!drag || drag.kind !== 'touch') return;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (t.identifier === drag.id) {
+          endMove('touch', t.identifier, t.clientX, t.clientY, cancelled);
+          break;
+        }
+      }
+    };
+    window.addEventListener('touchend', onTouchEnd(false), { passive: true });
+    window.addEventListener('touchcancel', onTouchEnd(true), { passive: true });
+
+    // 2. Pointer Events (Desktop mouse / trackpad / stylus — cleanly skips duplicate touch events!)
+    const onPointerDown = (fromJoy) => (e) => {
+      if (this.mode !== 'play' || this.dossierOpen) return;
+      if (e.pointerType === 'touch' || performance.now() - lastTouchTime < 500) return;
+      if (e.button !== 0) return;
+      e.preventDefault();
+      beginMove('pointer', e.pointerId, e.clientX, e.clientY, fromJoy);
+    };
+    joyZone.addEventListener('pointerdown', onPointerDown(true));
+    this.canvas.addEventListener('pointerdown', onPointerDown(false));
+
+    window.addEventListener('pointermove', (e) => {
+      if (!drag || drag.kind !== 'pointer' || e.pointerId !== drag.id) return;
+      e.preventDefault();
+      updateMove('pointer', e.pointerId, e.clientX, e.clientY);
+    });
+    window.addEventListener('pointerup', (e) => {
+      if (!drag || drag.kind !== 'pointer' || e.pointerId !== drag.id) return;
+      endMove('pointer', e.pointerId, e.clientX, e.clientY, false);
+    });
+    window.addEventListener('pointercancel', (e) => {
+      if (!drag || drag.kind !== 'pointer' || e.pointerId !== drag.id) return;
+      endMove('pointer', e.pointerId, e.clientX, e.clientY, true);
     });
 
-    // Silent background keyboard support for desktop testers (never advertised in mobile UI!)
-    const setKey = (code, down) => {
-      const bit = {
+    // Silent background keyboard support for desktop testers (WASD + Arrows + Shift + Space + E + F + Tab)
+    const keyBitFor = (e) => {
+      const byCode = {
         KeyW: 1, ArrowUp: 1, KeyS: 2, ArrowDown: 2,
         KeyA: 4, ArrowLeft: 4, KeyD: 8, ArrowRight: 8,
         Space: 16, ShiftLeft: 32, ShiftRight: 32,
-      }[code];
-      if (!bit) return;
-      if (down) this.keys |= bit;
-      else this.keys &= ~bit;
+      }[e.code];
+      if (byCode) return byCode;
+      const k = (e.key || '').toLowerCase();
+      return { w: 1, arrowup: 1, s: 2, arrowdown: 2, a: 4, arrowleft: 4, d: 8, arrowright: 8, ' ': 16, shift: 32 }[k] || 0;
     };
     window.addEventListener('keydown', (e) => {
       this.audio.unlock();
@@ -816,12 +933,27 @@ class MasqueradeApp {
       if (e.code === 'KeyE') { this._triggerInteract(); return; }
       if (e.code === 'KeyF') { this._toggleCar(); return; }
       if (e.code === 'Escape') { this.closeDossier(); return; }
-      setKey(e.code, true);
+      const bit = keyBitFor(e);
+      if (bit) {
+        if (e.code?.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
+        this.keys |= bit;
+        this.tapTarget = null;
+      }
     });
-    window.addEventListener('keyup', (e) => setKey(e.code, false));
-    window.addEventListener('blur', () => {
-      this.keys = 0; this.touchKeys = 0; this.joyX = 0; this.joyY = 0;
-      joyKnob.style.transform = 'translate3d(0, 0, 0)';
+    window.addEventListener('keyup', (e) => {
+      const bit = keyBitFor(e);
+      if (bit) this.keys &= ~bit;
+    });
+    const clearAllInputs = () => {
+      this.keys = 0;
+      this.touchKeys = 0;
+      drag = null;
+      resetJoyVisual();
+      heldButtons.forEach((fn) => fn());
+    };
+    window.addEventListener('blur', clearAllInputs);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) clearAllInputs();
     });
   }
 }

@@ -56,7 +56,7 @@
   /* ── 1. Title Screen (App Store / Play Store Mobile-First Splash) ── */
   #title-screen {
     position: fixed; inset: 0; z-index: 40;
-    background: url('assets/noir/key_beirut.webp?v=34') center/cover no-repeat;
+    background: url('assets/noir/key_beirut.webp?v=35') center/cover no-repeat;
     display: flex; align-items: flex-end; justify-content: flex-start;
     padding: calc(18px + var(--sat)) calc(18px + var(--sar)) calc(24px + var(--sab)) calc(18px + var(--sal));
   }
@@ -133,7 +133,7 @@
   #load-txt { font-size: 9.5px; letter-spacing: 0.14em; color: var(--muted); font-weight: 600; }
 
   /* ── 2. Mobile-First Live World HUD (Zero backdrop-filter, Zero keyboard hints!) ── */
-  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 15; }
+  #hud { position: fixed; inset: 0; pointer-events: none; touch-action: none; z-index: 15; }
   #hud button, #hud .tappable { pointer-events: auto; touch-action: manipulation; }
 
   .hud-top {
@@ -187,21 +187,30 @@
     padding: 4px 10px; border-radius: 4px; font-size: 10px; font-weight: 800; letter-spacing: 0.12em;
   }
 
-  /* ── Bottom-Left Tactile Virtual Thumbstick (Always visible & touch-ready!) ── */
+  /* ── Bottom-Left & Floating Virtual Thumbstick (Drag anywhere or inside ring!) ── */
   #joy-zone {
-    position: absolute; left: 0; bottom: 0; width: 46vw; max-width: 280px; height: 46vh; max-height: 260px;
+    position: absolute; left: 0; bottom: 0; width: 44vw; max-width: 240px; height: 40vh; max-height: 230px;
     pointer-events: auto; touch-action: none;
   }
   #joy-base {
-    position: absolute;
+    position: fixed;
     left: calc(22px + var(--sal));
     bottom: calc(22px + var(--sab));
     width: 116px; height: 116px; border-radius: 50%;
-    border: 2px solid rgba(230, 184, 104, 0.45);
-    background: radial-gradient(circle, rgba(230, 184, 104, 0.10) 0%, rgba(16, 12, 10, 0.52) 100%);
+    border: 2px solid rgba(230, 184, 104, 0.52);
+    background: radial-gradient(circle, rgba(230, 184, 104, 0.12) 0%, rgba(16, 12, 10, 0.54) 100%);
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
     pointer-events: none;
     display: flex; align-items: center; justify-content: center;
+    transition: border-color 0.12s ease, box-shadow 0.12s ease;
+  }
+  #joy-base.active {
+    border-color: var(--gold-bright);
+    box-shadow: 0 0 24px rgba(245, 210, 140, 0.36), 0 6px 20px rgba(0, 0, 0, 0.55);
+  }
+  #joy-base.floating {
+    bottom: auto;
+    transform: translate3d(-50%, -50%, 0);
   }
   #joy-knob {
     width: 48px; height: 48px; border-radius: 50%;
@@ -439,15 +448,15 @@
       </p>
       <div class="cast-strip">
         <div class="cast-chip">
-          <img src="assets/noir/portrait_tony.webp?v=34" alt="Tony Khoury" />
+          <img src="assets/noir/portrait_tony.webp?v=35" alt="Tony Khoury" />
           <div><b>TONY KHOURY</b><small>Beirut Driver</small></div>
         </div>
         <div class="cast-chip">
-          <img src="assets/noir/portrait_ali.webp?v=34" alt="Ali Haddad" />
+          <img src="assets/noir/portrait_ali.webp?v=35" alt="Ali Haddad" />
           <div><b>ALI HADDAD</b><small>Tony’s Partner</small></div>
         </div>
         <div class="cast-chip">
-          <img src="assets/noir/portrait_goldratt.webp?v=34" alt="Eliya Goldratt" />
+          <img src="assets/noir/portrait_goldratt.webp?v=35" alt="Eliya Goldratt" />
           <div><b>ELIYA GOLDRATT</b><small>Financier</small></div>
         </div>
       </div>
@@ -472,7 +481,7 @@
       <div class="hud-right-wrap">
         <div class="hud-bar">
           <button id="hud-duo-pill" class="hud-seg" title="Swap Tony &amp; Ali">
-            <img id="hud-duo-av" class="mini-av" src="assets/noir/portrait_tony.webp?v=34" alt="Active Hero" />
+            <img id="hud-duo-av" class="mini-av" src="assets/noir/portrait_tony.webp?v=35" alt="Active Hero" />
             <span id="hud-duo-txt">TONY</span>
           </button>
           <button id="btn-dossier" class="hud-seg">
@@ -499,7 +508,7 @@
       <div class="ctx-row">
         <div id="hud-speed" class="hidden">0 KM/H</div>
         <button id="btn-ctx-talk" class="btn-talk-pill hidden">
-          <img id="btn-talk-av" src="assets/noir/portrait_fadi.webp?v=34" alt="Contact" />
+          <img id="btn-talk-av" src="assets/noir/portrait_fadi.webp?v=35" alt="Contact" />
           <span id="btn-talk-lbl">TALK</span>
         </button>
         <button id="btn-ctx-car" class="btn-drive-pill hidden">🚗 DRIVE</button>
@@ -535,10 +544,10 @@
     <div id="dlg-chapter-tag" class="dlg-header">CHAPTER I • CAFÉ AL-MANARA</div>
     <div class="dlg-portraits">
       <div id="dlg-portrait-left" class="portrait-frame speaking">
-        <img id="dlg-img-left" src="assets/noir/portrait_tony.webp?v=34" alt="Left Character" />
+        <img id="dlg-img-left" src="assets/noir/portrait_tony.webp?v=35" alt="Left Character" />
       </div>
       <div id="dlg-portrait-right" class="portrait-frame listening">
-        <img id="dlg-img-right" src="assets/noir/portrait_ali.webp?v=34" alt="Right Character" />
+        <img id="dlg-img-right" src="assets/noir/portrait_ali.webp?v=35" alt="Right Character" />
       </div>
     </div>
     <div id="dlg-box" class="dlg-box">
@@ -587,6 +596,6 @@
 
   <div id="toast"></div>
 
-  <script type="module" src="noir/game.js?v=34"></script>
+  <script type="module" src="noir/game.js?v=35"></script>
 </body>
 </html>
