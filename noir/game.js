@@ -1,9 +1,9 @@
 // THE GRAND MASQUERADE (v1.0 Mediterranean Noir Remake)
 // Pure-Blood WASM Simulation Host + Theatrical Dual-Portrait Dialogue Stage + Live World HUD
 
-import { CAST, CLUES, CHAPTERS, DIALOGUES, SWAP_BANTER, CRASH_BANTER, AMBIENT_BANTER } from './story.js?v=30';
-import { NoirRenderer } from './renderer.js?v=30';
-import { NoirAudio } from './audio.js?v=30';
+import { CAST, CLUES, CHAPTERS, DIALOGUES, SWAP_BANTER, CRASH_BANTER, AMBIENT_BANTER } from './story.js?v=31';
+import { NoirRenderer } from './renderer.js?v=31';
+import { NoirAudio } from './audio.js?v=31';
 
 const NACT_SWAP_DUO      = 1;
 const NACT_TOGGLE_CAR    = 2;
@@ -67,7 +67,7 @@ class MasqueradeApp {
       ]);
       this.wasm = wasmRes;
       this.handle = this.wasm.noir_init();
-      this.statePtr = this.wasm.blood_alloc(BigInt(STATE_FLOATS * 4), 4n);
+      this.statePtr = this.wasm.blood_alloc(STATE_FLOATS * 4, 16) >>> 0;
       this._pullState();
 
       if (progTxt) progTxt.textContent = 'PURE BLOOD WASM • HAND-PAINTED 2.5D BEIRUT READY';
@@ -94,7 +94,7 @@ class MasqueradeApp {
   }
 
   async _loadBloodWasm() {
-    const resp = await fetch('surface.wasm?v=30');
+    const resp = await fetch('surface.wasm?v=31');
     if (!resp.ok) throw new Error(`Failed to fetch surface.wasm (${resp.status})`);
     const bytes = await resp.arrayBuffer();
     const decoder = new TextDecoder();
@@ -145,7 +145,7 @@ class MasqueradeApp {
 
   _pullState() {
     if (!this.wasm || !this.handle) return;
-    this.wasm.noir_copy_state(this.handle, this.statePtr, BigInt(STATE_FLOATS));
+    this.wasm.noir_copy_state(this.handle, this.statePtr, STATE_FLOATS);
     const view = new Float32Array(this.wasm.memory.buffer, Number(this.statePtr), STATE_FLOATS);
     this.state.set(view);
   }
@@ -243,7 +243,7 @@ class MasqueradeApp {
 
     const stage = $('dialogue-stage');
     stage.classList.remove('hidden');
-    $('dlg-backdrop').style.backgroundImage = `url('${dlg.backdrop}?v=30')`;
+    $('dlg-backdrop').style.backgroundImage = `url('${dlg.backdrop}?v=31')`;
     $('dlg-chapter-tag').textContent = dlg.chapterTag;
     this._renderDialogueNode();
   }
@@ -278,9 +278,9 @@ class MasqueradeApp {
 
     const pL = $('dlg-portrait-left');
     const pR = $('dlg-portrait-right');
-    $('dlg-img-left').src = `${leftCast.portrait}?v=30`;
+    $('dlg-img-left').src = `${leftCast.portrait}?v=31`;
     $('dlg-name-left').textContent = leftCast.name;
-    $('dlg-img-right').src = `${rightCast.portrait}?v=30`;
+    $('dlg-img-right').src = `${rightCast.portrait}?v=31`;
     $('dlg-name-right').textContent = rightCast.name;
 
     pL.classList.toggle('speaking', activeSide === 'left');

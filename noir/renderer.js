@@ -138,7 +138,7 @@ export class NoirRenderer {
         resolve();
       };
       img.onerror = () => { done++; resolve(); };
-      img.src = url + '?v=30';
+      img.src = url + '?v=31';
     })));
     this.loaded = true;
   }
