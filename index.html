@@ -1,544 +1,480 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="The Grand Masquerade">
-<meta name="theme-color" content="#05070e">
-<link rel="manifest" href="./manifest.webmanifest?v=26">
-<link rel="icon" type="image/svg+xml" href="./icon.svg">
-<title>THE GRAND MASQUERADE — Open-World Lebanon Story Thriller (Pure Blood 3D)</title>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#120e0b" />
+<title>THE GRAND MASQUERADE — Mediterranean Noir (Pure Blood WASM)</title>
+<link rel="icon" type="image/svg+xml" href="icon.svg" />
+<link rel="manifest" href="manifest.webmanifest" />
 <style>
-  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  :root {
+    --ink: #120e0c;
+    --panel: rgba(17, 13, 11, 0.88);
+    --panel-deep: rgba(12, 9, 8, 0.94);
+    --gold: #f0be67;
+    --gold-soft: rgba(240, 190, 103, 0.34);
+    --cream: #f5ebd6;
+    --muted: #b7a892;
+    --mint: #86efac;
+    --coral: #fca5a5;
+    --serif: "Playfair Display", Georgia, "Times New Roman", serif;
+    --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
   html, body {
-    margin: 0; padding: 0; width: 100vw; height: 100dvh; overflow: hidden;
-    background: #05070e; color: #f8fafc;
-    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    background: var(--ink); color: var(--cream); font-family: var(--sans);
   }
-  #viewport { position: fixed; inset: 0; width: 100vw; height: 100dvh; display: block; cursor: crosshair; touch-action: none; }
   .hidden { display: none !important; }
-  .vignette {
-    position: fixed; inset: 0; pointer-events: none; z-index: 4;
-    background: radial-gradient(ellipse at center, transparent 60%, rgba(4, 6, 14, 0.50) 100%);
+
+  /* ── Fullscreen 2.5D Hand-Painted World Canvas ── */
+  #world-canvas {
+    position: fixed; inset: 0; width: 100%; height: 100%; display: block;
   }
 
-  /* ── STRICT LANDSCAPE-ONLY ROTATION PROMPT ── */
-  #rotate-overlay {
-    display: none; position: fixed; inset: 0; z-index: 100;
-    background: radial-gradient(circle at 50% 40%, #111827 0%, #05070e 75%);
-    flex-direction: column; align-items: center; justify-content: center;
-    gap: 18px; padding: 32px; text-align: center;
-  }
-  @media (orientation: portrait) { #rotate-overlay { display: flex; } }
-  .rot-phone {
-    width: 68px; height: 112px; border: 3px solid #fbbf24; border-radius: 14px;
-    position: relative; animation: rotAnim 2.2s ease-in-out infinite;
-    box-shadow: 0 0 28px rgba(251, 191, 36, 0.25);
-  }
-  .rot-phone::after {
-    content: ''; position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
-    width: 18px; height: 3px; border-radius: 99px; background: #fbbf24;
-  }
-  @keyframes rotAnim { 0%, 15% { transform: rotate(0deg); } 45%, 75% { transform: rotate(-90deg); } 100% { transform: rotate(0deg); } }
-  .rot-title { font-size: 20px; font-weight: 900; letter-spacing: 0.16em; color: #fde68a; }
-  .rot-sub { font-size: 13px; color: #94a3b8; max-width: 280px; line-height: 1.5; }
-
-  /* ── LIVE-3D LANDSCAPE TITLE SCREEN (ZERO SPOILERS!) ── */
+  /* ── Title Screen (Full-Bleed Hand-Painted Raouche Key Art) ── */
   #title-screen {
-    position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column;
-    justify-content: space-between;
-    padding: max(18px, env(safe-area-inset-top)) max(26px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(26px, env(safe-area-inset-left));
-    background: linear-gradient(90deg, rgba(6, 8, 18, 0.80) 0%, rgba(6, 8, 18, 0.32) 45%, rgba(6, 8, 18, 0.04) 100%);
+    position: fixed; inset: 0; z-index: 40;
+    background: url('assets/noir/key_beirut.webp?v=30') center/cover no-repeat;
+    display: flex; align-items: flex-end; justify-content: space-between;
+    padding: clamp(24px, 5vw, 64px);
   }
-  .title-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .pill {
-    display: inline-flex; align-items: center; gap: 8px; padding: 6px 13px; border-radius: 999px;
-    background: rgba(12, 16, 28, 0.70); border: 1px solid rgba(251, 191, 36, 0.36);
-    backdrop-filter: blur(10px); font-size: 10px; font-weight: 800; letter-spacing: 0.12em; color: #fde68a;
+  #title-screen::before {
+    content: ""; position: absolute; inset: 0;
+    background:
+      linear-gradient(100deg, rgba(11, 9, 8, 0.92) 0%, rgba(13, 10, 9, 0.62) 48%, rgba(10, 15, 22, 0.18) 100%),
+      linear-gradient(0deg, rgba(11, 9, 8, 0.88) 0%, rgba(11, 9, 8, 0.0) 45%);
   }
-  .title-hero { max-width: 580px; margin: auto 0; }
-  .eyebrow { font-size: 11px; font-weight: 800; letter-spacing: 0.24em; color: #f59e0b; margin-bottom: 8px; }
-  h1.game-title {
-    margin: 0; font-size: clamp(32px, 6.2vw, 76px); font-weight: 900; line-height: 0.94;
-    letter-spacing: -0.02em; text-transform: uppercase;
-    background: linear-gradient(180deg, #ffffff 15%, #fde68a 65%, #f59e0b 100%);
-    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-    filter: drop-shadow(0 12px 28px rgba(0, 0, 0, 0.78));
+  .title-content {
+    position: relative; z-index: 2; max-width: 560px;
   }
-  .tagline {
-    margin: 12px 0 22px; font-size: clamp(12px, 1.35vw, 16px); line-height: 1.52;
-    color: rgba(241, 245, 249, 0.92); max-width: 490px; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.85);
+  .title-eyebrow {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 11px; letter-spacing: 0.24em; font-weight: 700;
+    color: var(--gold); text-transform: uppercase;
+    padding: 6px 12px; border: 1px solid var(--gold-soft);
+    background: rgba(17, 13, 11, 0.72); border-radius: 999px;
+    margin-bottom: 16px;
   }
-  .cta-row { display: flex; flex-wrap: wrap; gap: 12px; }
-  .btn-primary {
-    padding: 13px 28px; border-radius: 10px; border: 1px solid rgba(254, 215, 170, 0.65);
-    background: linear-gradient(135deg, #e11d48 0%, #b91c1c 50%, #d97706 100%);
-    color: #fff; font-size: 13px; font-weight: 900; letter-spacing: 0.14em; cursor: pointer;
-    box-shadow: 0 12px 32px rgba(225, 29, 72, 0.45);
+  .title-h1 {
+    font-family: var(--serif); font-weight: 700; line-height: 0.96;
+    font-size: clamp(40px, 6.2vw, 76px); letter-spacing: 0.02em;
+    margin: 0 0 14px; color: #fbf3e1;
+    text-shadow: 0 8px 32px rgba(0, 0, 0, 0.75);
   }
-  .btn-glass {
-    padding: 13px 22px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.28);
-    background: rgba(15, 23, 42, 0.65); backdrop-filter: blur(12px);
-    color: #f8fafc; font-size: 12px; font-weight: 800; letter-spacing: 0.12em; cursor: pointer;
+  .title-h1 span { color: var(--gold); display: block; font-style: italic; font-weight: 600; }
+  .title-lead {
+    font-size: 15px; line-height: 1.58; color: #e2d5be;
+    margin: 0 0 22px; max-width: 480px;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
   }
-  .title-footer {
-    display: flex; flex-wrap: wrap; gap: 14px; font-size: 10px; letter-spacing: 0.12em;
-    color: rgba(226, 232, 240, 0.74); text-transform: uppercase;
+  .cast-strip {
+    display: flex; align-items: center; gap: 14px; margin-bottom: 24px;
+  }
+  .cast-chip {
+    display: flex; align-items: center; gap: 9px;
+    padding: 5px 12px 5px 5px; border-radius: 999px;
+    background: rgba(17, 13, 11, 0.82); border: 1px solid rgba(240, 190, 103, 0.28);
+  }
+  .cast-chip img {
+    width: 34px; height: 34px; border-radius: 50%; object-fit: cover; object-position: top;
+    border: 1.5px solid var(--gold);
+  }
+  .cast-chip b { display: block; font-size: 11px; letter-spacing: 0.06em; color: var(--cream); }
+  .cast-chip small { display: block; font-size: 9.5px; color: var(--muted); }
+
+  .title-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+  .btn-gold {
+    appearance: none; border: none; cursor: pointer;
+    background: linear-gradient(135deg, #f5cb78 0%, #d49438 100%);
+    color: #16100a; font-weight: 800; font-size: 13px; letter-spacing: 0.14em;
+    padding: 15px 28px; border-radius: 6px;
+    box-shadow: 0 10px 28px rgba(212, 148, 56, 0.35);
+    transition: transform 0.15s ease, filter 0.15s ease;
+  }
+  .btn-gold:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.06); }
+  .btn-gold:disabled { opacity: 0.5; cursor: wait; }
+  .btn-ghost {
+    appearance: none; cursor: pointer;
+    background: rgba(18, 14, 12, 0.76); color: var(--cream);
+    border: 1px solid rgba(245, 235, 214, 0.28);
+    font-weight: 700; font-size: 12.5px; letter-spacing: 0.14em;
+    padding: 15px 22px; border-radius: 6px; backdrop-filter: blur(8px);
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+  .btn-ghost:hover:not(:disabled) { border-color: var(--gold); background: rgba(30, 22, 16, 0.88); }
+  .btn-ghost:disabled { opacity: 0.45; cursor: wait; }
+
+  #load-wrap { display: flex; align-items: center; gap: 12px; opacity: 0.9; }
+  .load-bar { width: 140px; height: 4px; background: rgba(255,255,255,0.16); border-radius: 99px; overflow: hidden; }
+  #load-fill { height: 100%; width: 12%; background: var(--gold); transition: width 0.2s ease; }
+  #load-txt { font-size: 10.5px; letter-spacing: 0.14em; color: var(--muted); font-weight: 600; }
+
+  /* ── Minimal Editorial Live HUD ── */
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 15; }
+  #hud button { pointer-events: auto; }
+
+  .hud-top {
+    position: absolute; top: 14px; left: 16px; right: 16px;
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  }
+  .obj-card {
+    background: var(--panel); border: 1px solid var(--gold-soft);
+    border-left: 3px solid var(--gold); border-radius: 6px;
+    padding: 10px 15px; max-width: 470px; backdrop-filter: blur(10px);
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45);
+  }
+  #hud-ch-num {
+    font-size: 10px; font-weight: 800; letter-spacing: 0.2em; color: var(--gold);
+    margin-bottom: 3px;
+  }
+  #hud-obj-txt { font-size: 13px; line-height: 1.38; color: var(--cream); font-weight: 500; }
+
+  .hud-right { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+  .hud-pill {
+    background: var(--panel); border: 1px solid rgba(240, 190, 103, 0.28);
+    color: var(--cream); font-size: 11px; font-weight: 700; letter-spacing: 0.1em;
+    padding: 8px 12px; border-radius: 6px; backdrop-filter: blur(10px);
+    display: inline-flex; align-items: center; gap: 8px;
+  }
+  button.hud-pill { cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+  button.hud-pill:hover { border-color: var(--gold); background: rgba(34, 25, 18, 0.94); }
+  #hud-duo-pill { color: var(--gold); border-color: rgba(240, 190, 103, 0.52); }
+  .stat-dot { color: var(--muted); font-weight: 600; font-size: 10px; }
+  .stat-dot b { color: var(--cream); font-size: 11px; }
+  #hud-wanted {
+    background: rgba(127, 29, 29, 0.92); border-color: #f87171; color: #fecaca;
+    animation: pulseAlert 1s infinite alternate;
+  }
+  @keyframes pulseAlert { from { opacity: 0.85; } to { opacity: 1; } }
+
+  /* Contextual Bottom Interaction & Speed Strip */
+  .hud-bottom {
+    position: absolute; bottom: 18px; left: 16px; right: 16px;
+    display: flex; align-items: flex-end; justify-content: space-between; gap: 12px;
+  }
+  .controls-hint {
+    background: rgba(15, 11, 9, 0.72); border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 6px; padding: 7px 12px; font-size: 11px; color: var(--muted);
+    letter-spacing: 0.04em; backdrop-filter: blur(6px);
+  }
+  .controls-hint b { color: var(--gold); font-weight: 700; }
+  .ctx-stack { display: flex; gap: 10px; align-items: center; }
+  .btn-ctx {
+    pointer-events: auto; cursor: pointer; border: none;
+    background: linear-gradient(135deg, #f5cb78 0%, #d49438 100%);
+    color: #16100a; font-weight: 800; font-size: 12px; letter-spacing: 0.12em;
+    padding: 12px 20px; border-radius: 999px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  }
+  .btn-ctx.alt {
+    background: rgba(18, 14, 12, 0.92); color: var(--cream);
+    border: 1.5px solid var(--gold);
+  }
+  #hud-speed {
+    font-family: var(--serif); font-size: 20px; font-weight: 700; color: var(--gold);
+    background: var(--panel); border: 1px solid var(--gold-soft);
+    padding: 8px 16px; border-radius: 6px;
   }
 
-  /* ── 2.39:1 ANAMORPHIC IN-ENGINE CINEMATIC OVERLAY ── */
-  #cutscene-ui { position: fixed; inset: 0; z-index: 25; pointer-events: none; }
-  .letterbox-top, .letterbox-bot { position: fixed; left: 0; right: 0; height: 11.5vh; background: #020308; z-index: 26; }
-  .letterbox-top {
-    top: 0; border-bottom: 1px solid rgba(251, 191, 36, 0.22);
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 0 clamp(18px, 4vw, 56px);
+  /* Subtle mobile touch pad (bottom-left) */
+  #touch-pad {
+    display: none; pointer-events: auto; position: absolute; left: 20px; bottom: 24px;
+    width: 112px; height: 112px; border-radius: 50%;
+    border: 1.5px solid rgba(240, 190, 103, 0.4); background: rgba(17, 13, 11, 0.35);
+    touch-action: none;
   }
-  .letterbox-bot {
-    bottom: 0; border-top: 1px solid rgba(251, 191, 36, 0.25);
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 0 clamp(18px, 4vw, 56px); pointer-events: auto;
-  }
-  .cs-caption {
-    position: fixed; left: 50%; bottom: 13.5vh; transform: translateX(-50%);
-    width: min(760px, 90vw); padding: 14px 24px; border-radius: 12px;
-    background: rgba(5, 8, 16, 0.80); backdrop-filter: blur(14px);
-    border: 1px solid rgba(251, 191, 36, 0.34); text-align: center;
-  }
-  .cs-act { font-size: 10px; font-weight: 900; letter-spacing: 0.22em; color: #f59e0b; }
-  .cs-title { font-size: clamp(18px, 2.3vw, 26px); font-weight: 900; letter-spacing: 0.06em; margin: 2px 0 4px; }
-  .cs-speaker { font-size: 11px; font-weight: 900; letter-spacing: 0.16em; color: #38bdf8; margin-bottom: 4px; }
-  .cs-line { font-size: clamp(13px, 1.4vw, 17px); line-height: 1.45; color: #f8fafc; font-weight: 500; }
-  .cs-actions { display: flex; gap: 10px; margin-left: auto; }
-
-  /* ── PUBG-STYLE ZERO-CLUTTER MINIMAL HUD ── */
-  #hud { position: fixed; inset: 0; z-index: 12; pointer-events: none; }
-  #joy-zone { position: fixed; left: 0; top: 0; bottom: 0; width: 48vw; pointer-events: auto; touch-action: none; z-index: 13; }
-  #look-zone { position: fixed; right: 0; top: 0; bottom: 0; width: 52vw; pointer-events: auto; touch-action: none; z-index: 13; }
-  #float-joy {
-    position: fixed; width: 108px; height: 108px; margin: -54px 0 0 -54px;
-    border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.30);
-    background: rgba(255, 255, 255, 0.06); backdrop-filter: blur(2px);
-    display: flex; align-items: center; justify-content: center;
-    opacity: 0; pointer-events: none; transition: opacity 0.12s; z-index: 14;
-  }
-  #float-joy.active { opacity: 1; }
-  #float-knob { width: 44px; height: 44px; border-radius: 50%; background: rgba(255, 255, 255, 0.36); border: 1.5px solid rgba(255, 255, 255, 0.65); }
-
-  /* Top-Left: Circular Radar Minimap */
-  .radar-cluster {
-    position: fixed; top: max(12px, env(safe-area-inset-top)); left: max(14px, env(safe-area-inset-left));
-    display: flex; flex-direction: column; align-items: center; gap: 5px;
-    pointer-events: auto; z-index: 16; cursor: pointer;
-  }
-  .radar-box {
-    width: 96px; height: 96px; border-radius: 50%; overflow: hidden;
-    border: 2px solid rgba(251, 191, 36, 0.62); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.60); background: #071b2e;
-  }
-  #minimap { width: 100%; height: 100%; display: block; }
-  .radar-label {
-    padding: 3px 9px; border-radius: 999px; background: rgba(6, 10, 20, 0.62); backdrop-filter: blur(8px);
-    border: 1px solid rgba(255, 255, 255, 0.14); font-size: 9px; font-weight: 900; letter-spacing: 0.12em; color: #f8fafc; white-space: nowrap;
+  @media (pointer: coarse) {
+    #touch-pad { display: block; }
+    .controls-hint { display: none; }
   }
 
-  /* Top-Right: Status + Clues Dossier Pill + Menu */
-  .hud-top-right {
-    position: fixed; top: max(12px, env(safe-area-inset-top)); right: max(14px, env(safe-area-inset-right));
-    display: flex; align-items: flex-start; gap: 8px; pointer-events: auto; z-index: 16;
+  /* ── Theatrical Dual-Portrait Dialogue Stage (Disco Elysium × Hades) ── */
+  #dialogue-stage {
+    position: fixed; inset: 0; z-index: 30;
+    display: flex; flex-direction: column; justify-content: flex-end;
+    padding: clamp(16px, 3vw, 40px);
   }
-  .hud-right-stack { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
-  .stat-mini {
-    padding: 7px 12px; border-radius: 10px; background: rgba(6, 10, 20, 0.54); backdrop-filter: blur(10px);
-    border: 1px solid rgba(255, 255, 255, 0.12); min-width: 156px; text-align: right; cursor: pointer;
+  #dlg-backdrop {
+    position: absolute; inset: 0; background-size: cover; background-position: center;
+    filter: brightness(0.48) saturate(1.06);
+    transition: background-image 0.45s ease;
   }
-  .stat-row-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  .stars { font-size: 11px; letter-spacing: 2px; color: #fbbf24; }
-  .cash { font-size: 13px; font-weight: 900; color: #4ade80; font-variant-numeric: tabular-nums; }
-  .hp-wrap { width: 100%; height: 4px; border-radius: 99px; background: rgba(255, 255, 255, 0.16); margin-top: 5px; overflow: hidden; }
-  #hud-hp-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #ef4444, #f59e0b, #22c55e); }
-  .weapon-readout { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 5px; font-size: 10px; font-weight: 900; letter-spacing: 0.08em; color: #7dd3fc; }
-  #clue-pill {
-    padding: 5px 11px; border-radius: 999px; cursor: pointer;
-    background: rgba(12, 16, 28, 0.72); backdrop-filter: blur(10px);
-    border: 1px solid rgba(251, 191, 36, 0.48); color: #fde68a;
-    font-size: 10px; font-weight: 900; letter-spacing: 0.12em;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  #dlg-backdrop::after {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(180deg, rgba(12,10,9,0.55) 0%, rgba(12,10,9,0.20) 40%, rgba(11,9,8,0.95) 84%);
   }
-  #btn-quick-menu {
-    width: 36px; height: 36px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.22);
-    background: rgba(6, 10, 20, 0.56); backdrop-filter: blur(10px);
-    color: #f8fafc; font-size: 16px; font-weight: 900; cursor: pointer;
-    display: flex; align-items: center; justify-content: center;
+  .dlg-header {
+    position: relative; z-index: 2; align-self: center;
+    margin-bottom: auto;
+    font-size: 11px; font-weight: 800; letter-spacing: 0.26em; color: var(--gold);
+    background: rgba(15, 11, 9, 0.78); border: 1px solid var(--gold-soft);
+    padding: 7px 18px; border-radius: 999px; backdrop-filter: blur(8px);
   }
-  #quick-drawer {
-    position: fixed; top: calc(max(12px, env(safe-area-inset-top)) + 44px); right: max(14px, env(safe-area-inset-right));
-    z-index: 24; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 12px; min-width: 178px;
-    background: rgba(8, 12, 24, 0.90); backdrop-filter: blur(14px);
-    border: 1px solid rgba(251, 191, 36, 0.34); pointer-events: auto;
+  .dlg-portraits {
+    position: relative; z-index: 2;
+    width: min(1040px, 100%); margin: 0 auto -14px;
+    display: flex; justify-content: space-between; align-items: flex-end;
+    pointer-events: none; padding: 0 clamp(6px, 2vw, 24px);
   }
-  .q-item {
-    padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.12);
-    background: rgba(255, 255, 255, 0.05); color: #f8fafc;
-    font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-align: left; cursor: pointer;
+  .portrait-frame {
+    width: clamp(148px, 23vw, 265px);
+    aspect-ratio: 3 / 4;
+    border-radius: 10px 10px 4px 4px;
+    overflow: hidden; position: relative;
+    border: 2px solid rgba(240, 190, 103, 0.35);
+    box-shadow: 0 22px 48px rgba(0, 0, 0, 0.72);
+    transition: transform 0.28s ease, filter 0.28s ease, border-color 0.28s ease, opacity 0.28s ease;
+    background: #14110f;
   }
-  .q-item:hover { border-color: #fbbf24; }
-
-  /* Top-Center Compass + Live Story Objective Pill */
-  .compass-wrap {
-    position: fixed; top: max(10px, env(safe-area-inset-top)); left: 50%;
-    transform: translateX(-50%); width: min(360px, 50vw);
-    display: flex; flex-direction: column; align-items: center; gap: 4px;
-    pointer-events: none; z-index: 16;
+  .portrait-frame img { width: 100%; height: 100%; object-fit: cover; object-position: top center; display: block; }
+  .portrait-frame .p-tag {
+    position: absolute; bottom: 0; left: 0; right: 0;
+    padding: 18px 10px 7px; font-size: 10px; font-weight: 800; letter-spacing: 0.16em;
+    text-align: center; color: var(--cream);
+    background: linear-gradient(0deg, rgba(12,9,8,0.94) 0%, rgba(12,9,8,0) 100%);
   }
-  .compass-bar {
-    position: relative; width: 100%; max-width: 296px; height: 24px; border-radius: 999px;
-    background: rgba(6, 10, 20, 0.54); backdrop-filter: blur(8px);
-    border: 1px solid rgba(255, 255, 255, 0.14); overflow: hidden;
+  .portrait-frame.speaking {
+    transform: translateY(-10px) scale(1.03);
+    border-color: var(--gold);
+    box-shadow: 0 24px 56px rgba(0, 0, 0, 0.85), 0 0 28px rgba(240, 190, 103, 0.28);
+    filter: brightness(1.05); opacity: 1;
   }
-  #compass-canvas { width: 100%; height: 100%; display: block; }
-  .compass-obj {
-    padding: 3px 12px; border-radius: 999px; max-width: 92vw;
-    background: rgba(6, 10, 20, 0.68); backdrop-filter: blur(8px);
-    border: 1px solid rgba(251, 191, 36, 0.44);
-    font-size: 10px; font-weight: 900; letter-spacing: 0.10em; color: #fde68a;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  .portrait-frame.listening {
+    transform: translateY(8px) scale(0.95);
+    filter: brightness(0.62) saturate(0.78); opacity: 0.86;
   }
 
-  /* Live Multi-Turn Character Dialogue & Banter UI */
-  .dlg-prev {
-    font-size: 11px; color: rgba(203, 213, 225, 0.66); margin-bottom: 7px; padding-bottom: 6px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08); text-align: left;
-    display: flex; align-items: baseline; gap: 8px;
+  .dlg-box {
+    position: relative; z-index: 3;
+    width: min(1040px, 100%); margin: 0 auto;
+    background: var(--panel-deep);
+    border: 1.5px solid var(--gold-soft); border-top: 2px solid var(--gold);
+    border-radius: 10px; padding: clamp(16px, 2.5vw, 26px);
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85);
+    backdrop-filter: blur(14px);
   }
-  .dlg-prev.hidden { display: none; }
-  .dlg-prev-sp { font-size: 9px; font-weight: 900; letter-spacing: 0.14em; flex-shrink: 0; }
-  .dlg-row { display: flex; align-items: flex-start; gap: 12px; text-align: left; }
-  .dlg-avatar {
-    width: 36px; height: 36px; border-radius: 50%; flex-shrink: 0;
-    display: flex; align-items: center; justify-content: center;
-    font-size: 12px; font-weight: 900; letter-spacing: 0.06em;
-    border: 2px solid rgba(255, 255, 255, 0.35); color: #fff;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  #dlg-prev {
+    font-size: 12.5px; line-height: 1.45; color: var(--muted);
+    padding-bottom: 10px; margin-bottom: 10px;
+    border-bottom: 1px solid rgba(240, 190, 103, 0.14);
   }
-  .dlg-body { flex: 1; min-width: 0; }
-  .dlg-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 3px; }
-  .dlg-role {
-    font-size: 9px; font-weight: 800; letter-spacing: 0.12em; color: #94a3b8;
-    padding: 1px 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.07);
+  #dlg-prev-who { font-weight: 800; letter-spacing: 0.08em; margin-right: 6px; }
+  .dlg-speaker-row { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; flex-wrap: wrap; }
+  #dlg-speaker { font-family: var(--serif); font-size: clamp(18px, 2.2vw, 24px); font-weight: 700; letter-spacing: 0.04em; }
+  #dlg-role { font-size: 10px; font-weight: 700; letter-spacing: 0.18em; color: var(--muted); }
+  #dlg-text {
+    font-size: clamp(15px, 1.8vw, 18.5px); line-height: 1.56; color: #fbf4e4;
+    margin-bottom: 16px; max-width: 920px;
   }
-  .dlg-turn { margin-left: auto; font-size: 9px; font-weight: 800; letter-spacing: 0.14em; color: #fbbf24; }
+  .dlg-footer { display: flex; flex-direction: column; gap: 9px; }
+  #dlg-choices { display: flex; flex-direction: column; gap: 8px; }
+  .dlg-choice-btn {
+    cursor: pointer; text-align: left;
+    display: flex; align-items: center; gap: 12px;
+    background: rgba(34, 26, 20, 0.85); color: var(--cream);
+    border: 1px solid rgba(240, 190, 103, 0.34); border-radius: 7px;
+    padding: 12px 16px; font-size: 14px; font-weight: 500; line-height: 1.38;
+    transition: background 0.15s, border-color 0.15s, transform 0.12s;
+  }
+  .dlg-choice-btn:hover {
+    background: rgba(58, 42, 26, 0.96); border-color: var(--gold); transform: translateX(4px);
+  }
+  .choice-num {
+    flex: 0 0 24px; height: 24px; border-radius: 50%;
+    background: var(--gold); color: #16100a; font-weight: 800; font-size: 12px;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  #btn-dlg-next { align-self: flex-end; }
 
-  /* Live Drive-and-Talk Bottom Cinema Subtitle Strip (Non-Blocking!) */
-  #sub-bar {
-    position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom));
-    transform: translateX(-50%) translateY(12px); opacity: 0; pointer-events: none; z-index: 19;
-    width: min(720px, 88vw); padding: 11px 16px; border-radius: 14px;
-    background: rgba(4, 7, 15, 0.84); backdrop-filter: blur(14px);
-    border: 1px solid rgba(251, 191, 36, 0.24);
-    transition: opacity 0.22s, transform 0.22s;
+  /* ── Case Dossier & Chapter Fast-Travel Modal ── */
+  #dossier-modal {
+    position: fixed; inset: 0; z-index: 35;
+    background: rgba(10, 8, 7, 0.82); backdrop-filter: blur(10px);
+    display: flex; align-items: center; justify-content: center; padding: 20px;
   }
-  #sub-bar.show { opacity: 1; transform: translateX(-50%) translateY(0); }
-  #sub-speaker { font-size: 11px; font-weight: 900; letter-spacing: 0.16em; }
-  #sub-text { font-size: clamp(12px, 1.3vw, 15px); line-height: 1.42; color: #f8fafc; font-weight: 500; }
+  .dossier-sheet {
+    width: min(860px, 100%); max-height: 88vh; overflow-y: auto;
+    background: #17120f; border: 1.5px solid var(--gold-soft); border-radius: 10px;
+    padding: 24px 28px; box-shadow: 0 28px 70px rgba(0,0,0,0.85);
+  }
+  .dos-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
+  .dos-top h2 { font-family: var(--serif); margin: 0; color: var(--gold); font-size: 24px; }
+  .rel-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .rel-card { background: rgba(255,255,255,0.03); border: 1px solid rgba(240,190,103,0.18); border-radius: 7px; padding: 12px; }
+  .rel-lbl { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; margin-bottom: 7px; }
+  .rel-bar { height: 6px; background: rgba(255,255,255,0.1); border-radius: 99px; overflow: hidden; }
+  .rel-bar > div { height: 100%; transition: width 0.3s ease; }
 
-  /* Context [E] Story Interact Pill above Subtitles */
-  #interact-pill {
-    position: fixed; left: 50%; bottom: calc(max(16px, env(safe-area-inset-bottom)) + 74px);
-    transform: translateX(-50%); z-index: 20; pointer-events: auto; cursor: pointer;
-    padding: 8px 18px; border-radius: 999px;
-    background: linear-gradient(135deg, rgba(245, 158, 11, 0.92), rgba(217, 119, 6, 0.92));
-    border: 1.5px solid #fef3c7; color: #05070e;
-    font-size: 11px; font-weight: 900; letter-spacing: 0.14em;
-    box-shadow: 0 8px 26px rgba(245, 158, 11, 0.45);
-  }
+  .sec-h { font-size: 11px; font-weight: 800; letter-spacing: 0.2em; color: var(--gold); margin: 16px 0 10px; }
+  .clues-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
+  .clue-card { background: rgba(255,255,255,0.025); border: 1px solid rgba(255,255,255,0.08); border-radius: 6px; padding: 10px 12px; opacity: 0.55; }
+  .clue-card.unlocked { opacity: 1; border-color: rgba(240,190,103,0.45); background: rgba(240,190,103,0.06); }
+  .clue-head { font-size: 12px; font-weight: 700; color: var(--gold); margin-bottom: 4px; }
+  .clue-desc { font-size: 11.5px; line-height: 1.42; color: #ddd1bc; }
 
-  /* Crosshair */
-  .crosshair {
-    position: fixed; left: 50%; top: 50%; width: 16px; height: 16px;
-    transform: translate(-50%, -50%); pointer-events: none; opacity: 0.62; z-index: 15;
-    transition: transform 0.12s, opacity 0.12s;
+  .ch-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; }
+  .ch-jump-btn {
+    cursor: pointer; text-align: left; padding: 10px 12px; border-radius: 6px;
+    background: rgba(255,255,255,0.03); border: 1px solid rgba(240,190,103,0.22); color: var(--cream);
   }
-  .crosshair.ads { transform: translate(-50%, -50%) scale(0.72); opacity: 0.92; }
-  .crosshair::before, .crosshair::after { content: ''; position: absolute; background: #fff; box-shadow: 0 0 4px rgba(0,0,0,0.85); }
-  .crosshair.ads::before, .crosshair.ads::after { background: #fde68a; box-shadow: 0 0 6px rgba(251,191,36,0.9); }
-  .crosshair::before { left: 7px; top: 0; width: 2px; height: 16px; }
-  .crosshair::after { top: 7px; left: 0; height: 2px; width: 16px; }
+  .ch-jump-btn:hover, .ch-jump-btn.active { border-color: var(--gold); background: rgba(240,190,103,0.12); }
+  .ch-j-num { display: block; font-size: 9.5px; letter-spacing: 0.16em; color: var(--gold); font-weight: 800; }
+  .ch-j-title { display: block; font-size: 13px; font-weight: 700; margin: 2px 0; }
+  .ch-j-dist { display: block; font-size: 10px; color: var(--muted); }
 
-  /* Right-Thumb Action Icons */
-  .pubg-actions {
-    position: fixed; right: max(22px, env(safe-area-inset-right)); bottom: max(22px, env(safe-area-inset-bottom));
-    display: flex; align-items: flex-end; gap: 14px; pointer-events: none; z-index: 18;
+  /* Toast Notification */
+  #toast {
+    position: fixed; top: 76px; left: 50%; transform: translate(-50%, -14px);
+    z-index: 45; opacity: 0; pointer-events: none;
+    background: rgba(15, 11, 9, 0.94); border: 1.5px solid var(--gold); color: var(--gold);
+    padding: 9px 18px; border-radius: 999px; font-size: 11.5px; font-weight: 800; letter-spacing: 0.14em;
+    box-shadow: 0 10px 28px rgba(0,0,0,0.65); transition: opacity 0.25s ease, transform 0.25s ease;
   }
-  .act-circle {
-    pointer-events: auto; border-radius: 50%; cursor: pointer;
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 2px; backdrop-filter: blur(6px); transition: transform 0.08s, opacity 0.15s;
-    color: #fff; font-weight: 900; letter-spacing: 0.08em;
-  }
-  .act-circle:active { transform: scale(0.92); }
-  #btn-touch-fire {
-    width: 68px; height: 68px; border: 2px solid rgba(255, 255, 255, 0.42);
-    background: rgba(225, 29, 72, 0.42); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45); font-size: 9px;
-  }
-  #btn-touch-fire.nitro { border-color: rgba(251, 191, 36, 0.72); background: rgba(217, 119, 6, 0.48); }
-  #btn-car-ctx {
-    width: 54px; height: 54px; border: 1.5px solid rgba(56, 189, 248, 0.65);
-    background: rgba(14, 116, 144, 0.44); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42); font-size: 8px;
-  }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
-  /* Cinema Banner (Region / Clue Unlocked / MISSION PASSED!) */
-  #cinema-banner {
-    position: fixed; top: 68px; left: 50%; transform: translateX(-50%) translateY(-10px);
-    opacity: 0; pointer-events: none; z-index: 22; text-align: center;
-    padding: 10px 26px; border-radius: 12px; background: rgba(6, 9, 18, 0.86); backdrop-filter: blur(12px);
-    border: 1px solid rgba(251, 191, 36, 0.48); transition: opacity 0.24s, transform 0.24s;
-    max-width: min(560px, 90vw);
+  @media (max-width: 720px) {
+    .cast-strip { flex-wrap: wrap; gap: 8px; }
+    .portrait-frame { width: 126px; }
+    .obj-card { max-width: 240px; padding: 8px 11px; }
+    #hud-obj-txt { font-size: 11.5px; }
   }
-  #cinema-banner.show { opacity: 1; transform: translateX(-50%) translateY(0); }
-  #banner-title { font-size: 17px; font-weight: 900; letter-spacing: 0.14em; }
-  #banner-sub { font-size: 11px; letter-spacing: 0.08em; color: #e2e8f0; margin-top: 3px; line-height: 1.35; }
-
-  /* Modals (GPS Map, 10-Weapon Armory, Case Dossier 7-Clue Board) */
-  .modal { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; background: rgba(4, 7, 15, 0.80); backdrop-filter: blur(14px); padding: 16px; }
-  .modal-card { width: min(860px, 94vw); max-height: 90dvh; overflow: auto; background: rgba(10, 15, 28, 0.96); border: 1px solid rgba(251, 191, 36, 0.42); border-radius: 16px; padding: 18px; }
-  .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 12px; flex-wrap: wrap; }
-  .modal-head h2 { margin: 0; font-size: 16px; font-weight: 900; letter-spacing: 0.12em; color: #fde68a; }
-  .hud-btn {
-    padding: 7px 12px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.22);
-    background: rgba(9, 13, 25, 0.8); color: #f8fafc; font-size: 11px; font-weight: 800; cursor: pointer;
-  }
-  .lebanon-map-canvas { position: relative; width: 100%; height: min(440px, 64dvh); border-radius: 12px; overflow: hidden; background: radial-gradient(circle at 22% 48%, #0a3454 0%, #071e36 42%, #1d2922 44%, #3d3528 74%, #29201a 100%); border: 1px solid rgba(255, 255, 255, 0.14); }
-  .map-pin { position: absolute; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.25); background: rgba(7, 11, 22, 0.88); color: #fff; font-size: 10px; font-weight: 800; cursor: pointer; white-space: nowrap; }
-  .map-pin.active, .map-pin:hover { border-color: #fbbf24; }
-  .map-pin.cleared { border-color: #22c55e; }
-  .pin-dot { width: 8px; height: 8px; border-radius: 50%; }
-  #armory-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
-  .armory-card { text-align: left; padding: 11px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(15, 23, 42, 0.85); color: #f8fafc; cursor: pointer; }
-  .armory-card.equipped { border-color: #4ade80; background: rgba(20, 83, 45, 0.42); }
-  .armory-card.locked { opacity: 0.45; }
-  .w-num { font-size: 10px; color: #f59e0b; font-weight: 800; }
-  .w-name { font-size: 12px; font-weight: 900; margin: 3px 0; }
-  .w-stats { font-size: 10px; color: #94a3b8; }
-  .w-status { font-size: 10px; font-weight: 800; color: #38bdf8; margin-top: 6px; }
-
-  /* Case Dossier 7-Clue Board */
-  .dossier-status {
-    padding: 10px 14px; border-radius: 10px; margin-bottom: 12px;
-    background: rgba(245, 158, 11, 0.10); border: 1px solid rgba(251, 191, 36, 0.32);
-    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-  }
-  .clue-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; margin-bottom: 14px; }
-  .clue-card { padding: 12px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(15, 23, 42, 0.85); }
-  .clue-card.unlocked { border-color: rgba(251, 191, 36, 0.55); background: rgba(30, 27, 18, 0.65); }
-  .clue-card.truth { border-color: rgba(244, 63, 94, 0.70); background: rgba(44, 15, 24, 0.65); }
-  .clue-code { font-size: 9px; font-weight: 900; letter-spacing: 0.16em; color: #f59e0b; }
-  .clue-name { font-size: 13px; font-weight: 900; margin: 3px 0 5px; color: #f8fafc; }
-  .clue-body { font-size: 11px; line-height: 1.45; color: #cbd5e1; }
-  .mission-strip { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.10); }
-  .m-chip {
-    padding: 6px 10px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.16);
-    background: rgba(15, 23, 42, 0.8); color: #e2e8f0; font-size: 10px; font-weight: 800; cursor: pointer;
-  }
-  .m-chip.active { border-color: #fbbf24; background: rgba(245, 158, 11, 0.22); color: #fde68a; }
 </style>
-  <link rel="preload" href="./surface.wasm?v=26" as="fetch" crossorigin>
-  <link rel="preload" href="./assets/pbr/sky_sunset.jpg" as="fetch" crossorigin>
 </head>
 <body>
-  <canvas id="viewport"></canvas>
-  <div class="vignette"></div>
+  <canvas id="world-canvas"></canvas>
 
-  <div id="rotate-overlay">
-    <div class="rot-phone"></div>
-    <div class="rot-title">ROTATE TO LANDSCAPE</div>
-    <div class="rot-sub">THE GRAND MASQUERADE is a widescreen 3D open-world thriller. Turn your device sideways to play.</div>
-    <button id="btn-force-landscape" class="btn-primary">LOCK LANDSCAPE FULLSCREEN</button>
-  </div>
-
+  <!-- 1. Full-Bleed Hand-Painted Title Screen -->
   <section id="title-screen">
-    <div class="title-top">
-      <div class="pill"><span id="blood-badge">PURE BLOOD WASM • PHYSICS • 10-MISSION STORY</span></div>
-    </div>
-    <div class="title-hero">
-      <div class="eyebrow">BEIRUT • JOUNIEH • BAALBEK • SIDON — OPEN-WORLD THRILLER</div>
-      <h1 class="game-title">THE GRAND<br>MASQUERADE</h1>
-      <p class="tagline">
-        <strong>Tony Khoury &amp; Ali Haddad</strong> grew up inseparable on Beirut’s Corniche. Over sunset coffee at Café Al-Manara —
-        courtesy of local financier <strong>Eliya Goldratt</strong> — a missing <strong>1998 Pier 4</strong> manifest pulls both brothers into a conspiracy spanning all of Lebanon.
+    <div class="title-content">
+      <div class="title-eyebrow">PURE BLOOD WASM • HAND-PAINTED 2.5D MEDITERRANEAN NOIR</div>
+      <h1 class="title-h1">THE GRAND <span>MASQUERADE</span></h1>
+      <p class="title-lead">
+        Beirut at golden hour. <b>Tony Khoury</b> &amp; <b>Ali Haddad</b> are inseparable — until a smiling financier named <b>Eliya Goldratt</b> buys their coffee at Café Al-Manara, and a ghost container tied to 1998 surfaces on Pier 4.
       </p>
-      <div class="cta-row">
-        <button id="btn-play-story" class="btn-primary">▶ PLAY STORY MODE</button>
-        <button id="btn-free-roam" class="btn-glass">FREE ROAM</button>
-      </div>
-    </div>
-    <div class="title-footer">
-      <span>WASD / STICK DRIVE &amp; MOVE</span><span>•</span>
-      <span>[E] TALK / INSPECT / CAR</span><span>•</span>
-      <span>[TAB] SWAP TONY ↔ ALI</span><span>•</span>
-      <span>[J] CASE DOSSIER</span><span>•</span>
-      <span>[M] LEBANON MAP</span>
-    </div>
-  </section>
-
-  <section id="cutscene-ui" class="hidden">
-    <div class="letterbox-top">
-      <span style="font-size:10px;letter-spacing:0.20em;color:#fde68a;font-weight:900;">THE GRAND MASQUERADE</span>
-      <span id="cs-shot-badge" style="font-size:10px;letter-spacing:0.18em;color:#94a3b8;font-weight:800;">IN-ENGINE 3D CINEMATIC • SHOT 1/3</span>
-    </div>
-    <div class="cs-caption">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:4px;">
-        <div id="cs-act" class="cs-act" style="margin:0;">ACT I</div>
-        <span id="cs-turn" class="dlg-turn">LINE 1/3</span>
-      </div>
-      <div id="cs-title" class="cs-title" style="margin-bottom:8px;">TONY &amp; ALI AT SUNSET</div>
-      <div id="cs-prev" class="dlg-prev hidden"><span id="cs-prev-sp" class="dlg-prev-sp"></span><span id="cs-prev-txt"></span></div>
-      <div class="dlg-row">
-        <div id="cs-avatar" class="dlg-avatar" style="background:#14532d;">AH</div>
-        <div class="dlg-body">
-          <div class="dlg-head">
-            <div id="cs-speaker" class="cs-speaker" style="margin:0;">ALI HADDAD</div>
-            <span id="cs-role" class="dlg-role">TONY’S PARTNER</span>
-          </div>
-          <div id="cs-line" class="cs-line"></div>
+      <div class="cast-strip">
+        <div class="cast-chip">
+          <img src="assets/noir/portrait_tony.webp?v=30" alt="Tony Khoury" />
+          <div><b>TONY KHOURY</b><small>Beirut Driver</small></div>
+        </div>
+        <div class="cast-chip">
+          <img src="assets/noir/portrait_ali.webp?v=30" alt="Ali Haddad" />
+          <div><b>ALI HADDAD</b><small>Tony’s Partner</small></div>
+        </div>
+        <div class="cast-chip">
+          <img src="assets/noir/portrait_goldratt.webp?v=30" alt="Eliya Goldratt" />
+          <div><b>ELIYA GOLDRATT</b><small>Financier</small></div>
         </div>
       </div>
-    </div>
-    <div class="letterbox-bot">
-      <span style="font-size:10px;letter-spacing:0.16em;color:#94a3b8;font-weight:800;">SPACE / ENTER ADVANCE</span>
-      <div class="cs-actions">
-        <button id="btn-cs-next" class="btn-primary" style="padding:9px 20px;font-size:11px;">NEXT ▶</button>
-        <button id="btn-cs-skip" class="btn-glass" style="padding:9px 16px;font-size:11px;">PLAY NOW</button>
+      <div class="title-actions">
+        <button id="btn-start-story" class="btn-gold" disabled>▶ PLAY STORY MODE</button>
+        <button id="btn-start-roam" class="btn-ghost" disabled>FREE ROAM BEIRUT</button>
+      </div>
+      <div id="load-wrap">
+        <div class="load-bar"><div id="load-fill"></div></div>
+        <span id="load-txt">LOADING BLOOD WASM &amp; PAINTED BEIRUT…</span>
       </div>
     </div>
   </section>
 
+  <!-- 2. Minimal Luxury Live World HUD -->
   <section id="hud" class="hidden">
-    <div id="joy-zone"></div>
-    <div id="look-zone"></div>
-    <div id="float-joy"><div id="float-knob"></div></div>
-
-    <!-- Top-Center: Compass + Live Story Objective Banner -->
-    <div class="compass-wrap">
-      <div class="compass-bar"><canvas id="compass-canvas" width="296" height="24"></canvas></div>
-      <div id="hud-obj" class="compass-obj">◆ M01 • TALK TO FADI &amp; NADIA AT CAFE AL-MANARA</div>
-    </div>
-
-    <!-- Top-Left: Radar Minimap -->
-    <div id="radar-tap" class="radar-cluster" title="Tap for All-of-Lebanon GPS Map">
-      <div class="radar-box"><canvas id="minimap" width="160" height="160"></canvas></div>
-      <div id="hud-region" class="radar-label">BEIRUT</div>
-    </div>
-
-    <!-- Top-Right: Status + 7-Clue Dossier Pill + Menu -->
-    <div class="hud-top-right">
-      <div class="hud-right-stack">
-        <div id="weapon-tap" class="stat-mini" title="Tap for 10-Weapon Arsenal">
-          <div class="stat-row-top">
-            <span id="hud-stars" class="stars">★☆☆☆☆</span>
-            <span id="hud-cash" class="cash">$1,200</span>
-          </div>
-          <div class="hp-wrap"><div id="hud-hp-fill"></div></div>
-          <div class="weapon-readout">
-            <span id="hud-op" style="color:#fbbf24;">TONY • ALI</span>
-            <span>•</span>
-            <span id="hud-weapon">9MM</span>
-          </div>
-        </div>
-        <button id="clue-pill" title="Open Case Dossier &amp; Story Missions [J]">◆ 0/7 CLUES • M01</button>
+    <div class="hud-top">
+      <div class="obj-card">
+        <div id="hud-ch-num">CHAPTER I — COFFEE ON THE CORNICHE</div>
+        <div id="hud-obj-txt">Walk over to Uncle Fadi &amp; Eliya Goldratt on Café Al-Manara’s veranda</div>
       </div>
-      <button id="btn-quick-menu" aria-label="Menu">⋯</button>
-    </div>
-
-    <div id="quick-drawer" class="hidden">
-      <button id="btn-q-swap" class="q-item">SWAP TONY ↔ ALI [TAB]</button>
-      <button id="btn-q-dossier" class="q-item">CASE DOSSIER &amp; STORY [J]</button>
-      <button id="btn-q-map" class="q-item">LEBANON MAP [M]</button>
-      <button id="btn-q-armory" class="q-item">10 WEAPONS [B]</button>
-      <button id="btn-q-time" class="q-item">SUNSET / NIGHT [T]</button>
-      <button id="btn-q-cam" class="q-item">CAMERA ANGLE [V]</button>
-      <button id="btn-q-story" class="q-item">RESTART STORY M01</button>
-      <button id="btn-q-freeroam" class="q-item">SWITCH TO FREE ROAM</button>
-      <button id="btn-q-audio" class="q-item">AUDIO: ON</button>
-    </div>
-
-    <div id="crosshair" class="crosshair"></div>
-
-    <!-- Context [E] Story Interact Pill -->
-    <button id="interact-pill" class="hidden">[E] TALK TO FADI &amp; NADIA</button>
-
-    <!-- Non-Blocking Live Drive-and-Talk Cinema Subtitles -->
-    <div id="sub-bar">
-      <div id="sub-prev" class="dlg-prev hidden"><span id="sub-prev-sp" class="dlg-prev-sp"></span><span id="sub-prev-txt"></span></div>
-      <div class="dlg-row">
-        <div id="sub-avatar" class="dlg-avatar" style="background:#1e3a5f;">TK</div>
-        <div class="dlg-body">
-          <div class="dlg-head">
-            <div id="sub-speaker">TONY KHOURY</div>
-            <span id="sub-role" class="dlg-role">BEIRUT DRIVER</span>
-          </div>
-          <div id="sub-text"></div>
+      <div class="hud-right">
+        <div id="hud-wanted" class="hud-pill hidden">DARAK ALERT ★</div>
+        <button id="hud-duo-pill" class="hud-pill" title="Swap control between Tony &amp; Ali">★ TONY • ALI  [TAB]</button>
+        <div class="hud-pill">
+          <span class="stat-dot">BOND <b id="hud-bond-val">84%</b></span>
+          <span class="stat-dot">•</span>
+          <span class="stat-dot">HEAT <b id="hud-heat-val">15%</b></span>
+          <span class="stat-dot">•</span>
+          <span class="stat-dot">CLUES <b id="hud-clues-val">0/7</b></span>
         </div>
+        <button id="btn-dossier" class="hud-pill">DOSSIER [J]</button>
+        <button id="btn-tod" class="hud-pill">LIGHT [T]</button>
+        <button id="btn-audio" class="hud-pill">SOUND: ON</button>
       </div>
     </div>
 
-    <div class="pubg-actions">
-      <button id="btn-car-ctx" class="act-circle hidden" aria-label="Enter or exit vehicle">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-          <circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.2"/><path d="M12 14.2V21M3.6 10h16.8"/>
-        </svg>
-        <span id="car-ctx-lbl">DRIVE</span>
-      </button>
-      <button id="btn-touch-fire" class="act-circle" aria-label="Fire or Nitro">
-        <svg id="fire-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-          <circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>
-        </svg>
-        <span id="fire-lbl">FIRE</span>
-      </button>
+    <div id="touch-pad" aria-label="Move joystick"></div>
+
+    <div class="hud-bottom">
+      <div class="controls-hint">
+        <b>WASD</b> Move / Drive &nbsp;•&nbsp; <b>[E]</b> Talk &nbsp;•&nbsp; <b>[F]</b> Enter / Exit Car &nbsp;•&nbsp; <b>[Tab]</b> Swap Tony ↔ Ali &nbsp;•&nbsp; <b>[Space]</b> Drift &nbsp;•&nbsp; <b>[Shift]</b> Nitro
+      </div>
+      <div class="ctx-stack">
+        <button id="btn-ctx-talk" class="btn-ctx hidden">[E] TALK</button>
+        <button id="btn-ctx-car" class="btn-ctx alt hidden">[F] DRIVE VEHICLE</button>
+      </div>
+      <div id="hud-speed" class="hidden">0 KM/H</div>
     </div>
   </section>
 
-  <div id="cinema-banner"><div id="banner-title">BEIRUT</div><div id="banner-sub">OPEN WORLD</div></div>
+  <!-- 3. Theatrical Dual-Portrait Dialogue Stage (Disco Elysium × Hades) -->
+  <section id="dialogue-stage" class="hidden">
+    <div id="dlg-backdrop"></div>
+    <div id="dlg-chapter-tag" class="dlg-header">CHAPTER I • CAFÉ AL-MANARA</div>
+    <div class="dlg-portraits">
+      <div id="dlg-portrait-left" class="portrait-frame speaking">
+        <img id="dlg-img-left" src="assets/noir/portrait_tony.webp?v=30" alt="Left Character" />
+        <div id="dlg-name-left" class="p-tag">TONY KHOURY</div>
+      </div>
+      <div id="dlg-portrait-right" class="portrait-frame listening">
+        <img id="dlg-img-right" src="assets/noir/portrait_ali.webp?v=30" alt="Right Character" />
+        <div id="dlg-name-right" class="p-tag">ALI HADDAD</div>
+      </div>
+    </div>
+    <div class="dlg-box">
+      <div id="dlg-prev" class="hidden">
+        <span id="dlg-prev-who"></span><span id="dlg-prev-txt"></span>
+      </div>
+      <div class="dlg-speaker-row">
+        <div id="dlg-speaker">TONY KHOURY</div>
+        <div id="dlg-role">BEIRUT DRIVER</div>
+      </div>
+      <div id="dlg-text"></div>
+      <div class="dlg-footer">
+        <div id="dlg-choices"></div>
+        <button id="btn-dlg-next" class="btn-gold">CONTINUE ▶</button>
+      </div>
+    </div>
+  </section>
 
-  <!-- Evidence Dossier & 10-Mission Story Board Modal -->
-  <div id="dossier-modal" class="modal hidden">
-    <div class="modal-card">
-      <div class="modal-head">
-        <h2>CONTAINER 44-B CASE DOSSIER — 7-CLUE CONSPIRACY BOARD</h2>
-        <div style="display:flex;gap:8px;">
-          <button id="btn-fast-wp" class="btn-primary" style="padding:7px 14px;font-size:11px;">⚡ DRIVE TO OBJECTIVE</button>
-          <button id="btn-close-dossier" class="hud-btn">CLOSE</button>
+  <!-- 4. Case Dossier & Chapter Fast-Travel Modal -->
+  <section id="dossier-modal" class="hidden">
+    <div class="dossier-sheet">
+      <div class="dos-top">
+        <h2>CASE DOSSIER — BEIRUT 1998</h2>
+        <button id="btn-dossier-close" class="btn-ghost" style="padding:8px 14px;font-size:11px;">CLOSE [ESC]</button>
+      </div>
+      <div class="rel-grid">
+        <div class="rel-card">
+          <div class="rel-lbl"><span>TONY &amp; ALI BOND</span><span id="dos-bond-txt" style="color:var(--mint);">84%</span></div>
+          <div class="rel-bar"><div id="dos-bond" style="width:84%;background:#86efac;"></div></div>
+        </div>
+        <div class="rel-card">
+          <div class="rel-lbl"><span>GOLDRATT SUSPICION</span><span id="dos-heat-txt" style="color:var(--gold);">15%</span></div>
+          <div class="rel-bar"><div id="dos-heat" style="width:15%;background:#f0be67;"></div></div>
+        </div>
+        <div class="rel-card">
+          <div class="rel-lbl"><span>NADIA TRUST</span><span id="dos-trust-txt" style="color:var(--coral);">68%</span></div>
+          <div class="rel-bar"><div id="dos-trust" style="width:68%;background:#fca5a5;"></div></div>
         </div>
       </div>
-      <div id="dossier-active" class="dossier-status"></div>
-      <div id="clue-grid" class="clue-grid"></div>
-      <div style="font-size:10px;font-weight:900;letter-spacing:0.14em;color:#94a3b8;margin-bottom:6px;">CHAPTER SELECT (JUMP TO ANY STORY MISSION OR CINEMATIC)</div>
-      <div id="mission-strip" class="mission-strip"></div>
+      <div class="sec-h">INVESTIGATION CLUES</div>
+      <div id="dos-clues" class="clues-grid"></div>
+      <div class="sec-h">STORY CHAPTERS (CLICK TO FAST-TRAVEL)</div>
+      <div id="dos-chapters" class="ch-grid"></div>
     </div>
-  </div>
+  </section>
 
-  <div id="map-modal" class="modal hidden">
-    <div class="modal-card">
-      <div class="modal-head"><h2>ALL OF LEBANON — GPS FAST TRAVEL (11 REGIONS)</h2><button id="btn-close-map" class="hud-btn">CLOSE</button></div>
-      <div class="lebanon-map-canvas"><div id="map-pins"></div></div>
-    </div>
-  </div>
+  <div id="toast"></div>
 
-  <div id="armory-modal" class="modal hidden">
-    <div class="modal-card">
-      <div class="modal-head">
-        <h2>10-WEAPON ARSENAL LOCKER</h2>
-        <div style="display:flex;gap:8px;">
-          <button id="btn-unlock-all" class="btn-primary" style="padding:8px 14px;font-size:11px;">UNLOCK ALL 10</button>
-          <button id="btn-close-armory" class="hud-btn">CLOSE</button>
-        </div>
-      </div>
-      <div id="armory-grid"></div>
-    </div>
-  </div>
-
-  <script type="module" src="./webgpu/gpu_host.js?v=26"></script>
+  <script type="module" src="noir/game.js?v=30"></script>
 </body>
 </html>
