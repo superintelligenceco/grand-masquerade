@@ -16,6 +16,7 @@ Package {
             "load_surface_snapshot",
             "read_surface_*",
             "gm3d_*",
+            "noir_*",
         ]
     }
     batches: [Batch { name: "grand_masquerade_web", include: ["pkg/grand_masquerade_web/*.blood"] }]

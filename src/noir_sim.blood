@@ -1,0 +1,868 @@
+/// Pure-Blood 2.5D Isometric Mediterranean Noir Simulation & Story Engine
+/// for THE GRAND MASQUERADE (v1.0 Remake).
+///
+/// Drives:
+/// - Tony Khoury & Ali Haddad active duo physics (swap anytime with [Tab], partner AI follows on foot & rides shotgun!)
+/// - 8 rigid-body vehicles (G-Class, Crimson GT Coupe, 3 Beirut Mercedes Taxis, 3 ISF Darak Cruisers)
+///   with solid OBB building/seawall collisions, lateral drift grip, nitro boost, and elastic car-vs-car impacts
+/// - 5 named story characters (Uncle Fadi, Eliya Goldratt, Nadia Haddad, Capt. Tariq, Karim the Tailor)
+///   + 10 strolling Corniche locals
+/// - 6-Chapter Beirut-to-Citadel noir thriller progression, relationship scores, clues, and dialogue triggers.
+namespace grand_masquerade
+
+pub const NOIR_MAX_CARS: u64 = 8u64
+pub const NOIR_MAX_NPCS: u64 = 15u64
+pub const NOIR_MAX_BOXES: u64 = 40u64
+
+// State export buffer layout (f32 array copied once per frame into JS renderer):
+// [0..31]   Header (32 floats):
+//   0: time, 1: active_hero (0=Tony,1=Ali), 2: in_car (-1 or 0..7),
+//   3: tony_x, 4: tony_y, 5: tony_ang, 6: tony_walk,
+//   7: ali_x,  8: ali_y,  9: ali_ang, 10: ali_walk,
+//   11: cam_x, 12: cam_y, 13: cam_zoom, 14: shake,
+//   15: chapter (0..6), 16: step (0..1), 17: tod (0..3), 18: wanted (0..3),
+//   19: bond_tony_ali, 20: goldratt_heat, 21: nadia_trust, 22: clues_mask,
+//   23: obj_x, 24: obj_y, 25: obj_dist,
+//   26: near_npc (-1 or 0..4), 27: near_car (-1 or 0..7),
+//   28: speed_kmh, 29: drift_amt, 30: crash_imp, 31: paused_story (0/1)
+// [32..95]  8 Vehicles * 8 floats each: (x, y, vx, vy, ang, kind, speed, siren_or_brake)
+// [96..185] 15 NPCs * 6 floats each:    (x, y, ang, walk, role_id, visible)
+pub const NOIR_STATE_FLOATS: u64 = 192u64
+
+// Input key bitmask (same across desktop & mobile touch controls):
+pub const NK_UP: u32    = 1u32
+pub const NK_DOWN: u32  = 2u32
+pub const NK_LEFT: u32  = 4u32
+pub const NK_RIGHT: u32 = 8u32
+pub const NK_DRIFT: u32 = 16u32
+pub const NK_NITRO: u32 = 32u32
+
+// Actions (noir_action cmd):
+pub const NACT_SWAP_DUO: u32      = 1u32 // Swap Tony <-> Ali
+pub const NACT_TOGGLE_CAR: u32    = 2u32 // Enter / exit nearest car
+pub const NACT_SET_PAUSED: u32    = 3u32 // arg: 1=in dialogue/title, 0=live world
+pub const NACT_ADVANCE_STORY: u32 = 4u32 // arg: target chapter*10 + step
+pub const NACT_ADD_CLUE: u32      = 5u32 // arg: clue bit 1..7
+pub const NACT_ADD_BOND: u32      = 6u32 // arg: delta (signed)
+pub const NACT_ADD_HEAT: u32      = 7u32 // arg: delta (signed)
+pub const NACT_ADD_TRUST: u32     = 8u32 // arg: delta (signed)
+pub const NACT_SET_TOD: u32       = 9u32 // arg: 0..3
+pub const NACT_SET_WANTED: u32    = 10u32 // arg: 0..3
+pub const NACT_TELEPORT_CH: u32   = 11u32 // arg: chapter 0..5 (warp G-Class & duo nearby)
+pub const NACT_RESET: u32         = 12u32 // full restart
+
+@derive(Copy)
+pub struct NoirBox {
+    pub x: f32
+    pub y: f32
+    pub hx: f32
+    pub hy: f32
+}
+
+@derive(Copy)
+pub struct NoirCar {
+    pub x: f32
+    pub y: f32
+    pub vx: f32
+    pub vy: f32
+    pub ang: f32      // radians; 0 = North (-Y), +PI/2 = East (+X)
+    pub speed: f32    // signed forward speed (m/s)
+    pub kind: u32     // 0=G-Class, 1=Crimson Coupe, 2=Beirut Taxi, 3=ISF Darak
+    pub ai_dir: f32   // +1 south, -1 north for patrol/traffic
+    pub ai_lane: f32  // target x lane
+    pub brake: f32    // 0..1 brake glow or siren phase
+    pub hp: f32
+}
+
+@derive(Copy)
+pub struct NoirNpc {
+    pub x: f32
+    pub y: f32
+    pub home_x: f32
+    pub home_y: f32
+    pub ang: f32
+    pub walk: f32
+    pub role_id: u32  // 0=Fadi, 1=Goldratt, 2=Nadia, 3=Tariq, 4=Karim, 5..14=Beirut Locals
+    pub visible: bool
+    pub patrol_r: f32
+    pub phase: f32
+}
+
+pub struct NoirWorld {
+    pub time: f32
+    pub paused: bool
+    pub active_hero: u32 // 0=Tony Khoury, 1=Ali Haddad
+    pub in_car: i32      // -1 on foot, or 0..7 car index
+
+    // Tony Khoury
+    pub tx: f32
+    pub ty: f32
+    pub tvx: f32
+    pub tvy: f32
+    pub tang: f32
+    pub twalk: f32
+
+    // Ali Haddad
+    pub ax: f32
+    pub ay: f32
+    pub avx: f32
+    pub avy: f32
+    pub aang: f32
+    pub awalk: f32
+
+    // Camera & Feel
+    pub cam_x: f32
+    pub cam_y: f32
+    pub cam_zoom: f32
+    pub shake: f32
+    pub drift_amt: f32
+    pub crash_imp: f32
+
+    // Story & Relationships
+    pub chapter: u32
+    pub step: u32
+    pub tod: u32
+    pub wanted: u32
+    pub wanted_cool: f32
+    pub bond_tony_ali: i32
+    pub goldratt_heat: i32
+    pub nadia_trust: i32
+    pub clues_mask: u32
+
+    pub obj_x: f32
+    pub obj_y: f32
+    pub obj_dist: f32
+    pub near_npc: i32
+    pub near_car: i32
+
+    pub cars: [NoirCar; 8]
+    pub npcs: [NoirNpc; 15]
+    pub boxes: [NoirBox; 40]
+    pub box_count: u64
+}
+
+fn clamp_f32(v: f32, lo: f32, hi: f32) -> f32 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+fn clamp_i32(v: i32, lo: i32, hi: i32) -> i32 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+fn wrap_ang(a: f32) -> f32 {
+    let pi = 3.14159265
+    let r = a
+    while r > pi { r -= 6.2831853 }
+    while r < -pi { r += 6.2831853 }
+    r
+}
+
+fn add_box(mut w: NoirWorld, x: f32, y: f32, hx: f32, hy: f32) {
+    if w.box_count < NOIR_MAX_BOXES {
+        w.boxes[w.box_count] = NoirBox { x: x, y: y, hx: hx, hy: hy }
+        w.box_count += 1u64
+    }
+}
+
+fn populate_world_colliders(mut w: NoirWorld) {
+    w.box_count = 0u64
+
+    // ── Sea Wall (West boundary along Corniche promenade, gap at y=188..222 for Sea Citadel Causeway!)
+    add_box(mut w, -26.0, -110.0, 14.0, 298.0) // x <= -12 blocked from y=-408 to +188
+    add_box(mut w, -26.0,  268.0, 14.0,  46.0) // x <= -12 blocked south of Citadel causeway (y=222..314)
+    // Citadel jetty north/south sea barriers so player stays on causeway/courtyard
+    add_box(mut w, -74.0,  166.0, 52.0,  22.0)
+    add_box(mut w, -74.0,  244.0, 52.0,  22.0)
+    add_box(mut w, -124.0, 205.0, 14.0,  44.0)
+
+    // ── Café Al-Manara & Raouche Waterfront District (y ~ 0..95)
+    add_box(mut w,  98.0,   14.0, 14.0, 12.0)  // Café Al-Manara main building (veranda open to south/west!)
+    add_box(mut w, 144.0,   10.0, 15.0, 14.0)  // Raouche Limestone Villa 1
+    add_box(mut w, 194.0,   16.0, 16.0, 14.0)  // Raouche Limestone Villa 2
+    add_box(mut w, 108.0,   88.0, 15.0, 13.0)  // South Corniche Heritage Townhouse
+    add_box(mut w, 158.0,   92.0, 15.0, 14.0)  // South Corniche Villa 2
+
+    // ── Mid Corniche & Gemmayzeh Artisan Alley (y ~ -160..-45)
+    add_box(mut w, 104.0,  -62.0, 15.0, 14.0)  // Gemmayzeh Corner Townhouse North
+    add_box(mut w, 156.0,  -58.0, 14.0, 13.0)  // Gemmayzeh Courtyard Villa
+    add_box(mut w, 206.0,  -66.0, 15.0, 14.0)  // Gemmayzeh East Mansion
+    add_box(mut w, 174.0, -110.0, 12.0, 12.0)  // Karim "The Tailor" Nassar's Artisan Shop (front at x~152 open!)
+    add_box(mut w, 106.0, -158.0, 15.0, 14.0)  // Gemmayzeh South Block 1
+    add_box(mut w, 158.0, -160.0, 15.0, 14.0)  // Gemmayzeh South Block 2
+    add_box(mut w, 208.0, -152.0, 15.0, 14.0)  // Gemmayzeh East Block
+
+    // ── Beirut Port Pier 4 Industrial Cargo Depot (y ~ -295..-205)
+    add_box(mut w, 138.0, -252.0, 18.0, 15.0)  // Container 44-B & Crane Depot (front apron at x~108 open!)
+    add_box(mut w, 194.0, -242.0, 17.0, 15.0)  // East Port Warehouse Stack
+    add_box(mut w, 108.0, -296.0, 15.0, 13.0)  // Port Customs Block
+
+    // ── Jounieh Cliffside Terrace & Eliya Goldratt's Villa (y ~ -405..-325)
+    add_box(mut w, 168.0, -372.0, 18.0, 15.0)  // Goldratt's Jounieh Cliff Villa (courtyard at x~136 open!)
+    add_box(mut w, 106.0, -396.0, 15.0, 13.0)  // Jounieh North Pine Villa
+    add_box(mut w, 224.0, -356.0, 16.0, 14.0)  // Jounieh East Villa
+
+    // ── Sea Citadel Fortress Keep (y ~ +205, on west sea jetty!)
+    add_box(mut w, -86.0,  204.0, 18.0, 17.0)  // Crusader Sea Citadel Keep (courtyard at x~-45 open!)
+    add_box(mut w, 106.0,  166.0, 15.0, 14.0)  // Citadel Avenue Heritage House
+    add_box(mut w, 156.0,  228.0, 15.0, 14.0)  // South Bay Villa
+
+    // ── Outer World Boundaries
+    add_box(mut w, 260.0,  -60.0, 16.0, 390.0) // East mountain wall
+    add_box(mut w,  80.0, -432.0, 200.0, 16.0) // North Jounieh cliff edge
+    add_box(mut w,  80.0,  286.0, 200.0, 16.0) // South sea barrier
+}
+
+fn sync_story_positions(mut w: NoirWorld) {
+    // Update named story cast & objective coordinates per chapter (0..5) + epilogue (6)
+    // NPC 0=Fadi, 1=Goldratt, 2=Nadia, 3=Tariq, 4=Karim
+    w.npcs[0].x = 80.0;  w.npcs[0].y = 38.0;  w.npcs[0].visible = true  // Uncle Fadi always at Café Al-Manara
+    w.npcs[3].x = 104.0; w.npcs[3].y = -242.0; w.npcs[3].visible = true // Capt. Tariq at Pier 4
+    w.npcs[4].x = 152.0; w.npcs[4].y = -110.0; w.npcs[4].visible = true // Karim at Gemmayzeh Tailor Shop
+
+    if w.chapter == 0u32 {
+        // Ch 1: Coffee on the Corniche — Goldratt & Nadia & Fadi at Café Al-Manara!
+        w.npcs[1].x = 88.0;  w.npcs[1].y = 32.0;  w.npcs[1].visible = true
+        w.npcs[2].x = 84.0;  w.npcs[2].y = 48.0;  w.npcs[2].visible = true
+        if w.step == 0u32 {
+            w.obj_x = 86.0; w.obj_y = 36.0 // Talk to Fadi & Eliya Goldratt
+        } else {
+            w.obj_x = 84.0; w.obj_y = 48.0 // Talk to Nadia about Pier 4
+        }
+        w.tod = 0u32 // Golden Sunset
+    } else if w.chapter == 1u32 {
+        // Ch 2: Pier 4 After Dark — Drive to Port Pier 4 & confront Capt. Tariq
+        w.npcs[1].x = 140.0; w.npcs[1].y = -356.0; w.npcs[1].visible = true
+        w.npcs[2].x = 84.0;  w.npcs[2].y = 48.0;   w.npcs[2].visible = true
+        w.obj_x = 104.0; w.obj_y = -242.0
+        w.tod = 1u32 // Harbor Twilight
+    } else if w.chapter == 2u32 {
+        // Ch 3: The Tailor's Backroom — Visit Karim Nassar in Gemmayzeh
+        w.npcs[1].x = 140.0; w.npcs[1].y = -356.0; w.npcs[1].visible = true
+        w.npcs[2].x = 146.0; w.npcs[2].y = -102.0; w.npcs[2].visible = true
+        w.obj_x = 152.0; w.obj_y = -110.0
+        w.tod = 1u32 // Dusk
+    } else if w.chapter == 3u32 {
+        // Ch 4: High Stakes in Jounieh — Drive north to Eliya Goldratt's Cliffside Villa
+        w.npcs[1].x = 140.0; w.npcs[1].y = -356.0; w.npcs[1].visible = true
+        w.npcs[2].x = 84.0;  w.npcs[2].y = 48.0;   w.npcs[2].visible = true
+        w.obj_x = 140.0; w.obj_y = -356.0
+        w.tod = 2u32 // Midnight Neon
+    } else if w.chapter == 4u32 {
+        // Ch 5: The 1998 Cassette — Rush back to Uncle Fadi at Café Al-Manara!
+        w.npcs[1].x = -52.0; w.npcs[1].y = 205.0;  w.npcs[1].visible = true
+        w.npcs[2].x = 76.0;  w.npcs[2].y = 46.0;   w.npcs[2].visible = true
+        w.obj_x = 80.0; w.obj_y = 38.0
+        w.tod = 2u32 // Midnight
+    } else if w.chapter == 5u32 {
+        // Ch 6: The Grand Masquerade — Final Showdown with Eliya Goldratt at Sea Citadel!
+        w.npcs[1].x = -52.0; w.npcs[1].y = 205.0;  w.npcs[1].visible = true
+        w.npcs[2].x = -42.0; w.npcs[2].y = 212.0;  w.npcs[2].visible = true
+        w.obj_x = -52.0; w.obj_y = 205.0
+        w.tod = 3u32 // Citadel Moonlight
+    } else {
+        // Free Roam Epilogue — Everyone at Café Al-Manara celebrating at Golden Hour
+        w.npcs[1].visible = false
+        w.npcs[2].x = 84.0; w.npcs[2].y = 48.0; w.npcs[2].visible = true
+        w.obj_x = 80.0; w.obj_y = 38.0
+        w.tod = 0u32
+    }
+}
+
+pub fn NoirWorld.new() -> NoirWorld {
+        let dummy_car = NoirCar {
+            x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, ang: 0.0, speed: 0.0,
+            kind: 2u32, ai_dir: 1.0, ai_lane: 34.0, brake: 0.0, hp: 100.0,
+        }
+        let dummy_npc = NoirNpc {
+            x: 0.0, y: 0.0, home_x: 0.0, home_y: 0.0, ang: 0.0, walk: 0.0,
+            role_id: 5u32, visible: true, patrol_r: 12.0, phase: 0.0,
+        }
+        let dummy_box = NoirBox { x: 0.0, y: 0.0, hx: 1.0, hy: 1.0 }
+
+        let w = NoirWorld {
+            time: 0.0,
+            paused: true,
+            active_hero: 0u32,
+            in_car: -1,
+
+            // Tony & Ali start together on the Café Al-Manara waterfront terrace!
+            tx: 64.0, ty: 44.0, tvx: 0.0, tvy: 0.0, tang: 1.2, twalk: 0.0,
+            ax: 61.5, ay: 47.0, avx: 0.0, avy: 0.0, aang: 1.1, awalk: 0.0,
+
+            cam_x: 68.0, cam_y: 42.0, cam_zoom: 1.0,
+            shake: 0.0, drift_amt: 0.0, crash_imp: 0.0,
+
+            chapter: 0u32,
+            step: 0u32,
+            tod: 0u32,
+            wanted: 0u32,
+            wanted_cool: 0.0,
+            bond_tony_ali: 84,
+            goldratt_heat: 15,
+            nadia_trust: 68,
+            clues_mask: 0u32,
+
+            obj_x: 86.0, obj_y: 36.0, obj_dist: 24.0,
+            near_npc: -1, near_car: -1,
+
+            cars: [dummy_car; 8],
+            npcs: [dummy_npc; 15],
+            boxes: [dummy_box; 40],
+            box_count: 0u64,
+        }
+
+        // 0: Tony & Ali's Matte-Black G-Class parked right by Café Al-Manara!
+        w.cars[0] = NoirCar { x: 48.0, y: 50.0, vx: 0.0, vy: 0.0, ang: 0.0, speed: 0.0, kind: 0u32, ai_dir: 0.0, ai_lane: 48.0, brake: 0.0, hp: 100.0 }
+        // 1: Crimson Italian GT Coupe parked near Gemmayzeh / Corniche
+        w.cars[1] = NoirCar { x: 76.0, y: -112.0, vx: 0.0, vy: 0.0, ang: 1.57, speed: 0.0, kind: 1u32, ai_dir: 0.0, ai_lane: 48.0, brake: 0.0, hp: 100.0 }
+        // 2..4: Beirut Classic Mercedes 240D Service Taxis cruising Corniche Boulevard
+        w.cars[2] = NoirCar { x: 28.0, y: -40.0,  vx: 0.0, vy: 10.0,  ang: 3.14159, speed: 10.5, kind: 2u32, ai_dir:  1.0, ai_lane: 28.0, brake: 0.0, hp: 100.0 }
+        w.cars[3] = NoirCar { x: 52.0, y: 120.0,  vx: 0.0, vy: -11.0, ang: 0.0,     speed: 11.5, kind: 2u32, ai_dir: -1.0, ai_lane: 52.0, brake: 0.0, hp: 100.0 }
+        w.cars[4] = NoirCar { x: 28.0, y: -270.0, vx: 0.0, vy: 11.0,  ang: 3.14159, speed: 11.0, kind: 2u32, ai_dir:  1.0, ai_lane: 28.0, brake: 0.0, hp: 100.0 }
+        // 5..7: Lebanese ISF Darak Patrol Cruisers
+        w.cars[5] = NoirCar { x: 52.0, y: -165.0, vx: 0.0, vy: -9.5,  ang: 0.0,     speed: 9.5,  kind: 3u32, ai_dir: -1.0, ai_lane: 52.0, brake: 0.0, hp: 100.0 }
+        w.cars[6] = NoirCar { x: 28.0, y: 165.0,  vx: 0.0, vy: 9.0,   ang: 3.14159, speed: 9.0,  kind: 3u32, ai_dir:  1.0, ai_lane: 28.0, brake: 0.0, hp: 100.0 }
+        w.cars[7] = NoirCar { x: 52.0, y: -330.0, vx: 0.0, vy: -9.0,  ang: 0.0,     speed: 9.0,  kind: 3u32, ai_dir: -1.0, ai_lane: 52.0, brake: 0.0, hp: 100.0 }
+
+        // Named Story Cast (0..4)
+        w.npcs[0] = NoirNpc { x: 80.0,  y: 38.0,   home_x: 80.0,  home_y: 38.0,   ang: -1.8, walk: 0.0, role_id: 0u32, visible: true, patrol_r: 0.0, phase: 0.0 }
+        w.npcs[1] = NoirNpc { x: 88.0,  y: 32.0,   home_x: 88.0,  home_y: 32.0,   ang: -2.1, walk: 0.0, role_id: 1u32, visible: true, patrol_r: 0.0, phase: 1.0 }
+        w.npcs[2] = NoirNpc { x: 84.0,  y: 48.0,   home_x: 84.0,  home_y: 48.0,   ang: -1.3, walk: 0.0, role_id: 2u32, visible: true, patrol_r: 0.0, phase: 2.0 }
+        w.npcs[3] = NoirNpc { x: 104.0, y: -242.0, home_x: 104.0, home_y: -242.0, ang: -1.6, walk: 0.0, role_id: 3u32, visible: true, patrol_r: 0.0, phase: 3.0 }
+        w.npcs[4] = NoirNpc { x: 152.0, y: -110.0, home_x: 152.0, home_y: -110.0, ang: -1.6, walk: 0.0, role_id: 4u32, visible: true, patrol_r: 0.0, phase: 4.0 }
+
+        // 10 Strolling Beirut Corniche & Café Locals (5..14)
+        let local_ys: [f32; 10] = [18.0, 56.0, 82.0, -24.0, -98.0, -132.0, -210.0, -340.0, 140.0, 206.0]
+        let local_xs: [f32; 10] = [4.0, 8.0, 2.0, 6.0, 118.0, 4.0, 6.0, 120.0, 6.0, -18.0]
+        for i in 0u64..10u64 {
+            let idx = 5u64 + i
+            let lx = local_xs[i]
+            let ly = local_ys[i]
+            w.npcs[idx] = NoirNpc {
+                x: lx, y: ly, home_x: lx, home_y: ly,
+                ang: 0.0, walk: 0.0, role_id: idx.to_u32(),
+                visible: true, patrol_r: 16.0, phase: i.to_f32() * 0.9,
+            }
+        }
+
+        populate_world_colliders(mut w)
+    sync_story_positions(mut w)
+    w
+}
+
+fn resolve_circle_boxes(w: NoirWorld, x: f32, y: f32, rad: f32) -> (f32, f32, f32) {
+    // Returns (resolved_x, resolved_y, hit_strength)
+    let rx = x
+    let ry = y
+    let hit: f32 = 0.0
+    for i in 0u64..w.box_count {
+        let b = w.boxes[i]
+        let cx = clamp_f32(rx, b.x - b.hx, b.x + b.hx)
+        let cy = clamp_f32(ry, b.y - b.hy, b.y + b.hy)
+        let dx = rx - cx
+        let dy = ry - cy
+        let d2 = dx * dx + dy * dy
+        if d2 < rad * rad {
+            if d2 > 0.0001 {
+                let d = std.f32.sqrt(d2)
+                let push = rad - d
+                rx += (dx / d) * push
+                ry += (dy / d) * push
+                if push > hit { hit = push }
+            } else {
+                // Deep inside box — push out nearest face
+                let ox = (b.hx + rad) - std.f32.abs(rx - b.x)
+                let oy = (b.hy + rad) - std.f32.abs(ry - b.y)
+                if ox < oy {
+                    rx = if rx >= b.x { b.x + b.hx + rad } else { b.x - b.hx - rad }
+                    if ox > hit { hit = ox }
+                } else {
+                    ry = if ry >= b.y { b.y + b.hy + rad } else { b.y - b.hy - rad }
+                    if oy > hit { hit = oy }
+                }
+            }
+        }
+    }
+    (rx, ry, hit)
+}
+
+pub fn step_noir_world(
+    mut w: NoirWorld,
+    raw_dt: f32,
+    keys: u32,
+    joy_x: f32,
+    joy_y: f32,
+) -> u32 {
+    let dt = clamp_f32(raw_dt, 0.001, 0.05)
+    w.time += dt
+    w.shake *= 0.86
+    if w.shake < 0.01 { w.shake = 0.0 }
+    w.crash_imp *= 0.80
+    if w.crash_imp < 0.02 { w.crash_imp = 0.0 }
+    w.drift_amt *= 0.85
+
+    // Always animate ambient Beirut locals gently even while in dialogue backdrop
+    for i in 5u64..NOIR_MAX_NPCS {
+        let n = w.npcs[i]
+        let t = w.time * 0.45 + n.phase
+        let nx = n.home_x + std.f32.sin(t * 0.7) * 3.5
+        let ny = n.home_y + std.f32.cos(t) * n.patrol_r
+        let dx = nx - n.x
+        let dy = ny - n.y
+        n.ang = std.f32.atan2(dx, -dy)
+        n.x = nx
+        n.y = ny
+        n.walk += dt * 4.5
+        w.npcs[i] = n
+    }
+
+    if w.paused {
+        return 0u32
+    }
+
+    // Combined directional input (keyboard + touch joystick)
+    let ix = joy_x
+    let iy = joy_y
+    if (keys & NK_LEFT) != 0u32  { ix -= 1.0 }
+    if (keys & NK_RIGHT) != 0u32 { ix += 1.0 }
+    if (keys & NK_UP) != 0u32    { iy -= 1.0 }
+    if (keys & NK_DOWN) != 0u32  { iy += 1.0 }
+    let ilen = std.f32.sqrt(ix * ix + iy * iy)
+    if ilen > 1.0 { ix /= ilen; iy /= ilen }
+
+    // ── 1. Player Control: On-Foot Duo OR Driving Vehicle
+    if w.in_car >= 0 && w.in_car < 8 {
+        let ci = w.in_car.to_u64()
+        let c = w.cars[ci]
+        let fwd_in = -iy
+        let steer_in = ix
+        let drifting = (keys & NK_DRIFT) != 0u32
+        let nitro = (keys & NK_NITRO) != 0u32
+
+        let max_spd: f32 = if c.kind == 1u32 { 44.0 } else if c.kind == 0u32 { 34.0 } else { 30.0 }
+        if nitro { max_spd *= 1.32 }
+        let accel: f32 = if c.kind == 1u32 { 32.0 } else { 25.0 }
+        if nitro && fwd_in > 0.1 { accel *= 1.45 }
+
+        // Forward unit vector (ang=0 => North = (0, -1), ang=+PI/2 => East = (+1, 0))
+        let fx = std.f32.sin(c.ang)
+        let fy = -std.f32.cos(c.ang)
+        let rx = std.f32.cos(c.ang)
+        let ry = std.f32.sin(c.ang)
+
+        let v_fwd = c.vx * fx + c.vy * fy
+        let v_lat = c.vx * rx + c.vy * ry
+
+        // Throttle / brake
+        if fwd_in > 0.05 {
+            v_fwd += fwd_in * accel * dt
+            c.brake = 0.0
+        } else if fwd_in < -0.05 {
+            if v_fwd > 1.5 {
+                v_fwd += fwd_in * 38.0 * dt
+                c.brake = 1.0
+            } else {
+                v_fwd += fwd_in * 14.0 * dt
+                c.brake = 0.5
+            }
+        } else {
+            v_fwd *= 1.0 - clamp_f32(dt * 1.8, 0.0, 0.5)
+            c.brake = 0.0
+        }
+        v_fwd = clamp_f32(v_fwd, -12.0, max_spd)
+
+        // Steering scales smoothly with speed (reverses naturally when backing up)
+        let spd_abs = std.f32.abs(v_fwd)
+        let turn_rate: f32 = if drifting { 3.35 } else { 2.55 }
+        let dir_sign = if v_fwd >= -0.2 { 1.0 } else { -1.0 }
+        let steer_fac = clamp_f32(spd_abs / 6.5, 0.0, 1.0)
+        c.ang = wrap_ang(c.ang + steer_in * turn_rate * steer_fac * dir_sign * dt)
+
+        // Recompute basis after turn & apply lateral grip (lower grip when drifting!)
+        let nfx = std.f32.sin(c.ang)
+        let nfy = -std.f32.cos(c.ang)
+        let nrx = std.f32.cos(c.ang)
+        let nry = std.f32.sin(c.ang)
+
+        let grip: f32 = if drifting { 2.4 } else { 7.8 }
+        v_lat *= 1.0 - clamp_f32(grip * dt, 0.0, 0.92)
+        if drifting && spd_abs > 10.0 && std.f32.abs(steer_in) > 0.15 {
+            w.drift_amt = clamp_f32(std.f32.abs(v_lat) / 9.0 + 0.45, 0.0, 1.0)
+            c.brake = 1.0
+        } else if std.f32.abs(v_lat) > 4.2 {
+            w.drift_amt = clamp_f32(std.f32.abs(v_lat) / 11.0, 0.0, 0.85)
+        }
+
+        c.vx = nfx * v_fwd + nrx * v_lat
+        c.vy = nfy * v_fwd + nry * v_lat
+        c.speed = v_fwd
+
+        let nx = c.x + c.vx * dt
+        let ny = c.y + c.vy * dt
+        let (rx_pos, ry_pos, hit) = resolve_circle_boxes(w, nx, ny, 2.35)
+        if hit > 0.02 {
+            let imp = clamp_f32(spd_abs / 22.0, 0.15, 1.0)
+            if spd_abs > 11.0 {
+                w.crash_imp = imp
+                w.shake = imp * 0.75
+            }
+            c.vx *= -0.32
+            c.vy *= -0.32
+            c.speed *= -0.32
+        }
+        c.x = rx_pos
+        c.y = ry_pos
+        w.cars[ci] = c
+
+        // Both Tony & Ali ride inside the car together!
+        w.tx = c.x; w.ty = c.y; w.tang = c.ang; w.twalk = 0.0
+        w.ax = c.x; w.ay = c.y; w.aang = c.ang; w.awalk = 0.0
+    } else {
+        // On-foot movement for active hero + smart partner AI following closely!
+        let run_spd: f32 = if (keys & NK_NITRO) != 0u32 { 13.5 } else { 9.4 }
+        if w.active_hero == 0u32 {
+            // Controlling Tony Khoury
+            w.tvx = ix * run_spd
+            w.tvy = iy * run_spd
+            let (ntx, nty, _) = resolve_circle_boxes(w, w.tx + w.tvx * dt, w.ty + w.tvy * dt, 0.95)
+            w.tx = ntx; w.ty = nty
+            if ilen > 0.08 {
+                w.tang = std.f32.atan2(ix, -iy)
+                w.twalk += dt * (if run_spd > 11.0 { 11.5 } else { 8.0 })
+            }
+            // Ali Haddad follows right beside/behind Tony!
+            let goal_x = w.tx - std.f32.sin(w.tang) * 2.2 - std.f32.cos(w.tang) * 1.4
+            let goal_y = w.ty + std.f32.cos(w.tang) * 2.2 - std.f32.sin(w.tang) * 1.4
+            let adx = goal_x - w.ax
+            let ady = goal_y - w.ay
+            let ad = std.f32.sqrt(adx * adx + ady * ady)
+            if ad > 0.65 {
+                let aspd = clamp_f32(ad * 3.8, 3.0, 12.5)
+                let (nax, nay, _) = resolve_circle_boxes(w, w.ax + (adx / ad) * aspd * dt, w.ay + (ady / ad) * aspd * dt, 0.9)
+                w.ax = nax; w.ay = nay
+                w.aang = std.f32.atan2(adx, -ady)
+                w.awalk += dt * 7.8
+            } else {
+                w.aang = w.tang
+            }
+        } else {
+            // Controlling Ali Haddad
+            w.avx = ix * run_spd
+            w.avy = iy * run_spd
+            let (nax, nay, _) = resolve_circle_boxes(w, w.ax + w.avx * dt, w.ay + w.avy * dt, 0.95)
+            w.ax = nax; w.ay = nay
+            if ilen > 0.08 {
+                w.aang = std.f32.atan2(ix, -iy)
+                w.awalk += dt * (if run_spd > 11.0 { 11.5 } else { 8.0 })
+            }
+            // Tony Khoury follows Ali!
+            let goal_x = w.ax - std.f32.sin(w.aang) * 2.2 + std.f32.cos(w.aang) * 1.4
+            let goal_y = w.ay + std.f32.cos(w.aang) * 2.2 + std.f32.sin(w.aang) * 1.4
+            let tdx = goal_x - w.tx
+            let tdy = goal_y - w.ty
+            let td = std.f32.sqrt(tdx * tdx + tdy * tdy)
+            if td > 0.65 {
+                let tspd = clamp_f32(td * 3.8, 3.0, 12.5)
+                let (ntx, nty, _) = resolve_circle_boxes(w, w.tx + (tdx / td) * tspd * dt, w.ty + (tdy / td) * tspd * dt, 0.9)
+                w.tx = ntx; w.ty = nty
+                w.tang = std.f32.atan2(tdx, -tdy)
+                w.twalk += dt * 7.8
+            } else {
+                w.tang = w.aang
+            }
+        }
+    }
+
+    // Active hero world coordinates
+    let hx = if w.active_hero == 0u32 { w.tx } else { w.ax }
+    let hy = if w.active_hero == 0u32 { w.ty } else { w.ay }
+
+    // ── 2. AI Traffic (Beirut Taxis) & ISF Darak Patrol / Chase Cruisers
+    for i in 2u64..NOIR_MAX_CARS {
+        if w.in_car == i.to_i32() { continue }
+        let c = w.cars[i]
+        let is_darak = c.kind == 3u32
+        if is_darak && w.wanted > 0u32 {
+            // Darak active pursuit toward player!
+            let pdx = hx - c.x
+            let pdy = hy - c.y
+            let pdist = std.f32.sqrt(pdx * pdx + pdy * pdy)
+            if pdist > 5.0 && pdist < 220.0 {
+                let target_ang = std.f32.atan2(pdx, -pdy)
+                let diff = wrap_ang(target_ang - c.ang)
+                c.ang = wrap_ang(c.ang + clamp_f32(diff, -2.4 * dt, 2.4 * dt))
+                let spd = 21.0 + w.wanted.to_f32() * 3.0
+                c.vx = std.f32.sin(c.ang) * spd
+                c.vy = -std.f32.cos(c.ang) * spd
+                c.speed = spd
+                let (nx, ny, _) = resolve_circle_boxes(w, c.x + c.vx * dt, c.y + c.vy * dt, 2.3)
+                c.x = nx; c.y = ny
+            }
+            c.brake = 1.0 // Siren lights flashing!
+        } else {
+            // Calm Corniche coastal cruising
+            let target_x = c.ai_lane
+            let spd: f32 = if is_darak { 9.5 } else { 11.5 }
+            let dx_lane = (target_x - c.x) * 1.4
+            let dy_lane = c.ai_dir * spd
+            c.ang = std.f32.atan2(dx_lane, -dy_lane)
+            c.vx = dx_lane
+            c.vy = dy_lane
+            c.speed = spd
+            c.x += c.vx * dt
+            c.y += c.vy * dt
+            if c.y > 235.0 { c.y = -385.0 }
+            if c.y < -395.0 { c.y = 225.0 }
+            c.brake = 0.0
+        }
+        w.cars[i] = c
+    }
+
+    // ── 3. Car-vs-Car Elastic Collision Resolution (all pairs)
+    for i in 0u64..NOIR_MAX_CARS {
+        for j in (i + 1u64)..NOIR_MAX_CARS {
+            let a = w.cars[i]
+            let b = w.cars[j]
+            let dx = b.x - a.x
+            let dy = b.y - a.y
+            let d2 = dx * dx + dy * dy
+            let min_d = 4.5
+            if d2 < min_d * min_d && d2 > 0.0001 {
+                let d = std.f32.sqrt(d2)
+                let nx = dx / d
+                let ny = dy / d
+                let ov = (min_d - d) * 0.52
+                a.x -= nx * ov; a.y -= ny * ov
+                b.x += nx * ov; b.y += ny * ov
+
+                let rvx = b.vx - a.vx
+                let rvy = b.vy - a.vy
+                let rel = rvx * nx + rvy * ny
+                if rel < 0.0 {
+                    let j_imp = -1.45 * rel * 0.5
+                    a.vx -= nx * j_imp; a.vy -= ny * j_imp
+                    b.vx += nx * j_imp; b.vy += ny * j_imp
+                    if w.in_car == i.to_i32() || w.in_car == j.to_i32() {
+                        let hit_i = clamp_f32(-rel / 20.0, 0.2, 1.0)
+                        if -rel > 6.5 {
+                            w.crash_imp = hit_i
+                            w.shake = hit_i * 0.8
+                        }
+                        // Bumping a Darak cruiser raises heat!
+                        if (a.kind == 3u32 || b.kind == 3u32) && -rel > 9.0 && w.wanted < 2u32 {
+                            w.wanted += 1u32
+                            w.wanted_cool = 18.0
+                        }
+                    }
+                }
+                w.cars[i] = a
+                w.cars[j] = b
+            }
+        }
+    }
+
+    // Wanted cooldown when out of Darak sight
+    if w.wanted > 0u32 {
+        w.wanted_cool -= dt
+        if w.wanted_cool <= 0.0 {
+            w.wanted -= 1u32
+            w.wanted_cool = 16.0
+        }
+    }
+
+    // ── 4. Nearest Interactive Story Character & Nearest Vehicle
+    let best_npc: i32 = -1
+    let best_nd: f32 = 11.5
+    for i in 0u64..5u64 {
+        if !w.npcs[i].visible { continue }
+        let dx = w.npcs[i].x - hx
+        let dy = w.npcs[i].y - hy
+        let d = std.f32.sqrt(dx * dx + dy * dy)
+        if d < best_nd {
+            best_nd = d
+            best_npc = i.to_i32()
+        }
+    }
+    w.near_npc = best_npc
+
+    let best_car: i32 = -1
+    let best_cd: f32 = 7.2
+    if w.in_car < 0 {
+        for i in 0u64..NOIR_MAX_CARS {
+            let dx = w.cars[i].x - hx
+            let dy = w.cars[i].y - hy
+            let d = std.f32.sqrt(dx * dx + dy * dy)
+            if d < best_cd {
+                best_cd = d
+                best_car = i.to_i32()
+            }
+        }
+    }
+    w.near_car = best_car
+
+    // Objective distance
+    let odx = w.obj_x - hx
+    let ody = w.obj_y - hy
+    w.obj_dist = std.f32.sqrt(odx * odx + ody * ody)
+
+    // Smooth cinematic look-ahead camera
+    let lead_x = if w.in_car >= 0 { w.cars[w.in_car.to_u64()].vx * 0.42 } else { ix * 4.5 }
+    let lead_y = if w.in_car >= 0 { w.cars[w.in_car.to_u64()].vy * 0.42 } else { iy * 4.5 }
+    let cam_lerp = clamp_f32(dt * 5.2, 0.0, 1.0)
+    w.cam_x += (hx + lead_x - w.cam_x) * cam_lerp
+    w.cam_y += (hy + lead_y - w.cam_y) * cam_lerp
+
+    let spd_zoom = if w.in_car >= 0 {
+        clamp_f32(0.84 - std.f32.abs(w.cars[w.in_car.to_u64()].speed) * 0.0055, 0.64, 0.86)
+    } else {
+        1.08
+    }
+    w.cam_zoom += (spd_zoom - w.cam_zoom) * clamp_f32(dt * 3.2, 0.0, 1.0)
+
+    0u32
+}
+
+pub fn apply_noir_action(mut w: NoirWorld, cmd: u32, arg: i32) -> i32 {
+    if cmd == NACT_SWAP_DUO {
+        w.active_hero = if w.active_hero == 0u32 { 1u32 } else { 0u32 }
+        return w.active_hero.to_i32()
+    } else if cmd == NACT_TOGGLE_CAR {
+        if w.in_car >= 0 {
+            let ci = w.in_car.to_u64()
+            let c = w.cars[ci]
+            let sx = c.x + std.f32.cos(c.ang) * 3.1
+            let sy = c.y + std.f32.sin(c.ang) * 3.1
+            let (tx, ty, _) = resolve_circle_boxes(w, sx, sy, 0.95)
+            w.tx = tx; w.ty = ty
+            let (ax, ay, _) = resolve_circle_boxes(w, c.x - std.f32.cos(c.ang) * 3.1, c.y - std.f32.sin(c.ang) * 3.1, 0.95)
+            w.ax = ax; w.ay = ay
+            w.in_car = -1
+            return -1
+        } else if w.near_car >= 0 {
+            w.in_car = w.near_car
+            return w.in_car
+        }
+        return -1
+    } else if cmd == NACT_SET_PAUSED {
+        w.paused = arg != 0
+        return if w.paused { 1 } else { 0 }
+    } else if cmd == NACT_ADVANCE_STORY {
+        let ch = (arg / 10).to_u32()
+        let st = (arg % 10).to_u32()
+        w.chapter = ch
+        w.step = st
+        sync_story_positions(mut w)
+        return arg
+    } else if cmd == NACT_ADD_CLUE {
+        if arg >= 1 && arg <= 7 {
+            let bit = 1u32 << (arg - 1).to_u32()
+            w.clues_mask = w.clues_mask | bit
+        }
+        return w.clues_mask.to_i32()
+    } else if cmd == NACT_ADD_BOND {
+        w.bond_tony_ali = clamp_i32(w.bond_tony_ali + arg, 0, 100)
+        return w.bond_tony_ali
+    } else if cmd == NACT_ADD_HEAT {
+        w.goldratt_heat = clamp_i32(w.goldratt_heat + arg, 0, 100)
+        return w.goldratt_heat
+    } else if cmd == NACT_ADD_TRUST {
+        w.nadia_trust = clamp_i32(w.nadia_trust + arg, 0, 100)
+        return w.nadia_trust
+    } else if cmd == NACT_SET_TOD {
+        w.tod = clamp_i32(arg, 0, 3).to_u32()
+        return w.tod.to_i32()
+    } else if cmd == NACT_SET_WANTED {
+        w.wanted = clamp_i32(arg, 0, 3).to_u32()
+        w.wanted_cool = if w.wanted > 0u32 { 22.0 } else { 0.0 }
+        return w.wanted.to_i32()
+    } else if cmd == NACT_TELEPORT_CH {
+        let ch = clamp_i32(arg, 0, 5).to_u32()
+        w.chapter = ch
+        w.step = 0u32
+        w.in_car = -1
+        sync_story_positions(mut w)
+        let gx = if ch == 0u32 { 64.0 } else if ch == 1u32 { 78.0 } else if ch == 2u32 { 126.0 } else if ch == 3u32 { 112.0 } else if ch == 4u32 { 64.0 } else { -22.0 }
+        let gy = if ch == 0u32 { 44.0 } else if ch == 1u32 { -242.0 } else if ch == 2u32 { -110.0 } else if ch == 3u32 { -356.0 } else if ch == 4u32 { 44.0 } else { 205.0 }
+        w.tx = gx; w.ty = gy
+        w.ax = gx - 2.4; w.ay = gy + 2.2
+        w.cam_x = gx; w.cam_y = gy
+        // Bring Tony & Ali's G-Class nearby too!
+        w.cars[0].x = gx - 12.0
+        w.cars[0].y = gy + 6.0
+        w.cars[0].vx = 0.0; w.cars[0].vy = 0.0; w.cars[0].speed = 0.0
+        return ch.to_i32()
+    } else if cmd == NACT_RESET {
+        w = NoirWorld.new()
+        w.paused = false
+        return 1
+    }
+    0
+}
+
+pub fn copy_noir_state(w: NoirWorld, mut out: [f32]) -> u32 {
+    if out.len() < NOIR_STATE_FLOATS { return 0u32 }
+    let spd_kmh = if w.in_car >= 0 && w.in_car < 8 {
+        std.f32.abs(w.cars[w.in_car.to_u64()].speed) * 3.6
+    } else {
+        0.0
+    }
+    out[0]  = w.time
+    out[1]  = w.active_hero.to_f32()
+    out[2]  = w.in_car.to_f32()
+    out[3]  = w.tx
+    out[4]  = w.ty
+    out[5]  = w.tang
+    out[6]  = w.twalk
+    out[7]  = w.ax
+    out[8]  = w.ay
+    out[9]  = w.aang
+    out[10] = w.awalk
+    out[11] = w.cam_x
+    out[12] = w.cam_y
+    out[13] = w.cam_zoom
+    out[14] = w.shake
+    out[15] = w.chapter.to_f32()
+    out[16] = w.step.to_f32()
+    out[17] = w.tod.to_f32()
+    out[18] = w.wanted.to_f32()
+    out[19] = w.bond_tony_ali.to_f32()
+    out[20] = w.goldratt_heat.to_f32()
+    out[21] = w.nadia_trust.to_f32()
+    out[22] = w.clues_mask.to_f32()
+    out[23] = w.obj_x
+    out[24] = w.obj_y
+    out[25] = w.obj_dist
+    out[26] = w.near_npc.to_f32()
+    out[27] = w.near_car.to_f32()
+    out[28] = spd_kmh
+    out[29] = w.drift_amt
+    out[30] = w.crash_imp
+    out[31] = if w.paused { 1.0 } else { 0.0 }
+
+    let off = 32u64
+    for i in 0u64..NOIR_MAX_CARS {
+        let c = w.cars[i]
+        out[off + 0u64] = c.x
+        out[off + 1u64] = c.y
+        out[off + 2u64] = c.vx
+        out[off + 3u64] = c.vy
+        out[off + 4u64] = c.ang
+        out[off + 5u64] = c.kind.to_f32()
+        out[off + 6u64] = c.speed
+        out[off + 7u64] = c.brake
+        off += 8u64
+    }
+
+    for i in 0u64..NOIR_MAX_NPCS {
+        let n = w.npcs[i]
+        out[off + 0u64] = n.x
+        out[off + 1u64] = n.y
+        out[off + 2u64] = n.ang
+        out[off + 3u64] = n.walk
+        out[off + 4u64] = n.role_id.to_f32()
+        out[off + 5u64] = if n.visible { 1.0 } else { 0.0 }
+        off += 6u64
+    }
+
+    NOIR_STATE_FLOATS.to_u32()
+}

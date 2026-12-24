@@ -286,3 +286,33 @@ pub fn gm3d_stat(handle: u64, field: u32) -> i32 {
     defer { std.hot.box_put<grand_masquerade.World3D>(handle, move w) }
     grand_masquerade.read_world3d_stat(mut w, field)
 }
+
+// ── Pure-Blood 2.5D Isometric Mediterranean Noir Simulation Exports (v1.0 Remake) ──
+
+@export("noir_init")
+pub fn noir_init() -> u64 {
+    let w = grand_masquerade.NoirWorld.new()
+    std.hot.box_new<grand_masquerade.NoirWorld>(move w)
+}
+
+@export("noir_step")
+pub fn noir_step(handle: u64, dt: f32, keys: u32, joy_x: f32, joy_y: f32) -> u32 {
+    let .Some(w) = std.hot.try_box_take<grand_masquerade.NoirWorld>(handle) else { return 0u32 }
+    defer { std.hot.box_put<grand_masquerade.NoirWorld>(handle, move w) }
+    grand_masquerade.step_noir_world(mut w, dt, keys, joy_x, joy_y)
+}
+
+@export("noir_action")
+pub fn noir_action(handle: u64, cmd: u32, arg: i32) -> i32 {
+    let .Some(w) = std.hot.try_box_take<grand_masquerade.NoirWorld>(handle) else { return 0 }
+    defer { std.hot.box_put<grand_masquerade.NoirWorld>(handle, move w) }
+    grand_masquerade.apply_noir_action(mut w, cmd, arg)
+}
+
+@export("noir_copy_state")
+pub fn noir_copy_state(handle: u64, mut out: [f32]) -> u32 {
+    let .Some(w) = std.hot.try_box_take<grand_masquerade.NoirWorld>(handle) else { return 0u32 }
+    defer { std.hot.box_put<grand_masquerade.NoirWorld>(handle, move w) }
+    let n = out.len()
+    grand_masquerade.copy_noir_state(w, mut out[0u64..n])
+}
