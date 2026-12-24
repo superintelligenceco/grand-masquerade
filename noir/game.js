@@ -1,9 +1,9 @@
-// THE GRAND MASQUERADE (v1.4 Mobile-First 60FPS Edition (Bulletproof Touch + Floating Stick + Keyboard))
+// THE GRAND MASQUERADE (v1.5 Mobile-First 60FPS Edition (Bulletproof Touch + Floating Stick + Keyboard))
 // Pure-Blood WASM Host + Mobile Thumbstick & Tap-to-Walk/Talk + Dirty-Checked HUD + Zero Idle GPU Burn
 
-import { CAST, CLUES, CHAPTERS, DIALOGUES, SWAP_BANTER, CRASH_BANTER, AMBIENT_BANTER } from './story.js?v=35';
-import { NoirRenderer } from './renderer.js?v=35';
-import { NoirAudio } from './audio.js?v=35';
+import { CAST, CLUES, CHAPTERS, DIALOGUES, SWAP_BANTER, CRASH_BANTER, AMBIENT_BANTER } from './story.js?v=36';
+import { NoirRenderer } from './renderer.js?v=36';
+import { NoirAudio } from './audio.js?v=36';
 
 const NACT_SWAP_DUO      = 1;
 const NACT_TOGGLE_CAR    = 2;
@@ -20,11 +20,11 @@ const NACT_RESET         = 12;
 
 const STATE_FLOATS = 192;
 const NPC_META = [
-  { name: 'UNCLE FADI',       portrait: 'assets/noir/portrait_fadi.webp?v=35' },
-  { name: 'ELIYA GOLDRATT',   portrait: 'assets/noir/portrait_goldratt.webp?v=35' },
-  { name: 'NADIA HADDAD',     portrait: 'assets/noir/portrait_nadia.webp?v=35' },
-  { name: 'CAPT. TARIQ',      portrait: 'assets/noir/portrait_tariq.webp?v=35' },
-  { name: 'KARIM THE TAILOR', portrait: 'assets/noir/portrait_karim.webp?v=35' },
+  { name: 'UNCLE FADI',       portrait: 'assets/noir/portrait_fadi.webp?v=36' },
+  { name: 'ELIYA GOLDRATT',   portrait: 'assets/noir/portrait_goldratt.webp?v=36' },
+  { name: 'NADIA HADDAD',     portrait: 'assets/noir/portrait_nadia.webp?v=36' },
+  { name: 'CAPT. TARIQ',      portrait: 'assets/noir/portrait_tariq.webp?v=36' },
+  { name: 'KARIM THE TAILOR', portrait: 'assets/noir/portrait_karim.webp?v=36' },
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -96,6 +96,7 @@ class MasqueradeApp {
         openDialogue: (id) => this.openDialogue(id),
         swap: () => this._swapDuo(),
         talk: () => this._triggerInteract(),
+        debugHitboxes: (on) => { this.renderer.debugHitboxes = !!on; this.renderer.render(this.state, 0.016); return this.renderer.debugHitboxes; },
         enterWorld: () => {
           $('title-screen').classList.add('hidden');
           $('dialogue-stage').classList.add('hidden');
@@ -123,7 +124,7 @@ class MasqueradeApp {
   }
 
   async _loadBloodWasm() {
-    const resp = await fetch('surface.wasm?v=35');
+    const resp = await fetch('surface.wasm?v=36');
     if (!resp.ok) throw new Error(`Failed to fetch surface.wasm (${resp.status})`);
     const bytes = await resp.arrayBuffer();
     const decoder = new TextDecoder();
@@ -309,7 +310,7 @@ class MasqueradeApp {
 
     const stage = $('dialogue-stage');
     stage.classList.remove('hidden');
-    $('dlg-backdrop').style.backgroundImage = `url('${dlg.backdrop}?v=35')`;
+    $('dlg-backdrop').style.backgroundImage = `url('${dlg.backdrop}?v=36')`;
     $('dlg-chapter-tag').textContent = dlg.chapterTag;
     this._renderDialogueNode();
   }
@@ -335,8 +336,8 @@ class MasqueradeApp {
 
     const pL = $('dlg-portrait-left');
     const pR = $('dlg-portrait-right');
-    $('dlg-img-left').src = `${leftCast.portrait}?v=35`;
-    $('dlg-img-right').src = `${rightCast.portrait}?v=35`;
+    $('dlg-img-left').src = `${leftCast.portrait}?v=36`;
+    $('dlg-img-right').src = `${rightCast.portrait}?v=36`;
 
     pL.classList.toggle('speaking', activeSide === 'left');
     pL.classList.toggle('listening', activeSide !== 'left');
@@ -529,7 +530,7 @@ class MasqueradeApp {
     if (h.activeHero !== activeHero) {
       h.activeHero = activeHero;
       $('hud-duo-txt').textContent = activeHero === 0 ? 'TONY' : 'ALI';
-      $('hud-duo-av').src = activeHero === 0 ? 'assets/noir/portrait_tony.webp?v=35' : 'assets/noir/portrait_ali.webp?v=35';
+      $('hud-duo-av').src = activeHero === 0 ? 'assets/noir/portrait_tony.webp?v=36' : 'assets/noir/portrait_ali.webp?v=36';
     }
 
     if (h.cluesMask !== cluesMask) {
