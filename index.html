@@ -36,7 +36,7 @@
   /* ── Title Screen (Full-Bleed Hand-Painted Raouche Key Art) ── */
   #title-screen {
     position: fixed; inset: 0; z-index: 40;
-    background: url('assets/noir/key_beirut.webp?v=32') center/cover no-repeat;
+    background: url('assets/noir/key_beirut.webp?v=33') center/cover no-repeat;
     display: flex; align-items: flex-end; justify-content: space-between;
     padding: clamp(24px, 5vw, 60px);
   }
@@ -50,6 +50,7 @@
     position: relative; z-index: 2; max-width: 550px;
   }
   .title-eyebrow {
+    margin-top: 12px;
     display: inline-flex; align-items: center; gap: 8px;
     font-size: 10.5px; letter-spacing: 0.24em; font-weight: 700;
     color: var(--gold); text-transform: uppercase;
@@ -252,9 +253,13 @@
     box-shadow: 0 22px 52px rgba(0, 0, 0, 0.84), 0 0 14px rgba(230, 184, 104, 0.22);
     filter: brightness(1.04); opacity: 1;
   }
+  .portrait-frame::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(180deg, rgba(240, 185, 105, 0.08) 0%, rgba(0, 0, 0, 0) 38%, rgba(14, 10, 8, 0.42) 100%);
+  }
   .portrait-frame.listening {
-    transform: translateY(8px) scale(0.95);
-    filter: brightness(0.60) saturate(0.76); opacity: 0.86;
+    transform: translateY(6px) scale(0.96);
+    filter: brightness(0.84) saturate(0.88); opacity: 0.94;
   }
 
   .dlg-box {
@@ -368,15 +373,15 @@
       </p>
       <div class="cast-strip">
         <div class="cast-chip">
-          <img src="assets/noir/portrait_tony.webp?v=32" alt="Tony Khoury" />
+          <img src="assets/noir/portrait_tony.webp?v=33" alt="Tony Khoury" />
           <div><b>TONY KHOURY</b><small>Beirut Driver</small></div>
         </div>
         <div class="cast-chip">
-          <img src="assets/noir/portrait_ali.webp?v=32" alt="Ali Haddad" />
+          <img src="assets/noir/portrait_ali.webp?v=33" alt="Ali Haddad" />
           <div><b>ALI HADDAD</b><small>Tony’s Partner</small></div>
         </div>
         <div class="cast-chip">
-          <img src="assets/noir/portrait_goldratt.webp?v=32" alt="Eliya Goldratt" />
+          <img src="assets/noir/portrait_goldratt.webp?v=33" alt="Eliya Goldratt" />
           <div><b>ELIYA GOLDRATT</b><small>Financier</small></div>
         </div>
       </div>
@@ -434,10 +439,10 @@
     <div id="dlg-chapter-tag" class="dlg-header">CHAPTER I • CAFÉ AL-MANARA</div>
     <div class="dlg-portraits">
       <div id="dlg-portrait-left" class="portrait-frame speaking">
-        <img id="dlg-img-left" src="assets/noir/portrait_tony.webp?v=32" alt="Left Character" />
+        <img id="dlg-img-left" src="assets/noir/portrait_tony.webp?v=33" alt="Left Character" />
       </div>
       <div id="dlg-portrait-right" class="portrait-frame listening">
-        <img id="dlg-img-right" src="assets/noir/portrait_ali.webp?v=32" alt="Right Character" />
+        <img id="dlg-img-right" src="assets/noir/portrait_ali.webp?v=33" alt="Right Character" />
       </div>
     </div>
     <div class="dlg-box">
@@ -486,6 +491,6 @@
 
   <div id="toast"></div>
 
-  <script type="module" src="noir/game.js?v=32"></script>
+  <script type="module" src="noir/game.js?v=33"></script>
 </body>
 </html>
