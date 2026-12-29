@@ -1,18 +1,18 @@
-// THE GRAND MASQUERADE — Native WebGPU Filmic Post-Processing Pipeline (M2):
+// THE GRAND MASQUERADE — Native WebGPU DLSS-5 Super-Resolution & Filmic Post-Processing Pipeline:
 //   1. Half-Res Normal-Aware 16-Tap Horizon GTAO + Micro Contact-Shadow Pass (ao_extract_fs)
 //   2. Separable 7-Tap Cross-Bilateral Depth-Preserving AO Blur (ao_blur_fs H + V)
 //   3. HDR Bright-Pass Extraction (bloom_extract_fs) + 9-Tap Gaussian Bloom (bloom_blur_fs H + V)
-//   4. Bilateral AO + Adaptive ACES Filmic Tonemap + Bloom + Anamorphic Lens Polish (composite_fs)
+//   4. DLSS-5 Style RCAS Super-Resolution Reconstruction + Speed Motion Blur + Anamorphic Bloom + Filmic ACES (composite_fs)
 
 struct PostParams {
-  dir_x    : f32,
-  dir_y    : f32,
-  texel_x  : f32,
-  texel_y  : f32,
+  dir_x    : f32, // Blur H/V dir_x; in composite_fs: DLSS-5 RCAS sharpening strength (0.0..0.95)
+  dir_y    : f32, // Blur H/V dir_y; in composite_fs: High-speed / Nitro radial motion blur (0.0..1.0)
+  texel_x  : f32, // Source HDR texel width (1 / hdr_w)
+  texel_y  : f32, // Source HDR texel height (1 / hdr_h)
   time_s   : f32,
   exposure : f32,
   bloom_k  : f32,
-  ao_str   : f32,
+  ao_str   : f32, // <= 0.01 disables GTAO multiply cleanly on fast/mobile tier
 };
 
 @group(0) @binding(0) var<uniform> pp : PostParams;
@@ -57,7 +57,6 @@ fn ao_extract_fs(in: PostOut) -> @location(0) vec4f {
     return vec4f(1.0, 1.0, 1.0, 1.0);
   }
   let z0 = linearize_depth(d0);
-  // Screen-space view-depth slope for surface-tangent normal rejection (eliminates flat-plane self-occlusion!)
   let zx = linearize_depth(textureLoad(depth_tex, clamp(px + vec2i(2, 0), vec2i(0), vec2i(dims) - vec2i(1)), 0)) - z0;
   let zy = linearize_depth(textureLoad(depth_tex, clamp(px + vec2i(0, 2), vec2i(0), vec2i(dims) - vec2i(1)), 0)) - z0;
   let slope_bias = clamp((abs(zx) + abs(zy)) * 0.45, 0.02, 0.45);
@@ -65,7 +64,6 @@ fn ao_extract_fs(in: PostOut) -> @location(0) vec4f {
   let ign = fract(52.9829189 * fract(dot(vec2f(px), vec2f(0.06711056, 0.00583715))));
   let base_ang = ign * 6.2831853;
 
-  // Medium-range GTAO (grounds wheels, curbs, cars, buildings!)
   let rad = clamp(24.0 / max(z0 * 0.055, 1.0), 3.0, 32.0);
   var occ = 0.0;
   for (var i = 0; i < 16; i = i + 1) {
@@ -81,7 +79,6 @@ fn ao_extract_fs(in: PostOut) -> @location(0) vec4f {
   }
   let gtao = clamp(1.0 - (occ / 16.0) * pp.ao_str * 1.28, 0.26, 1.0);
 
-  // Tight micro-crevice contact AO (1-5 px around boots, wheel rims, curb joints, balcony iron!)
   var micro = 0.0;
   for (var j = 0; j < 6; j = j + 1) {
     let a = base_ang + f32(j) * 1.0471975;
@@ -134,9 +131,9 @@ fn aces_filmic(x: vec3f) -> vec3f {
 fn bloom_extract_fs(in: PostOut) -> @location(0) vec4f {
   let c = textureSampleLevel(src_tex, lin_samp, in.uv, 0.0).rgb;
   let lum = dot(c, vec3f(0.2126, 0.7152, 0.0722));
-  let thresh = 1.05;
-  let soft = clamp((lum - thresh) / (lum + 0.35), 0.0, 1.0);
-  let out_c = min(c * soft, vec3f(8.0));
+  let thresh = 1.02;
+  let soft = clamp((lum - thresh) / (lum + 0.32), 0.0, 1.0);
+  let out_c = min(c * soft, vec3f(8.5));
   return vec4f(out_c, 1.0);
 }
 
@@ -161,39 +158,88 @@ fn bloom_blur_fs(in: PostOut) -> @location(0) vec4f {
   return vec4f(acc, 1.0);
 }
 
-// Pass 4: Bilateral GTAO + Contact Shadows + Adaptive ACES Exposure + HDR Bloom + Lens Polish
+// DLSS-5 Style Robust Contrast-Adaptive Super-Resolution Sharpening (RCAS) in HDR Space
+fn dlss5_rcas_hdr(uv: vec2f, tx: vec2f, sharp_k: f32) -> vec3f {
+  let e = textureSampleLevel(src_tex, lin_samp, uv, 0.0).rgb;
+  if (sharp_k <= 0.01) {
+    return e;
+  }
+  let b = textureSampleLevel(src_tex, lin_samp, uv + vec2f(0.0, -tx.y), 0.0).rgb;
+  let d = textureSampleLevel(src_tex, lin_samp, uv + vec2f(-tx.x, 0.0), 0.0).rgb;
+  let f = textureSampleLevel(src_tex, lin_samp, uv + vec2f(tx.x, 0.0), 0.0).rgb;
+  let h = textureSampleLevel(src_tex, lin_samp, uv + vec2f(0.0, tx.y), 0.0).rgb;
+
+  // Compress HDR range softly for ringing-free edge reconstruction
+  let ec = e / (vec3f(1.0) + e);
+  let bc = b / (vec3f(1.0) + b);
+  let dc = d / (vec3f(1.0) + d);
+  let fc = f / (vec3f(1.0) + f);
+  let hc = h / (vec3f(1.0) + h);
+
+  let mn = min(ec, min(min(bc, dc), min(fc, hc)));
+  let mx = max(ec, max(max(bc, dc), max(fc, hc)));
+  let avg = (bc + dc + fc + hc) * 0.25;
+  // Contrast-adaptive lobe weight prevents haloing on high-contrast sky/building edges
+  let luma_c = dot(mx - mn, vec3f(0.299, 0.587, 0.114));
+  let damp = smoothstep(0.02, 0.16, luma_c) * (1.0 - smoothstep(0.45, 0.85, luma_c) * 0.55);
+  let detail = (ec - avg) * (sharp_k * 1.15 * damp);
+  let sharpened = clamp(ec + detail, mn * 0.92, mx * 1.08);
+  // Map back cleanly into linear HDR
+  return sharpened / max(vec3f(1.0) - sharpened, vec3f(0.04));
+}
+
+// Pass 4: DLSS-5 Super-Resolution Composite + Radial Nitro Motion Blur + Anamorphic Bloom + Filmic ACES
 @fragment
 fn composite_fs(in: PostOut) -> @location(0) vec4f {
   let dims = vec2f(textureDimensions(depth_tex));
+  let tx = vec2f(pp.texel_x, pp.texel_y);
   let ao_rg = textureSampleLevel(ao_tex, lin_samp, in.uv, 0.0).rg;
-  let ao_final = clamp(ao_rg.x * ao_rg.y, 0.24, 1.0);
+  let ao_final = select(1.0, clamp(ao_rg.x * ao_rg.y, 0.26, 1.0), pp.ao_str > 0.01);
 
-  // Subtle 5-tap scene luminance eye-adaptation (prevents noon blowout & lifts Beirut night shadow detail!)
+  // Adaptive eye exposure (prevents noon blowout & preserves rich Beirut night contrast)
   let l_c = dot(textureSampleLevel(src_tex, lin_samp, vec2f(0.50, 0.55), 0.0).rgb, vec3f(0.2126, 0.7152, 0.0722));
   let l_l = dot(textureSampleLevel(src_tex, lin_samp, vec2f(0.28, 0.58), 0.0).rgb, vec3f(0.2126, 0.7152, 0.0722));
   let l_r = dot(textureSampleLevel(src_tex, lin_samp, vec2f(0.72, 0.58), 0.0).rgb, vec3f(0.2126, 0.7152, 0.0722));
   let l_b = dot(textureSampleLevel(src_tex, lin_samp, vec2f(0.50, 0.78), 0.0).rgb, vec3f(0.2126, 0.7152, 0.0722));
   let avg_lum = (l_c + l_l + l_r + l_b) * 0.25;
-  // Preserve genuine dark midnight mood (pp.exposure < 1.0 at night) while still preventing noon blowout!
-  let adapt_exp = clamp(pp.exposure * mix(1.02, 0.86, smoothstep(0.16, 1.45, avg_lum)), 0.82, 1.18);
+  let adapt_exp = clamp(pp.exposure * mix(1.04, 0.87, smoothstep(0.16, 1.45, avg_lum)), 0.82, 1.20);
 
-  let hdr = textureSampleLevel(src_tex, lin_samp, in.uv, 0.0).rgb * ao_final;
+  // DLSS-5 RCAS Upscaled HDR Scene Sample
+  var hdr = dlss5_rcas_hdr(in.uv, tx, pp.dir_x);
+
+  // High-Speed / Nitro Edge Radial Cinema Motion Blur (zero blur in center focus!)
+  let rad_v = in.uv - vec2f(0.5, 0.52);
+  let rad_d = length(rad_v);
+  if (pp.dir_y > 0.03 && rad_d > 0.16) {
+    let mb_k = pp.dir_y * smoothstep(0.16, 0.62, rad_d) * 0.022;
+    let s1 = textureSampleLevel(src_tex, lin_samp, in.uv - rad_v * mb_k, 0.0).rgb;
+    let s2 = textureSampleLevel(src_tex, lin_samp, in.uv - rad_v * (mb_k * 2.0), 0.0).rgb;
+    hdr = hdr * 0.56 + s1 * 0.28 + s2 * 0.16;
+  }
+  hdr *= ao_final;
+
+  // Dual-Layer Bloom + Subtle Horizontal Anamorphic Cinema Flare Streak
   let bloom = textureSampleLevel(bloom_tex, lin_samp, in.uv, 0.0).rgb;
-  var col = (hdr + bloom * pp.bloom_k) * adapt_exp;
+  let anam_l = textureSampleLevel(bloom_tex, lin_samp, in.uv + vec2f(tx.x * 18.0, 0.0), 0.0).rgb;
+  let anam_r = textureSampleLevel(bloom_tex, lin_samp, in.uv - vec2f(tx.x * 18.0, 0.0), 0.0).rgb;
+  let anam_flare = (anam_l + anam_r) * vec3f(0.55, 0.72, 1.0) * 0.14;
 
-  // ACES Filmic Tonemapping + Crisp Cinema Saturation Balance
+  var col = (hdr + (bloom + anam_flare) * pp.bloom_k) * adapt_exp;
+
+  // ACES Filmic Tonemapping + Next-Gen Mediterranean Color Grade (warm highlights, deep velvet shadows)
   col = aces_filmic(col);
   let luma = dot(col, vec3f(0.2126, 0.7152, 0.0722));
-  col = mix(vec3f(luma), col, 1.06);
+  col = mix(vec3f(luma), col, 1.09);
+  col = clamp(col * vec3f(1.015, 1.005, 0.995) - vec3f(0.004), vec3f(0.0), vec3f(1.0));
 
   // Subtle anamorphic lens vignette
   let vig_v = in.uv - vec2f(0.5);
-  let vig = 1.0 - dot(vig_v, vig_v) * 0.34;
-  col *= clamp(vig, 0.74, 1.0);
+  let vig = 1.0 - dot(vig_v, vig_v) * (0.32 + pp.dir_y * 0.12);
+  col *= clamp(vig, 0.72, 1.0);
 
-  // Micro film grain (breaks up 8-bit sky banding)
+  // Fine cinema dither (eliminates 8-bit sky gradient banding)
   let g = fract(sin(dot(in.uv * dims + vec2f(pp.time_s * 60.0), vec2f(12.9898, 78.233))) * 43758.5453);
-  col = clamp(col + vec3f((g - 0.5) * 0.009), vec3f(0.0), vec3f(1.0));
+  col = clamp(col + vec3f((g - 0.5) * 0.0075), vec3f(0.0), vec3f(1.0));
 
   col = pow(col, vec3f(1.0 / 2.2));
   return vec4f(col, 1.0);

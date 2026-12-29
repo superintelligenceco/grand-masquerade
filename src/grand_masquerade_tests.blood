@@ -93,7 +93,7 @@ test "shader: Lebanon atmosphere WGSL compiles to MSL 3.x and renders CPU pixels
     let res = try {
         let sh = shader.load_source("lebanon_atmosphere", grand_masquerade.LEBANON_ATMOSPHERE_WGSL)?
         let msl = sh.msl()?
-        let vals = shader.default_values(sh.schema)
+        let vals = shader.default_values(sh.schema())
         let rgba: Vec<u8> = []
         sh.render_cpu(vals, 16u64, 16u64, 1.25, mut rgba)?
         (msl.len(), rgba)

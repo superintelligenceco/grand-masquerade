@@ -863,21 +863,30 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
     // Photorealistic Lebanese Human Characters (Layer 6=Man, Layer 8=Woman, Layer 9=Tailored Suit!)
     let h_layer = select(select(6, 9, mid == 22), 8, mid == 21);
     let stex = pow(max(textureSampleGrad(pbr_diff, pbr_samp, in.uv, h_layer, uv_dx, uv_dy).rgb, vec3f(0.001)), vec3f(2.2));
+    let V_h = normalize(u.cam_pos.xyz - in.wp);
+    let L_h = normalize(u.sun_dir.xyz);
+    let rim_h = pow(1.0 - max(dot(N, V_h), 0.0), 2.8);
     if (vcol.b > 0.65) {
-      // Untinted authentic Mediterranean olive skin, face, eyes, eyebrows, hair & leather shoes!
-      albedo = stex;
-      rough = 0.56;
+      // Lifelike Mediterranean Olive Skin with Warm Subsurface Wrap Scattering & Soft Cheek Rim!
+      albedo = stex * 1.06;
+      rough = 0.45;
       metal = 0.0;
+      let ndl_h = dot(N, L_h);
+      let sss_band = smoothstep(-0.42, 0.35, ndl_h) * (1.0 - smoothstep(0.15, 0.85, ndl_h));
+      let sss_col = vec3f(1.0, 0.44, 0.24) * albedo * sun_color_hdr() * (0.20 * sss_band);
+      let rim_col = fog_color_hdr() * albedo * (0.24 * rim_h);
+      emissive = sss_col + rim_col;
     } else if (vcol.b < 0.08) {
       // Matte tailored linen shirt / Beirut blazer / bespoke suit cleanly dyed by instance outfit color!
       let outfit = pow(max(in.col, vec3f(0.04)), vec3f(2.0));
-      albedo = stex * (vec3f(0.10) + outfit * 1.55);
-      rough = 0.84;
-      metal = 0.0;
+      albedo = stex * (vec3f(0.12) + outfit * 1.58);
+      rough = 0.78;
+      metal = 0.02;
+      emissive = fog_color_hdr() * albedo * (0.14 * rim_h);
     } else {
       // Dark tailored trousers / denim
-      albedo = stex * vec3f(0.14, 0.16, 0.22);
-      rough = 0.88;
+      albedo = stex * vec3f(0.15, 0.17, 0.23);
+      rough = 0.84;
       metal = 0.0;
     }
   } else if (submat == 8) {

@@ -10,12 +10,12 @@ blood="${BLOOD:-$HOME/.blood/bin/blood}"
 
 mkdir -p "$stage/pkg/grand_masquerade_web" "$out"
 
-libs=(std pkg/verify pkg/abi pkg/ui)
+libs=(std pkg/verify pkg/abi pkg/color pkg/gpu pkg/motion pkg/ui)
 for lib in "${libs[@]}"; do
     rsync -ac --delete "$blood_repo/$lib/" "$stage/$lib/"
 done
 
-printf 'Workspace { members: ["std", "pkg/verify", "pkg/abi", "pkg/ui", "pkg/ui/tokens", "pkg/ui/authority", "pkg/ui/doc", "pkg/ui/handoff", "pkg/ui/render_plan", "pkg/ui/web", "pkg/grand_masquerade_web"] }\n' > "$stage/workspace.blood"
+printf 'Workspace { members: ["std", "pkg/verify", "pkg/abi", "pkg/color", "pkg/gpu", "pkg/motion", "pkg/ui", "pkg/ui/tokens", "pkg/ui/authority", "pkg/ui/doc", "pkg/ui/handoff", "pkg/ui/render_plan", "pkg/ui/web", "pkg/grand_masquerade_web"] }\n' > "$stage/workspace.blood"
 
 cp "$here/package.blood" "$here/frame.blood" "$stage/pkg/grand_masquerade_web/"
 cp "$game_root/src/model.blood" "$game_root/src/sim.blood" "$game_root/src/render.blood" "$game_root/src/engine3d.blood" "$game_root/src/story3d.blood" "$game_root/src/meshes3d.blood" "$game_root/src/bmesh.blood" "$game_root/src/noir_sim.blood" "$stage/pkg/grand_masquerade_web/"

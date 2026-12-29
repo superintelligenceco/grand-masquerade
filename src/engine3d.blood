@@ -1823,9 +1823,13 @@ pub fn step_world3d(
             if v_fwd > max_s { v_fwd = max_s }
             if v_fwd < -22.0 { v_fwd = -22.0 }
 
-            // Real Lateral Tire Grip vs High-Speed Powerslide Drift!
-            let drifting = std.f32.abs(side_in) > 0.4 && std.f32.abs(v_fwd) > 16.0 && (boost || (keys_mask & 2u32) != 0u32)
-            let lat_grip = if drifting { 2.8 } else { 7.6 }
+            // Real Lateral Tire Grip vs High-Speed Powerslide / Handbrake Drift!
+            let handbrake = (keys_mask & 64u32) != 0u32
+            let drifting = (handbrake && std.f32.abs(v_fwd) > 8.0) || (std.f32.abs(side_in) > 0.4 && std.f32.abs(v_fwd) > 16.0 && (boost || (keys_mask & 2u32) != 0u32))
+            if handbrake && std.f32.abs(v_fwd) > 2.5 {
+                v_fwd *= (1.0 - dt * 1.45)
+            }
+            let lat_grip = if handbrake && drifting { 1.95 } else if drifting { 2.8 } else { 7.6 }
             let lat_damp = if dt * lat_grip > 1.0 { 1.0 } else { dt * lat_grip }
             v_lat *= (1.0 - lat_damp)
 
@@ -1868,7 +1872,7 @@ pub fn step_world3d(
             let lat_slip = std.f32.abs(v_lat) / 14.0
             let drift_slip = std.f32.abs(w.cars[ci].steer) * (if spd_abs > 16.0 { (spd_abs - 16.0) / 28.0 } else { 0.0 })
             let burnout = if boost && spd_abs < 26.0 && fwd_in > 0.2 { 0.72 } else { 0.0 }
-            let raw_slip = lat_slip + drift_slip + (if braking_hard { 0.65 } else { 0.0 }) + burnout
+            let raw_slip = lat_slip + drift_slip + (if braking_hard { 0.65 } else { 0.0 }) + (if handbrake && spd_abs > 7.0 { 0.78 } else { 0.0 }) + burnout
             w.cars[ci].slip = if raw_slip > 1.0 { 1.0 } else { raw_slip }
 
             if w.cars[ci].backfire_t > 0.0 {
@@ -2696,6 +2700,25 @@ pub fn step_world3d(
         pack_character_3d(mut w, MESH_LEB_SUIT, 25.0, terrain_h_3d(25.0, -80.5), -80.5, 3.14159, 0.0, 0.0, 0.97, 0.95, 0.91, 1.05, false, false, 0.0, 0.0)
     }
 
+    // Living Strolling Lebanese Street Civilians (distance-culled at 165m for locked 60 FPS!)
+    for ci in 0u32..18u32 {
+        let (cx, cz, cyaw, cspd, cmesh) = civilian_pos_3d(ci, w.time_s)
+        let cdx = cx - w.cam_x
+        let cdz = cz - w.cam_z
+        if cdx * cdx + cdz * cdz > 165.0 * 165.0 { continue }
+        let cy = surface_h_3d(cx, cz)
+        let pal = ci % 6u32
+        let (cr, cg, cb): (f32, f32, f32) = match pal {
+            0u32 => (0.92, 0.89, 0.82), // Beirut summer cream linen
+            1u32 => (0.16, 0.28, 0.44), // Mediterranean navy blazer
+            2u32 => (0.68, 0.22, 0.28), // Burgundy evening jacket
+            3u32 => (0.24, 0.38, 0.28), // Cedar olive shirt
+            4u32 => (0.82, 0.64, 0.36), // Sand tailored polo
+            _    => (0.20, 0.22, 0.28), // Charcoal Beirut casual
+        }
+        pack_character_3d(mut w, cmesh, cx, cy, cz, cyaw, cspd, ci.to_f32() * 1.1, cr, cg, cb, 0.99, false, false, 0.0, 0.0)
+    }
+
     // Syndicate Hostiles & Eliya Goldratt Boss (distance-culled at 260m for max FPS!)
     for e in 0u64..MAX_ENEMIES_3D {
         if !w.enemies[e].alive { continue }
@@ -2853,6 +2876,94 @@ pub fn step_world3d(
     }
 
     w.inst_count
+}
+
+// Deterministic Living Lebanese Street Civilians (18 strolling locals across Beirut, Jounieh, Sidon & Baalbek!)
+fn civilian_pos_3d(idx: u32, t: f32) -> (f32, f32, f32, f32, u32) {
+    // Returns (x, z, yaw, walk_spd, mesh_id)
+    let idf = idx.to_f32()
+    if idx < 10u32 {
+        // Beirut Corniche Promenade & Raouche Seafront Strollers (z in -140..130)
+        let base_z = -125.0 + idf * 26.0
+        let amp = 18.0 + (idx % 3u32).to_f32() * 6.0
+        let phase = t * (0.20 + (idx % 4u32).to_f32() * 0.03) + idf * 1.37
+        let cz = base_z + std.f32.sin(phase) * amp
+        let vz = std.f32.cos(phase) * amp * (0.20 + (idx % 4u32).to_f32() * 0.03)
+        let lane: f32 = if (idx % 2u32) == 0u32 { 15.5 } else { 20.0 }
+        let cx = coast_x_3d(cz) + lane
+        let yaw: f32 = if vz >= 0.0 { 0.0 } else { 3.14159 }
+        let mesh = if (idx % 3u32) == 1u32 { MESH_LEB_WOMAN } else if (idx % 5u32) == 0u32 { MESH_LEB_SUIT } else { MESH_LEB_MAN }
+        (cx, cz, yaw, std.f32.abs(vz) + 0.8, mesh)
+    } else if idx < 14u32 {
+        // Jounieh Bay Neon Marina Strollers (z around -240..-190)
+        let j = (idx - 10u32).to_f32()
+        let base_z = -245.0 + j * 18.0
+        let phase = t * 0.24 + j * 1.7
+        let cz = base_z + std.f32.sin(phase) * 14.0
+        let vz = std.f32.cos(phase) * 3.3
+        let cx = coast_x_3d(cz) + 17.5 + (idx % 2u32).to_f32() * 4.5
+        let yaw: f32 = if vz >= 0.0 { 0.0 } else { 3.14159 }
+        let mesh = if (idx % 2u32) == 0u32 { MESH_LEB_WOMAN } else { MESH_LEB_SUIT }
+        (cx, cz, yaw, std.f32.abs(vz) + 0.7, mesh)
+    } else {
+        // Sidon Harbor & Beirut Downtown Café Locals
+        let s = (idx - 14u32).to_f32()
+        let base_z: f32 = if idx < 16u32 { 340.0 + s * 22.0 } else { 25.0 + (s - 2.0) * 32.0 }
+        let phase = t * 0.22 + s * 2.1
+        let cz = base_z + std.f32.sin(phase) * 12.0
+        let vz = std.f32.cos(phase) * 2.6
+        let off_x: f32 = if idx < 16u32 { 24.0 } else { 52.0 }
+        let cx = coast_x_3d(cz) + off_x
+        let yaw: f32 = if vz >= 0.0 { 0.0 } else { 3.14159 }
+        let mesh = if (idx % 2u32) == 0u32 { MESH_LEB_MAN } else { MESH_LEB_WOMAN }
+        (cx, cz, yaw, std.f32.abs(vz) + 0.6, mesh)
+    }
+}
+
+fn find_nearby_talk_npc(w: World3D) -> i32 {
+    if w.active_car >= 0 { return 0 }
+    // Check named Lebanese story cast first (within 9.5m!)
+    let best_id: i32 = 0
+    let best_d2: f32 = 90.25
+    // 1 = Uncle Fadi (Cafe Al-Manara or Sidon)
+    let df1 = (w.px + 130.5) * (w.px + 130.5) + (w.pz - 50.8) * (w.pz - 50.8)
+    if df1 < best_d2 { best_d2 = df1; best_id = 1 }
+    let df2 = (w.px + 146.5) * (w.px + 146.5) + (w.pz - 374.2) * (w.pz - 374.2)
+    if df2 < best_d2 { best_d2 = df2; best_id = 1 }
+    // 2 = Nadia Haddad (Cafe Al-Manara or Zahle)
+    let dn1 = (w.px + 131.2) * (w.px + 131.2) + (w.pz - 53.6) * (w.pz - 53.6)
+    if dn1 < best_d2 { best_d2 = dn1; best_id = 2 }
+    let dn2 = (w.px - 255.0) * (w.px - 255.0) + (w.pz - 15.0) * (w.pz - 15.0)
+    if dn2 < best_d2 { best_d2 = dn2; best_id = 2 }
+    // 3 = Eliya Goldratt (Cafe Al-Manara in M01 or Citadel Atrium in M10)
+    if w.story_active && w.story_mission == 0u32 {
+        let dg1 = (w.px + 133.2) * (w.px + 133.2) + (w.pz - 48.2) * (w.pz - 48.2)
+        if dg1 < best_d2 { best_d2 = dg1; best_id = 3 }
+    }
+    if w.story_active && w.story_mission == 9u32 && w.story_stage == 0u32 {
+        let dg2 = (w.px - 25.0) * (w.px - 25.0) + (w.pz + 80.5) * (w.pz + 80.5)
+        if dg2 < best_d2 { best_d2 = dg2; best_id = 3 }
+    }
+    // 4 = Capt. Tariq (Beirut North Checkpoint or Sidon)
+    let dt1 = (w.px + 82.0) * (w.px + 82.0) + (w.pz + 110.0) * (w.pz + 110.0)
+    if dt1 < best_d2 { best_d2 = dt1; best_id = 4 }
+    let dt2 = (w.px + 148.0) * (w.px + 148.0) + (w.pz - 376.4) * (w.pz - 376.4)
+    if dt2 < best_d2 { best_d2 = dt2; best_id = 4 }
+    // 5 = Karim "The Tailor" (Jounieh or Sidon)
+    let dk1 = (w.px + 48.0) * (w.px + 48.0) + (w.pz + 218.0) * (w.pz + 218.0)
+    if dk1 < best_d2 { best_d2 = dk1; best_id = 5 }
+    let dk2 = (w.px + 182.0) * (w.px + 182.0) + (w.pz - 375.0) * (w.pz - 375.0)
+    if dk2 < best_d2 { best_d2 = dk2; best_id = 5 }
+    if best_id > 0 { return best_id }
+
+    // Otherwise check strolling Lebanese street civilians (10..27 within 8.0m!)
+    let civ_d2: f32 = 64.0
+    for ci in 0u32..18u32 {
+        let (cx, cz, _cy, _cs, _cm) = civilian_pos_3d(ci, w.time_s)
+        let d2 = (w.px - cx) * (w.px - cx) + (w.pz - cz) * (w.pz - cz)
+        if d2 < civ_d2 { civ_d2 = d2; best_id = 10 + ci.to_i32() }
+    }
+    best_id
 }
 
 /// Generates sculpted continuous Lebanon terrain vertex mesh (x,y,z, nx,ny,nz, r,g,b = 9 floats/vert)
@@ -3134,6 +3245,33 @@ pub fn apply_world3d_action(mut w: World3D, cmd: u32, arg: i32) -> i32 {
                 0
             }
         }
+        // 16: Summon Ferrari 458 Crimson GT (slot 3, kind 2) or Eliya's G-Class (slot 0, kind 0) on clear road!
+        16u32 => {
+            let slot: u64 = if arg == 2 { 3u64 } else { 0u64 }
+            let sn = std.f32.sin(w.pyaw)
+            let cs = std.f32.cos(w.pyaw)
+            let sx0 = w.px + cs * 5.0 + sn * 4.0
+            let sz = w.pz - sn * 5.0 + cs * 4.0
+            let min_road_x = coast_x_3d(sz) + 22.0
+            let near_coast = sx0 < min_road_x
+            let sx = if near_coast { min_road_x } else { sx0 }
+            let (wx, wz, _nx, _nz, _p) = resolve_circle_obb(w, sx, sz, 2.4)
+            w.cars[slot].x = wx
+            w.cars[slot].z = wz
+            w.cars[slot].y = terrain_h_3d(wx, wz)
+            w.cars[slot].vx = 0.0
+            w.cars[slot].vz = 0.0
+            w.cars[slot].speed = 0.0
+            w.cars[slot].ang_vel = 0.0
+            w.cars[slot].heading = if near_coast { 0.0 } else { w.pyaw }
+            w.px = wx
+            w.pz = wz
+            w.py = w.cars[slot].y
+            w.active_car = slot.to_i32()
+            w.cam_yaw = w.cars[slot].heading + 3.1415926
+            w.sfx_bits |= 32768u32
+            w.cars[slot].kind.to_i32() + 1
+        }
         _ => 0,
     }
 }
@@ -3201,6 +3339,7 @@ pub fn read_world3d_stat(mut w: World3D, field: u32) -> i32 {
         41u32 => { let m = w.last_mission_passed; w.last_mission_passed = 0u32; m.to_i32() },
         42u32 => w.collider_count.to_i32(),
         43u32 => w.crash_count.to_i32(),
+        44u32 => find_nearby_talk_npc(w),
         _     => 0,
     }
 }

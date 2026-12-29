@@ -5,16 +5,18 @@
 // Clue 7 (Uncle Fadi's 1998 Pier 4 tape) in Mission 08!
 
 export const SPEAKERS = {
-  TONY:       { label: 'TONY KHOURY',        role: 'BEIRUT DRIVER',      init: 'TK', color: '#f8fafc', bg: '#1e3a5f', pitch: 0.94, rate: 1.03, female: false },
-  ALI:        { label: 'ALI HADDAD',         role: 'TONY’S PARTNER',     init: 'AH', color: '#4ade80', bg: '#14532d', pitch: 1.08, rate: 1.10, female: false },
-  NADIA:      { label: 'NADIA HADDAD',       role: 'PORT JOURNALIST',    init: 'NH', color: '#fb7185', bg: '#881337', pitch: 1.24, rate: 1.03, female: true  },
-  FADI:       { label: 'UNCLE FADI',         role: 'CAFÉ AL-MANARA',     init: 'UF', color: '#fbbf24', bg: '#78350f', pitch: 0.80, rate: 0.94, female: false },
-  GOLDRATT:   { label: 'ELIYA GOLDRATT',     role: 'BEIRUT FINANCIER',   init: 'EG', color: '#fde68a', bg: '#713f12', pitch: 0.82, rate: 0.92, female: false },
-  ELIYA:      { label: 'ELIYA GOLDRATT',     role: 'THE ARCHITECT',      init: 'EG', color: '#f43f5e', bg: '#881337', pitch: 0.82, rate: 0.92, female: false },
-  TARIQ:      { label: 'CAPT. TARIQ',        role: 'LEBANESE DARAK',     init: 'TM', color: '#60a5fa', bg: '#1e3a8a', pitch: 0.86, rate: 0.99, female: false },
-  KARIM:      { label: 'KARIM "THE TAILOR"', role: 'JOUNIEH FIXER',      init: 'KN', color: '#c084fc', bg: '#581c87', pitch: 1.02, rate: 1.05, female: false },
-  BENEFACTOR: { label: 'ENCRYPTED RADIO',    role: 'VHF CH. 7-ALPHA',    init: '??', color: '#2dd4bf', bg: '#134e4a', pitch: 0.82, rate: 0.92, female: false },
-  TAPE:       { label: '1998 CASSETTE TAPE', role: 'PIER 4 RECORDING',   init: '98', color: '#f97316', bg: '#7c2d12', pitch: 0.84, rate: 0.94, female: false },
+  TONY:       { label: 'TONY KHOURY',        role: 'BEIRUT DRIVER',      init: 'TK', img: './assets/noir/portrait_tony.webp?v=37',     color: '#f8fafc', bg: '#1e3a5f', pitch: 0.94, rate: 1.03, female: false },
+  ALI:        { label: 'ALI HADDAD',         role: 'TONY’S PARTNER',     init: 'AH', img: './assets/noir/portrait_ali.webp?v=37',      color: '#4ade80', bg: '#14532d', pitch: 1.08, rate: 1.10, female: false },
+  NADIA:      { label: 'NADIA HADDAD',       role: 'PORT JOURNALIST',    init: 'NH', img: './assets/noir/portrait_nadia.webp?v=37',    color: '#fb7185', bg: '#881337', pitch: 1.24, rate: 1.03, female: true  },
+  FADI:       { label: 'UNCLE FADI',         role: 'CAFÉ AL-MANARA',     init: 'UF', img: './assets/noir/portrait_fadi.webp?v=37',     color: '#fbbf24', bg: '#78350f', pitch: 0.80, rate: 0.94, female: false },
+  GOLDRATT:   { label: 'ELIYA GOLDRATT',     role: 'BEIRUT FINANCIER',   init: 'EG', img: './assets/noir/portrait_goldratt.webp?v=37', color: '#fde68a', bg: '#713f12', pitch: 0.82, rate: 0.92, female: false },
+  ELIYA:      { label: 'ELIYA GOLDRATT',     role: 'THE ARCHITECT',      init: 'EG', img: './assets/noir/portrait_goldratt.webp?v=37', color: '#f43f5e', bg: '#881337', pitch: 0.82, rate: 0.92, female: false },
+  TARIQ:      { label: 'CAPT. TARIQ',        role: 'LEBANESE DARAK',     init: 'TM', img: './assets/noir/portrait_tariq.webp?v=37',    color: '#60a5fa', bg: '#1e3a8a', pitch: 0.86, rate: 0.99, female: false },
+  KARIM:      { label: 'KARIM "THE TAILOR"', role: 'JOUNIEH FIXER',      init: 'KN', img: './assets/noir/portrait_karim.webp?v=37',    color: '#c084fc', bg: '#581c87', pitch: 1.02, rate: 1.05, female: false },
+  BENEFACTOR: { label: 'ENCRYPTED RADIO',    role: 'VHF CH. 7-ALPHA',    init: '??', img: '', color: '#2dd4bf', bg: '#134e4a', pitch: 0.82, rate: 0.92, female: false },
+  TAPE:       { label: '1998 CASSETTE TAPE', role: 'PIER 4 RECORDING',   init: '98', img: '', color: '#f97316', bg: '#7c2d12', pitch: 0.84, rate: 0.94, female: false },
+  LOCAL_M:    { label: 'BEIRUT LOCAL',       role: 'CORNICHE RESIDENT',  init: 'LB', img: './assets/noir/portrait_fadi.webp?v=37',     color: '#38bdf8', bg: '#0c4a6e', pitch: 0.96, rate: 1.04, female: false },
+  LOCAL_F:    { label: 'MAYA • RAOUCHE',     role: 'BEIRUT RESIDENT',    init: 'MY', img: './assets/noir/portrait_nadia.webp?v=37',    color: '#f472b6', bg: '#831843', pitch: 1.18, rate: 1.04, female: true  },
 };
 
 // Live Tony <-> Ali reactive banter when switching operators ([Tab])!
@@ -593,4 +595,85 @@ export const STORY_MISSIONS = [
       },
     ],
   },
+];
+
+
+// Interactive Open-World NPC Conversations (Named Cast + Living Beirut Street Locals via [E] TALK!)
+export const NPC_INTERACT_LINES = {
+  1: { // Uncle Fadi
+    name: 'UNCLE FADI',
+    sets: [
+      [
+        { sp: 'FADI', text: 'Ahlan ya shabeb! Fresh cardamom ahweh is hot — Tony, stop letting Ali drift in front of my terrace!' },
+        { sp: 'ALI',  text: 'Amo Fadi, it was a controlled powerslide! Barely touched the curb!' },
+      ],
+      [
+        { sp: 'FADI', text: 'Keep your heads low around Pier 4, Tony. Your father trusted the wrong men in ’98… don’t make his mistake.' },
+        { sp: 'TONY', text: 'We’ve got each other’s backs, Amo Fadi. Nobody touches Tony and Ali.' },
+      ],
+    ],
+  },
+  2: { // Nadia Haddad
+    name: 'NADIA HADDAD',
+    sets: [
+      [
+        { sp: 'NADIA', text: 'Tony, Ali — every customs paper from Container 44-B has the same gold filigree watermark. Follow the beacon.' },
+        { sp: 'TONY',  text: 'Stay safe at the café, Nadia. We’ll bring you the names.' },
+      ],
+      [
+        { sp: 'NADIA', text: 'Ali, if you wreck another car on the Jounieh highway I’m putting your mugshot on the front page.' },
+        { sp: 'ALI',   text: 'Make sure you use my good side, cousin!' },
+      ],
+    ],
+  },
+  3: { // Eliya Goldratt
+    name: 'ELIYA GOLDRATT',
+    sets: [
+      [
+        { sp: 'GOLDRATT', text: 'Beirut rewards men who understand leverage, Tony. Enjoy the G-Class — and tell Ali his coffee is on my tab.' },
+        { sp: 'ALI',      text: 'Wallah Tony, this guy smiles like he owns the Mediterranean Sea.' },
+      ],
+    ],
+  },
+  4: { // Capt. Tariq
+    name: 'CAPT. TARIQ',
+    sets: [
+      [
+        { sp: 'TARIQ', text: 'Khoury. Haddad. Keep the street racing off the Corniche — unless you’re chasing the syndicate out of my port.' },
+        { sp: 'TONY',  text: 'We’re on the same side tonight, Captain.' },
+      ],
+    ],
+  },
+  5: { // Karim "The Tailor"
+    name: 'KARIM "THE TAILOR"',
+    sets: [
+      [
+        { sp: 'KARIM', text: 'Jounieh Bay belongs to whoever holds the golden invitation, habibi. Want tailored armor or the guest list?' },
+        { sp: 'ALI',   text: 'Both, Karim. And make sure Tony’s jacket fits over a 9mm.' },
+      ],
+    ],
+  },
+};
+
+export const STREET_CIVILIAN_CHATS = [
+  [
+    { sp: 'LOCAL_M', text: 'Yalla ya shabeb! Nice ride on the Corniche — just watch the Darak radar past Raouche!' },
+    { sp: 'ALI',     text: 'Shukran habibi! Nobody catches us on this highway!' },
+  ],
+  [
+    { sp: 'LOCAL_F', text: 'Did you hear the sirens near Pier 4? Half of Beirut is talking about that missing container.' },
+    { sp: 'TONY',    text: 'Stay clear of the docks tonight, sister. We’re handling it.' },
+  ],
+  [
+    { sp: 'LOCAL_M', text: 'Wallah, Eliya Goldratt’s tower lights up the whole waterfront — they say he’s throwing a masquerade in Sidon.' },
+    { sp: 'ALI',     text: 'Tony, even the guys drinking coffee on the Corniche know about Goldratt’s gala.' },
+  ],
+  [
+    { sp: 'LOCAL_F', text: 'Beirut at golden hour never loses its magic… drive safe, boys!' },
+    { sp: 'TONY',    text: 'Always, habibti. Take care!' },
+  ],
+  [
+    { sp: 'LOCAL_M', text: 'If you’re heading up to Jounieh or Baalbek, take the red Ferrari — that G-Class eats hills for breakfast too!' },
+    { sp: 'ALI',     text: 'Hear that, Tony? Man of culture right here.' },
+  ],
 ];
