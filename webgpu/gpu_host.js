@@ -1,39 +1,56 @@
-// THE GRAND MASQUERADE — Zero-Dependency Native WebGPU + Pure Blood WASM Host
+// THE GRAND MASQUERADE — Pure Blood v0.0.26 WASM + Native WebGPU / WebGL2 DLSS-5 Engine Host
 // 0 JS frameworks, 0 Three.js, 0 JS mesh parsers, 0 per-frame GC allocations:
-// Blood WASM runs 100% of the 3D Open-World Lebanon simulation, parses high-poly BM3D meshes
-// (Ferrari 458, 11K-tri Soldier, G-Class SUV, Poly Haven Cliffs & Cafe), and packs GPU buffers directly!
+// Blood WASM runs 100% of the 3D Open-World Lebanon simulation, parses high-poly BM3D meshes,
+// simulates rigid-body cars, 18 living strolling Beirut locals & 10 story missions, and packs GPU buffers!
 
-import { CinemaAudio } from './audio.js?v=26';
-import { createWebGL2Backend } from './webgl2_backend.js?v=26';
-import { SPEAKERS, CLUES, STORY_CINEMATICS, STORY_MISSIONS, DUO_SWITCH_BANTER, CRASH_BANTER, CRUISE_BANTER } from './story_data.js?v=26';
+import { CinemaAudio } from './audio.js?v=37';
+import { createWebGL2Backend } from './webgl2_backend.js?v=37';
+import {
+  SPEAKERS,
+  CLUES,
+  STORY_CINEMATICS,
+  STORY_MISSIONS,
+  DUO_SWITCH_BANTER,
+  CRASH_BANTER,
+  CRUISE_BANTER,
+  NPC_INTERACT_LINES,
+  STREET_CIVILIAN_CHATS,
+} from './story_data.js?v=37';
 
 const NUM_MESHES = 23;
 
+const DLSS_PRESETS = [
+  { id: 0, label: 'DLSS-5 QUALITY',    short: 'DLSS-5 Q',   scale: 0.85, sharp: 0.68, ao: true,  dprMobile: 1.25, dprDesk: 1.65 },
+  { id: 1, label: 'DLSS-5 BALANCED',   short: 'DLSS-5 BAL', scale: 0.76, sharp: 0.80, ao: false, dprMobile: 1.15, dprDesk: 1.50 },
+  { id: 2, label: 'DLSS-5 ULTRA PERF', short: 'DLSS-5 MAX', scale: 0.64, sharp: 0.90, ao: false, dprMobile: 1.05, dprDesk: 1.35 },
+  { id: 3, label: 'NATIVE 100%',       short: 'NATIVE',     scale: 1.00, sharp: 0.28, ao: true,  dprMobile: 1.35, dprDesk: 2.00 },
+];
+
 const REGIONS = [
-  { id: 0, name: 'BEIRUT', sub: 'Corniche • Raouche • Palace of Justice', accent: '#f59e0b', mx: 0.34, my: 0.48 },
-  { id: 1, name: 'JOUNIEH BAY', sub: 'Coastal Marina & Teleferique', accent: '#38bdf8', mx: 0.39, my: 0.36 },
-  { id: 2, name: 'BYBLOS', sub: 'Ancient Crusader Citadel & Cove', accent: '#fb923c', mx: 0.43, my: 0.27 },
-  { id: 3, name: 'TRIPOLI', sub: 'Northern Port & St-Gilles Citadel', accent: '#22d3ee', mx: 0.49, my: 0.16 },
-  { id: 4, name: 'ZAHLE', sub: 'Mount Lebanon Pine Pass & Cedars', accent: '#a3e635', mx: 0.62, my: 0.50 },
-  { id: 5, name: 'BAALBEK', sub: 'Temple of Jupiter • Bekaa Stronghold', accent: '#f97316', mx: 0.78, my: 0.33 },
-  { id: 6, name: 'NORTHERN BORDER', sub: 'Akkar Crossing & Searchlight Ridge', accent: '#ef4444', mx: 0.64, my: 0.06 },
-  { id: 7, name: 'EASTERN BORDER', sub: 'Masnaa Mountain Checkpoint', accent: '#facc15', mx: 0.87, my: 0.55 },
-  { id: 8, name: 'SIDON', sub: 'Crusader Sea Castle • Military Intel', accent: '#60a5fa', mx: 0.28, my: 0.67 },
-  { id: 9, name: 'TYRE & SOUTH BORDER', sub: 'Roman Arch & Southern Ridge', accent: '#fb7185', mx: 0.22, my: 0.88 },
-  { id: 10, name: 'ELIYA CITADEL', sub: 'Beirut Waterfront Penthouse Tower', accent: '#e11d48', mx: 0.42, my: 0.44 },
+  { id: 0,  name: 'BEIRUT',              sub: 'Corniche • Raouche • Palace of Justice', accent: '#f59e0b', mx: 0.34, my: 0.48 },
+  { id: 1,  name: 'JOUNIEH BAY',         sub: 'Coastal Marina & Teleferique',           accent: '#38bdf8', mx: 0.39, my: 0.36 },
+  { id: 2,  name: 'BYBLOS',              sub: 'Ancient Crusader Citadel & Cove',        accent: '#fb923c', mx: 0.43, my: 0.27 },
+  { id: 3,  name: 'TRIPOLI',             sub: 'Northern Port & St-Gilles Citadel',      accent: '#22d3ee', mx: 0.49, my: 0.16 },
+  { id: 4,  name: 'ZAHLE',               sub: 'Mount Lebanon Pine Pass & Cedars',       accent: '#a3e635', mx: 0.62, my: 0.50 },
+  { id: 5,  name: 'BAALBEK',             sub: 'Temple of Jupiter • Bekaa Stronghold',   accent: '#f97316', mx: 0.78, my: 0.33 },
+  { id: 6,  name: 'NORTHERN BORDER',     sub: 'Akkar Crossing & Searchlight Ridge',     accent: '#ef4444', mx: 0.64, my: 0.06 },
+  { id: 7,  name: 'EASTERN BORDER',      sub: 'Masnaa Mountain Checkpoint',             accent: '#facc15', mx: 0.87, my: 0.55 },
+  { id: 8,  name: 'SIDON',               sub: 'Crusader Sea Castle • Military Intel',   accent: '#60a5fa', mx: 0.28, my: 0.67 },
+  { id: 9,  name: 'TYRE & SOUTH BORDER', sub: 'Roman Arch & Southern Ridge',            accent: '#fb7185', mx: 0.22, my: 0.88 },
+  { id: 10, name: 'ELIYA CITADEL',       sub: 'Beirut Waterfront Penthouse Tower',      accent: '#e11d48', mx: 0.42, my: 0.44 },
 ];
 
 const WEAPONS = [
-  { id: 0, name: '9MM PISTOL', short: 'PISTOL', dmg: 26 },
-  { id: 1, name: 'MP5 SMG', short: 'MP5', dmg: 18 },
-  { id: 2, name: 'PUMP SHOTGUN', short: 'SHOTGUN', dmg: 119 },
-  { id: 3, name: 'AK-47 RIFLE', short: 'AK-47', dmg: 31 },
-  { id: 4, name: 'FRAG GRENADE', short: 'FRAG', dmg: 135 },
-  { id: 5, name: 'SVD SNIPER', short: 'SVD', dmg: 145 },
-  { id: 6, name: 'AUTO SHOTGUN', short: 'AUTO-SG', dmg: 96 },
-  { id: 7, name: 'PKM LMG', short: 'PKM', dmg: 27 },
-  { id: 8, name: 'M79 LAUNCHER', short: 'M79', dmg: 150 },
-  { id: 9, name: 'RPG-7 ROCKET', short: 'RPG-7', dmg: 240 },
+  { id: 0, name: '9MM PISTOL',    short: 'PISTOL',  dmg: 26  },
+  { id: 1, name: 'MP5 SMG',       short: 'MP5',     dmg: 18  },
+  { id: 2, name: 'PUMP SHOTGUN',  short: 'SHOTGUN', dmg: 119 },
+  { id: 3, name: 'AK-47 RIFLE',   short: 'AK-47',   dmg: 31  },
+  { id: 4, name: 'FRAG GRENADE',  short: 'FRAG',    dmg: 135 },
+  { id: 5, name: 'SVD SNIPER',    short: 'SVD',     dmg: 145 },
+  { id: 6, name: 'AUTO SHOTGUN',  short: 'AUTO-SG', dmg: 96  },
+  { id: 7, name: 'PKM LMG',       short: 'PKM',     dmg: 27  },
+  { id: 8, name: 'M79 LAUNCHER',  short: 'M79',     dmg: 150 },
+  { id: 9, name: 'RPG-7 ROCKET',  short: 'RPG-7',   dmg: 240 },
 ];
 
 const CAR_NAMES = [
@@ -49,32 +66,43 @@ const TIME_NAMES = ['BEIRUT GOLDEN HOUR', 'BEIRUT NEON NIGHT', 'MEDITERRANEAN DA
 const CUTSCENES = [
   ['ACT I • PROLOGUE', 'THE DARAK CONVOY', 'BEIRUT PALACE OF JUSTICE', 'Red and blue sirens slice the Corniche dusk. An anonymous tip pinned a military vehicle collision on Tony and Ali. Before they can speak, the judge slams ten years.'],
   ['ACT I • THE BOND', 'ELIYA GOLDRATT', 'ELIYA GOLDRATT • OUTSIDE THE COURTHOUSE', 'A matte-black G-Class stops by the marble steps. Eliya Goldratt steps out in ivory silk and posts their full bail. "Meet me at Ahwet El Oumara. You owe me ten years."'],
-  ['ACT I • THE BRIEFING', 'AHWET EL OUMARA', 'ELIYA & NADINE • BEIRUT CORNICHE TERRACE', 'Cardamom coffee overlooking Raouche Pigeon Rocks. Nadine whispers that Eliya plays every cartel in Lebanon. Eliya slides two sidearms across the table: "Start at Beirut Port."'],
+  ['ACT I • THE BRIEFING', 'AHWET EL OUMARA', 'ELIYA & NADIA • BEIRUT CORNICHE TERRACE', 'Cardamom coffee overlooking Raouche Pigeon Rocks. Nadia whispers that Eliya plays every cartel in Lebanon. Eliya slides two sidearms across the table: "Start at Beirut Port."'],
   ['ACT II • SYNDICATE WAR', 'FROM JOUNIEH TO BAALBEK', 'TONY • BEKAA VALLEY', 'Undercover hits fracture the Harbor Cartel in Jounieh, Byblos, and Tripoli — and the Bekaa Syndicate beneath the colossal Roman columns of Baalbek. Respect climbs across Lebanon.'],
   ['ACT II • THE THREE BORDERS', 'AKKAR & MASNAA RIDGES', 'ALI • NORTHERN BORDER CHECKPOINT', 'Armored convoys roll under searchlights across the Northern Akkar and Eastern Masnaa crossings. Tony racks the RPG-7 — no syndicate moves unchallenged.'],
-  ['ACT III • THE BETRAYAL', 'LEBANESE MILITARY INTELLIGENCE', 'COL. TAREK • SIDON SEA CASTLE', 'At Sidon Sea Castle, Col. Tarek plays recovered dashcam footage: Eliya staged the military crash and phoned in the tip himself. He is a rogue foreign private-military broker.'],
+  ['ACT III • THE BETRAYAL', 'LEBANESE MILITARY INTELLIGENCE', 'CAPT. TARIQ • SIDON SEA CASTLE', 'At Sidon Sea Castle, Capt. Tariq plays recovered dashcam footage: Eliya staged the military crash and phoned in the tip himself. He is a rogue foreign private-military broker.'],
   ['ACT IV • RECKONING', 'FALL OF ELIYA CITADEL', 'TONY & ALI • BEIRUT WATERFRONT', 'His cartel lieutenants have fallen from Tyre to Tripoli. One obsidian glass skyscraper left in Beirut. Tonight, Tony and Ali end Eliya Goldratt’s masquerade.'],
 ];
 
 const BMESH_STREAMS = [
-  { meshId: 3, url: './assets/meshes/ferrari_body.bmesh?v=26' },
-  { meshId: 4, url: './assets/meshes/ferrari_wheel.bmesh?v=26' },
-  { meshId: 8, url: './assets/meshes/lebanese_man.bmesh?v=26' },
-  { meshId: 21, url: './assets/meshes/lebanese_woman.bmesh?v=26' },
-  { meshId: 22, url: './assets/meshes/lebanese_suit.bmesh?v=26' },
-  { meshId: 9, url: './assets/meshes/suv_body.bmesh?v=26' },
-  { meshId: 2, url: './assets/meshes/cliff.bmesh?v=26' },
-  { meshId: 11, url: './assets/meshes/cafe.bmesh?v=26' },
-  { meshId: 13, url: './assets/meshes/street_lamp.bmesh?v=26' },
-  { meshId: 14, url: './assets/meshes/coastal_tree.bmesh?v=26' },
-  { meshId: 15, url: './assets/meshes/cedar_tree.bmesh?v=26' },
-  { meshId: 16, url: './assets/meshes/road_barrier.bmesh?v=26' },
-  { meshId: 17, url: './assets/meshes/bench.bmesh?v=26' },
+  { meshId: 3,  url: './assets/meshes/ferrari_body.bmesh?v=37' },
+  { meshId: 4,  url: './assets/meshes/ferrari_wheel.bmesh?v=37' },
+  { meshId: 8,  url: './assets/meshes/lebanese_man.bmesh?v=37' },
+  { meshId: 21, url: './assets/meshes/lebanese_woman.bmesh?v=37' },
+  { meshId: 22, url: './assets/meshes/lebanese_suit.bmesh?v=37' },
+  { meshId: 9,  url: './assets/meshes/suv_body.bmesh?v=37' },
+  { meshId: 2,  url: './assets/meshes/cliff.bmesh?v=37' },
+  { meshId: 11, url: './assets/meshes/cafe.bmesh?v=37' },
+  { meshId: 13, url: './assets/meshes/street_lamp.bmesh?v=37' },
+  { meshId: 14, url: './assets/meshes/coastal_tree.bmesh?v=37' },
+  { meshId: 15, url: './assets/meshes/cedar_tree.bmesh?v=37' },
+  { meshId: 16, url: './assets/meshes/road_barrier.bmesh?v=37' },
+  { meshId: 17, url: './assets/meshes/bench.bmesh?v=37' },
 ];
 
 const $ = (id) => document.getElementById(id);
 
-async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFloats, terrainVertCount, rawMeshes, onPbrReady) {
+function applyAvatar(el, sp) {
+  if (!el) return;
+  el.style.borderColor = sp.color || '#fbbf24';
+  el.style.background = sp.bg || '#1e293b';
+  if (sp.img) {
+    el.innerHTML = `<img src="${sp.img}" alt="${sp.label}" loading="eager" decoding="async">`;
+  } else {
+    el.textContent = sp.init || 'LB';
+  }
+}
+
+async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFloats, terrainVertCount, rawMeshes, onPbrReady, initPerf) {
   const ctx = canvas.getContext('webgpu');
   if (!ctx) return null;
   const format = navigator.gpu.getPreferredCanvasFormat();
@@ -82,12 +110,11 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
 
   const texUsage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT;
   const MIP_LEVELS = 7;
-  const skyArrTex = device.createTexture({ size: [2048, 1024, 3], mipLevelCount: MIP_LEVELS, format: 'rgba8unorm', usage: texUsage });
-  const diffArrTex = device.createTexture({ size: [512, 512, 10], mipLevelCount: MIP_LEVELS, format: 'rgba8unorm', usage: texUsage });
-  const norArrTex = device.createTexture({ size: [512, 512, 8], mipLevelCount: MIP_LEVELS, format: 'rgba8unorm', usage: texUsage });
-  const armArrTex = device.createTexture({ size: [512, 512, 8], mipLevelCount: MIP_LEVELS, format: 'rgba8unorm', usage: texUsage });
+  const skyArrTex  = device.createTexture({ size: [2048, 1024, 3], mipLevelCount: MIP_LEVELS, format: 'rgba8unorm', usage: texUsage });
+  const diffArrTex = device.createTexture({ size: [512, 512, 10],  mipLevelCount: MIP_LEVELS, format: 'rgba8unorm', usage: texUsage });
+  const norArrTex  = device.createTexture({ size: [512, 512, 8],   mipLevelCount: MIP_LEVELS, format: 'rgba8unorm', usage: texUsage });
+  const armArrTex  = device.createTexture({ size: [512, 512, 8],   mipLevelCount: MIP_LEVELS, format: 'rgba8unorm', usage: texUsage });
 
-  // Dedicated GPU mipmap generator (bilinear 2x2 downsample for crisp anisotropic PBR & IBL sky!)
   const mipMod = device.createShaderModule({ code: `
     struct O { @builtin(position) p: vec4f, @location(0) uv: vec2f };
     @vertex fn vs(@builtin(vertex_index) i: u32) -> O {
@@ -161,9 +188,9 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
 
     const wave1 = [
       uploadOne('./assets/pbr/sky_sunset.jpg', skyArrTex, 0, 2048, 1024),
-      uploadOne('./assets/pbr/mat6_diff.jpg?v=26', diffArrTex, 6, 512, 512),
-      uploadOne('./assets/pbr/mat8_diff.jpg?v=26', diffArrTex, 8, 512, 512),
-      uploadOne('./assets/pbr/mat9_diff.jpg?v=26', diffArrTex, 9, 512, 512),
+      uploadOne('./assets/pbr/mat6_diff.jpg?v=37', diffArrTex, 6, 512, 512),
+      uploadOne('./assets/pbr/mat8_diff.jpg?v=37', diffArrTex, 8, 512, 512),
+      uploadOne('./assets/pbr/mat9_diff.jpg?v=37', diffArrTex, 9, 512, 512),
       ...[0, 1, 3, 4].flatMap((k) => [
         uploadOne(`./assets/pbr/mat${k}_diff.jpg`, diffArrTex, k, 512, 512),
         uploadOne(`./assets/pbr/mat${k}_nor.jpg`, norArrTex, k, 512, 512),
@@ -184,21 +211,21 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
     });
   };
 
-  const SHADOW_RES = 2048;
-  // Dual-Cascade 4096x2048 CSM Shadow Atlas: left [0..2048] = Near (+-30m, 2.9cm/texel), right [2048..4096] = Far (+-165m)!
+  // Smart Mobile/Desktop Dual-Cascade CSM Shadow Atlas (2048x1024 mobile = 4x faster, 4096x2048 desktop!)
+  const SHADOW_RES = initPerf.shadowRes || 2048;
   const shadowTex = device.createTexture({
     size: [SHADOW_RES * 2, SHADOW_RES],
     format: 'depth32float',
     usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
   });
   const shadowCmpSamp = device.createSampler({ compare: 'less', magFilter: 'linear', minFilter: 'linear' });
-  const pbrSamp = device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: 8 });
+  const pbrSamp = device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: initPerf.isMobile ? 4 : 8 });
   const skySamp = device.createSampler({ addressModeU: 'repeat', addressModeV: 'clamp-to-edge', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' });
   const linSamp = device.createSampler({ addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', magFilter: 'linear', minFilter: 'linear' });
 
-  const uniformBuf = device.createBuffer({ size: 224 * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const uniformBuf  = device.createBuffer({ size: 224 * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const instanceBuf = device.createBuffer({ size: 2048 * 48, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
-  const terrainBuf = device.createBuffer({ size: terrainFloats.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+  const terrainBuf  = device.createBuffer({ size: terrainFloats.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
   device.queue.writeBuffer(terrainBuf, 0, terrainFloats);
 
   const uploadMesh = (m) => {
@@ -213,9 +240,7 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
   const swapMesh = (meshId, verts, idx, iCnt) => {
     const old = gpuMeshes[meshId];
     gpuMeshes[meshId] = uploadMesh({ verts, idx, iCnt });
-    if (old) {
-      setTimeout(() => { old.vBuf.destroy(); old.iBuf.destroy(); }, 250);
-    }
+    if (old) setTimeout(() => { old.vBuf.destroy(); old.iBuf.destroy(); }, 250);
   };
 
   const postUBufH = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -224,9 +249,10 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
   const postDataH = new Float32Array(8);
   const postDataV = new Float32Array(8);
   const postDataC = new Float32Array(8);
+  const uCopy     = new Float32Array(224);
 
   const shaderMod = device.createShaderModule({ code: wgslCode });
-  const postMod = device.createShaderModule({ code: postCode });
+  const postMod   = device.createShaderModule({ code: postCode });
 
   const sceneBgl = device.createBindGroupLayout({
     entries: [
@@ -384,17 +410,27 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
 
   streamPbrTextures();
 
+  // DLSS-5 Internal Super-Resolution State
+  let perfState = {
+    dprCap: initPerf.dprCap || 1.6,
+    renderScale: initPerf.renderScale || 0.85,
+    sharpness: initPerf.sharpness ?? 0.68,
+    enableAO: initPerf.enableAO !== false,
+  };
+
   let hdrTex = null, depthTex = null, bloomA = null, bloomB = null, aoA = null, aoB = null;
   let bgAoEx = null, bgAoH = null, bgAoV = null, bgExtract = null, bgBlurH = null, bgBlurV = null, bgComposite = null;
-  let bw = 2, bh = 2;
+  let rw = 2, rh = 2, bw = 2, bh = 2;
 
-  const resize = () => {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.max(2, Math.floor(window.innerWidth * dpr));
-    const h = Math.max(2, Math.floor(window.innerHeight * dpr));
-    if (canvas.width !== w || canvas.height !== h || !hdrTex) {
-      canvas.width = w;
-      canvas.height = h;
+  const resize = (force = false) => {
+    const dpr = Math.min(window.devicePixelRatio || 1, perfState.dprCap);
+    const outW = Math.max(2, Math.floor(window.innerWidth * dpr));
+    const outH = Math.max(2, Math.floor(window.innerHeight * dpr));
+    const nextRW = Math.max(2, Math.floor(outW * perfState.renderScale));
+    const nextRH = Math.max(2, Math.floor(outH * perfState.renderScale));
+    if (force || canvas.width !== outW || canvas.height !== outH || rw !== nextRW || rh !== nextRH || !hdrTex) {
+      canvas.width = outW;
+      canvas.height = outH;
       ctx.configure({ device, format, alphaMode: 'opaque' });
       if (hdrTex) hdrTex.destroy();
       if (depthTex) depthTex.destroy();
@@ -402,14 +438,16 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
       if (bloomB) bloomB.destroy();
       if (aoA) aoA.destroy();
       if (aoB) aoB.destroy();
-      bw = Math.max(2, w >> 1);
-      bh = Math.max(2, h >> 1);
-      hdrTex = device.createTexture({ size: [w, h], format: HDR_FMT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
-      depthTex = device.createTexture({ size: [w, h], format: 'depth24plus', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
-      bloomA = device.createTexture({ size: [bw, bh], format: HDR_FMT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
-      bloomB = device.createTexture({ size: [bw, bh], format: HDR_FMT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
-      aoA = device.createTexture({ size: [bw, bh], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
-      aoB = device.createTexture({ size: [bw, bh], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+      rw = nextRW;
+      rh = nextRH;
+      bw = Math.max(2, rw >> 1);
+      bh = Math.max(2, rh >> 1);
+      hdrTex   = device.createTexture({ size: [rw, rh], format: HDR_FMT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+      depthTex = device.createTexture({ size: [rw, rh], format: 'depth24plus', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+      bloomA   = device.createTexture({ size: [bw, bh], format: HDR_FMT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+      bloomB   = device.createTexture({ size: [bw, bh], format: HDR_FMT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+      aoA      = device.createTexture({ size: [bw, bh], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+      aoB      = device.createTexture({ size: [bw, bh], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
       const hdrV = hdrTex.createView(), depV = depthTex.createView(), bAV = bloomA.createView(), bBV = bloomB.createView(), aAV = aoA.createView(), aBV = aoB.createView();
       const mkBg = (uBuf, sV, blV, aoV) => device.createBindGroup({
         layout: postBgl,
@@ -431,18 +469,32 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
       bgComposite = mkBg(postUBufC, hdrV, bAV,  aAV);
     }
   };
-  resize();
+  resize(true);
 
-  const render = (uniformView, instView, instCount, meshOff, meshCnt, now) => {
-    device.queue.writeBuffer(uniformBuf, 0, uniformView);
+  const setPerf = (opts = {}) => {
+    if (typeof opts.dprCap === 'number') perfState.dprCap = opts.dprCap;
+    if (typeof opts.renderScale === 'number') perfState.renderScale = opts.renderScale;
+    if (typeof opts.sharpness === 'number') perfState.sharpness = opts.sharpness;
+    if (typeof opts.enableAO === 'boolean') perfState.enableAO = opts.enableAO;
+    resize(true);
+  };
+
+  const render = (uniformView, instView, instCount, meshOff, meshCnt, now, speedBlur = 0.0) => {
+    uCopy.set(uniformView);
+    uCopy[70] = SHADOW_RES;
+    device.queue.writeBuffer(uniformBuf, 0, uCopy);
     if (instCount > 0) device.queue.writeBuffer(instanceBuf, 0, instView);
+
     const txB = 1.0 / bw, tyB = 1.0 / bh, tSec = now * 0.001;
     const isNight = Math.round(uniformView[51]) === 1;
-    const postExp = isNight ? 0.92 : 1.08;
-    const postBloom = isNight ? 0.56 : 0.34;
-    postDataH.set([1, 0, txB, tyB, tSec, postExp, postBloom, 0.62]);
-    postDataV.set([0, 1, txB, tyB, tSec, postExp, postBloom, 0.62]);
-    postDataC.set([0, 0, 1.0 / canvas.width, 1.0 / canvas.height, tSec, postExp, postBloom, 0.62]);
+    const postExp = isNight ? 0.94 : 1.08;
+    const postBloom = isNight ? 0.56 : 0.36;
+    const aoStr = perfState.enableAO ? 0.60 : 0.0;
+
+    postDataH.set([1, 0, txB, tyB, tSec, postExp, postBloom, aoStr]);
+    postDataV.set([0, 1, txB, tyB, tSec, postExp, postBloom, aoStr]);
+    // Composite: dir_x = DLSS-5 RCAS sharpness, dir_y = Speed/Nitro radial motion blur, texel = 1/hdr_dims!
+    postDataC.set([perfState.sharpness, speedBlur, 1.0 / rw, 1.0 / rh, tSec, postExp, postBloom, aoStr]);
     device.queue.writeBuffer(postUBufH, 0, postDataH);
     device.queue.writeBuffer(postUBufV, 0, postDataV);
     device.queue.writeBuffer(postUBufC, 0, postDataC);
@@ -450,7 +502,6 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
     const enc = device.createCommandEncoder();
     const shPass = enc.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: shadowTex.createView(), depthLoadOp: 'clear', depthStoreOp: 'store', depthClearValue: 1.0 } });
     shPass.setBindGroup(0, shadowBg);
-    // Cascade 0 (Near +-30m): left half of 4096x2048 shadow atlas
     shPass.setViewport(0, 0, SHADOW_RES, SHADOW_RES, 0, 1);
     shPass.setScissorRect(0, 0, SHADOW_RES, SHADOW_RES);
     shPass.setPipeline(shadowTerrainNearPipe);
@@ -464,7 +515,6 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
       shPass.setIndexBuffer(gpuMeshes[m].iBuf, 'uint32');
       shPass.drawIndexed(gpuMeshes[m].iCnt, meshCnt[m], 0, 0, meshOff[m]);
     }
-    // Cascade 1 (Far +-165m): right half of 4096x2048 shadow atlas
     shPass.setViewport(SHADOW_RES, 0, SHADOW_RES, SHADOW_RES, 0, 1);
     shPass.setScissorRect(SHADOW_RES, 0, SHADOW_RES, SHADOW_RES);
     shPass.setPipeline(shadowTerrainPipe);
@@ -496,13 +546,14 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
     }
     pass.end();
 
-    // Half-Res Normal-Aware GTAO + Separable 7-Tap Cross-Bilateral Depth-Preserving Blur!
-    const aEx = enc.beginRenderPass({ colorAttachments: [{ view: aoA.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 1, g: 1, b: 1, a: 1 } }] });
-    aEx.setPipeline(aoExtractPipe); aEx.setBindGroup(0, bgAoEx); aEx.draw(3); aEx.end();
-    const aH = enc.beginRenderPass({ colorAttachments: [{ view: aoB.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 1, g: 1, b: 1, a: 1 } }] });
-    aH.setPipeline(aoBlurPipe); aH.setBindGroup(0, bgAoH); aH.draw(3); aH.end();
-    const aV = enc.beginRenderPass({ colorAttachments: [{ view: aoA.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 1, g: 1, b: 1, a: 1 } }] });
-    aV.setPipeline(aoBlurPipe); aV.setBindGroup(0, bgAoV); aV.draw(3); aV.end();
+    if (perfState.enableAO) {
+      const aEx = enc.beginRenderPass({ colorAttachments: [{ view: aoA.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 1, g: 1, b: 1, a: 1 } }] });
+      aEx.setPipeline(aoExtractPipe); aEx.setBindGroup(0, bgAoEx); aEx.draw(3); aEx.end();
+      const aH = enc.beginRenderPass({ colorAttachments: [{ view: aoB.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 1, g: 1, b: 1, a: 1 } }] });
+      aH.setPipeline(aoBlurPipe); aH.setBindGroup(0, bgAoH); aH.draw(3); aH.end();
+      const aV = enc.beginRenderPass({ colorAttachments: [{ view: aoA.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 1, g: 1, b: 1, a: 1 } }] });
+      aV.setPipeline(aoBlurPipe); aV.setBindGroup(0, bgAoV); aV.draw(3); aV.end();
+    }
 
     const bEx = enc.beginRenderPass({ colorAttachments: [{ view: bloomA.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
     bEx.setPipeline(bloomExtractPipe); bEx.setBindGroup(0, bgExtract); bEx.draw(3); bEx.end();
@@ -510,6 +561,7 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
     bH.setPipeline(bloomBlurPipe); bH.setBindGroup(0, bgBlurH); bH.draw(3); bH.end();
     const bV = enc.beginRenderPass({ colorAttachments: [{ view: bloomA.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
     bV.setPipeline(bloomBlurPipe); bV.setBindGroup(0, bgBlurV); bV.draw(3); bV.end();
+
     const comp = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
     comp.setPipeline(compositePipe); comp.setBindGroup(0, bgComposite); comp.draw(3); comp.end();
     device.queue.submit([enc.finish()]);
@@ -517,42 +569,42 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
 
   return {
     name: 'WEBGPU',
-    badge: 'PURE BLOOD BM3D • 4K CSM • GTAO • SPATIAL AUDIO',
-    tag: 'BM3D+PBR+BLOOM',
+    badge: 'PURE BLOOD v0.0.26 • WEBGPU DLSS-5 RCAS • CSM • PBR',
+    tag: 'WEBGPU+DLSS5',
     resize,
+    setPerf,
     render,
     swapMesh,
   };
 }
 
-function tryLockLandscape(forceFs = false) {
-  const isTouch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
-  if (forceFs || isTouch) {
-    try {
-      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
-        document.documentElement.requestFullscreen().catch(() => {});
-      }
-    } catch (_) {}
-    try {
-      if (screen.orientation && screen.orientation.lock) {
-        screen.orientation.lock('landscape').catch(() => {});
-      }
-    } catch (_) {}
-  }
-}
-
 async function boot() {
   const tBoot0 = performance.now();
-  const canvas = $('viewport');
+  let canvas = $('viewport');
   const minimap = $('minimap');
   const mctx = minimap.getContext('2d');
   const audio = new CinemaAudio();
-  const forceGL = new URLSearchParams(location.search).get('backend') === 'webgl2';
+  const qs = new URLSearchParams(location.search);
+  const forceGL = qs.get('backend') === 'webgl2';
+  const isMobile = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0 || window.innerWidth < 860;
+
+  let dlssIdx = isMobile ? 1 : 0; // Mobile starts on DLSS-5 BALANCED (locked 60 FPS), Desktop on DLSS-5 QUALITY!
+  const getPerfOpts = (idx) => {
+    const p = DLSS_PRESETS[idx] || DLSS_PRESETS[0];
+    return {
+      isMobile,
+      shadowRes: isMobile ? 1024 : 2048,
+      dprCap: isMobile ? p.dprMobile : p.dprDesk,
+      renderScale: p.scale,
+      sharpness: p.sharp,
+      enableAO: isMobile ? (idx === 3) : p.ao,
+    };
+  };
 
   // 1. ZERO-WATERFALL PARALLEL BOOT
-  const wasmResP = fetch('./surface.wasm?v=26');
+  const wasmResP = fetch('./surface.wasm?v=37');
   const wasmModP = WebAssembly.compileStreaming
-    ? WebAssembly.compileStreaming(wasmResP).catch(() => fetch('./surface.wasm?v=26').then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b)))
+    ? WebAssembly.compileStreaming(wasmResP).catch(() => fetch('./surface.wasm?v=37').then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b)))
     : wasmResP.then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b));
 
   const tryWebGPUDevice = async () => {
@@ -572,8 +624,8 @@ async function boot() {
   const [mod, device, wgslCode, postCode] = await Promise.all([
     wasmModP,
     tryWebGPUDevice(),
-    !forceGL && navigator.gpu ? fetch('./webgpu/shaders.wgsl?v=26').then((r) => r.text()) : Promise.resolve(''),
-    !forceGL && navigator.gpu ? fetch('./webgpu/post.wgsl?v=26').then((r) => r.text()) : Promise.resolve(''),
+    !forceGL && navigator.gpu ? fetch('./webgpu/shaders.wgsl?v=37').then((r) => r.text()) : Promise.resolve(''),
+    !forceGL && navigator.gpu ? fetch('./webgpu/post.wgsl?v=37').then((r) => r.text()) : Promise.resolve(''),
   ]);
 
   const imports = {};
@@ -594,7 +646,6 @@ async function boot() {
   const terrainFloats = new Float32Array(e.memory.buffer, tScratch.ptr, terrainVertCount * 9).slice();
   e.blood_free(tScratch.ptr, tScratch.count * 4);
 
-  // Instant Boot Fallback Meshes (10 floats/vert) built in Pure Blood (~10ms!)
   const vScratch = allocF32(10240 * 10);
   const idxScratch = allocF32(30000);
   const rawMeshes = [];
@@ -613,17 +664,25 @@ async function boot() {
 
   const onPbrReady = () => { window.__gm_pbrReadyMs = +(performance.now() - tBoot0).toFixed(1); };
 
+  const initPerf = getPerfOpts(dlssIdx);
   let gpu = null;
   if (device && wgslCode && postCode) {
     try {
-      gpu = await createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFloats, terrainVertCount, rawMeshes, onPbrReady);
+      gpu = await createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFloats, terrainVertCount, rawMeshes, onPbrReady, initPerf);
     } catch (wgErr) {
       console.warn('[THE GRAND MASQUERADE] WebGPU fallback -> WebGL2:', wgErr);
       gpu = null;
     }
   }
   if (!gpu) {
-    gpu = createWebGL2Backend(canvas, terrainFloats, terrainVertCount, rawMeshes, onPbrReady);
+    let glCanvas = canvas;
+    if (device) {
+      const fresh = canvas.cloneNode(false);
+      canvas.parentNode.replaceChild(fresh, canvas);
+      canvas = fresh;
+      glCanvas = fresh;
+    }
+    gpu = createWebGL2Backend(glCanvas, terrainFloats, terrainVertCount, rawMeshes, onPbrReady, initPerf);
   }
   if (!gpu) {
     $('blood-badge').textContent = 'GPU REQUIRED • ENABLE WEBGPU OR WEBGL2';
@@ -633,18 +692,17 @@ async function boot() {
   window.addEventListener('resize', () => gpu.resize());
   $('blood-badge').textContent = gpu.badge;
   window.__gm_backend = gpu.name;
+  window.__gm_dlss = DLSS_PRESETS[dlssIdx].label;
   window.__gm_meshesReady = 0;
 
-  // 2. NON-BLOCKING PURE BLOOD `BM3D` HIGH-POLY MESH STREAMER!
-  // Streams real Ferrari 458 (31K tris), 5-Spoke Wheels (7K tris), 11K-tri Rigged Soldier,
-  // Luxury SUV, Poly Haven Cliffs (8K tris) & Cafe Set (5K tris) and parses EVERY byte in Pure Blood WASM!
+  // 2. NON-BLOCKING PURE BLOOD BM3D HIGH-POLY MESH STREAMER
   (async () => {
     const rawCap = 640 * 1024;
     const vCapFloats = 32768 * 10;
     const iCapU32 = 120000;
     const rawPtr = e.blood_alloc(rawCap, 16) >>> 0;
-    const vPtr = e.blood_alloc(vCapFloats * 4, 16) >>> 0;
-    const iPtr = e.blood_alloc(iCapU32 * 4, 16) >>> 0;
+    const vPtr   = e.blood_alloc(vCapFloats * 4, 16) >>> 0;
+    const iPtr   = e.blood_alloc(iCapU32 * 4, 16) >>> 0;
     let ready = 0;
     await Promise.all(
       BMESH_STREAMS.map(async ({ meshId, url }) => {
@@ -659,7 +717,7 @@ async function boot() {
           const iCnt = Number(packed & 0xffffffffn);
           if (vCnt > 0 && iCnt > 0) {
             const verts = new Float32Array(e.memory.buffer, vPtr, vCnt * 10).slice();
-            const idx = new Uint32Array(e.memory.buffer, iPtr, iCnt).slice();
+            const idx   = new Uint32Array(e.memory.buffer, iPtr, iCnt).slice();
             gpu.swapMesh(meshId, verts, idx, iCnt);
             ready++;
             window.__gm_meshesReady = ready;
@@ -675,20 +733,17 @@ async function boot() {
     window.__gm_meshesReadyMs = +(performance.now() - tBoot0).toFixed(1);
   })();
 
-  // ── Input & PUBG-Minimal UI Wiring ────────────────────────────────────────
+  // ── Input & Gangstar Vegas / GTA 6 Controls State ─────────────────────────────
   const keys = {};
-  let joyX = 0;
-  let joyY = 0;
-  let pendingCamDx = 0;
-  let pendingCamDy = 0;
-  let firing = false;
-  let adsHold = false;
-  let touchNitro = false;
+  let joyX = 0, joyY = 0;
+  let pendingCamDx = 0, pendingCamDy = 0;
+  let firing = false, adsHold = false;
+  let touchGas = false, touchBrake = false, touchDrift = false, touchNitro = false, touchSprint = false;
   const compassCanvas = $('compass-canvas');
   const cctx = compassCanvas ? compassCanvas.getContext('2d') : null;
 
   const stat = (f) => e.gm3d_stat(handle, f);
-  const act = (cmd, arg = 0) => e.gm3d_action(handle, cmd, arg);
+  const act  = (cmd, arg = 0) => e.gm3d_action(handle, cmd, arg);
   window.__gm_act = act;
   window.__gm_stat = stat;
 
@@ -699,10 +754,9 @@ async function boot() {
     $('banner-sub').textContent = sub;
     b.classList.add('show');
     clearTimeout(showBanner._t);
-    showBanner._t = setTimeout(() => b.classList.remove('show'), 2800);
+    showBanner._t = setTimeout(() => b.classList.remove('show'), 2600);
   }
 
-  // Live Drive-and-Talk Subtitle Queue
   let subQueue = [];
   let subTimer = null;
   let subLastItem = null;
@@ -715,9 +769,9 @@ async function boot() {
   let swapBanterIdx = 0;
   let crashBanterIdx = 0;
   let cruiseBanterIdx = 0;
+  let npcChatIdx = 0;
   let lastCruiseBanterAt = performance.now();
 
-  // Live Character Voice Cast (Web Speech Synthesis — guarded by userActivation & mute!)
   function speakLine(spKey, text) {
     try {
       if (audio.muted || !('speechSynthesis' in window)) return;
@@ -748,6 +802,7 @@ async function boot() {
     clearTimeout(subTimer);
     playNextSubtitle();
   }
+
   function playNextSubtitle() {
     const bar = $('sub-bar');
     if (!subQueue.length) {
@@ -767,9 +822,7 @@ async function boot() {
     } else {
       prevEl.classList.add('hidden');
     }
-    $('sub-avatar').textContent = sp.init;
-    $('sub-avatar').style.background = sp.bg;
-    $('sub-avatar').style.borderColor = sp.color;
+    applyAvatar($('sub-avatar'), sp);
     $('sub-speaker').textContent = sp.label;
     $('sub-speaker').style.color = sp.color;
     $('sub-role').textContent = sp.role;
@@ -779,7 +832,7 @@ async function boot() {
     speakLine(item.sp, item.text);
     subLastItem = item;
     lastCruiseBanterAt = performance.now();
-    const ms = Math.max(3800, Math.min(6200, 2200 + item.text.length * 36));
+    const ms = Math.max(3600, Math.min(6000, 2100 + item.text.length * 35));
     subTimer = setTimeout(playNextSubtitle, ms);
   }
 
@@ -806,9 +859,7 @@ async function boot() {
     } else {
       prevEl.classList.add('hidden');
     }
-    $('cs-avatar').textContent = sp.init;
-    $('cs-avatar').style.background = sp.bg;
-    $('cs-avatar').style.borderColor = sp.color;
+    applyAvatar($('cs-avatar'), sp);
     $('cs-speaker').textContent = sp.label;
     $('cs-speaker').style.color = sp.color;
     $('cs-role').textContent = sp.role;
@@ -823,7 +874,7 @@ async function boot() {
         if (stat(8) === 1 && stat(30) === 1 && stat(37) === scId && stat(38) === shot) {
           renderCineTurn(scId, shot, ti + 1);
         }
-      }, 3400);
+      }, 3600);
     }
   }
 
@@ -901,19 +952,31 @@ async function boot() {
         closeModals();
         act(11, m.id);
         syncModeUI();
-        refreshHud();
+        refreshHud(true);
       };
       strip.appendChild(btn);
     }
   }
 
-  function refreshHud() {
+  // Dirty-checked HUD cache (zero wasted DOM mutations!)
+  const hudCache = {};
+  const setTxt = (id, val) => {
+    if (hudCache[id] !== val) {
+      hudCache[id] = val;
+      const el = $(id);
+      if (el) el.textContent = val;
+    }
+  };
+
+  function refreshHud(force = false) {
+    if (force) for (const k in hudCache) delete hudCache[k];
     const cash = stat(1);
     const hp = stat(2);
     const wanted = Math.max(1, Math.min(5, stat(3)));
     const wid = stat(4);
     const rid = stat(7);
     const inCar = stat(9) === 1;
+    const carKind = stat(10);
     const speedKmh = stat(11);
     const op = stat(12);
     const carProx = stat(21);
@@ -922,43 +985,54 @@ async function boot() {
     const sid = stat(32);
     const clues = countBits(stat(33));
     const interact = stat(34);
+    const nearNpc = stat(44);
 
-    $('hud-cash').textContent = `$${cash.toLocaleString()}`;
-    $('hud-stars').textContent = '★'.repeat(wanted) + '☆'.repeat(5 - wanted);
-    $('hud-hp-fill').style.width = `${Math.max(0, Math.min(100, (hp / 120) * 100))}%`;
-    $('hud-op').textContent = op === 0 ? 'TONY • ALI' : 'ALI • TONY';
-    $('hud-weapon').textContent = WEAPONS[wid]?.short || '9MM';
+    setTxt('hud-cash', `$${cash.toLocaleString()}`);
+    setTxt('hud-stars', '★'.repeat(wanted) + '☆'.repeat(5 - wanted));
+    const hpPct = `${Math.max(0, Math.min(100, (hp / 120) * 100)).toFixed(1)}%`;
+    if (hudCache._hp !== hpPct) { hudCache._hp = hpPct; $('hud-hp-fill').style.width = hpPct; }
+    setTxt('hud-op', op === 0 ? 'TONY • ALI' : 'ALI • TONY');
+    setTxt('hud-weapon', WEAPONS[wid]?.short || '9MM');
     const reg = REGIONS[rid] || REGIONS[0];
-    $('hud-region').textContent = inCar ? `${reg.name} • ${speedKmh} KM/H • G${audio.gear}` : reg.name;
+    setTxt('hud-region', reg.name);
+    setTxt('clue-pill', storyOn && mid < 10 ? `◆ ${clues}/7 CLUES • M${String(mid + 1).padStart(2, '0')}` : `◆ ${clues}/7 CLUES • FREE ROAM`);
 
-    // Brass Clues Dossier Pill
-    $('clue-pill').textContent = storyOn && mid < 10
-      ? `◆ ${clues}/7 CLUES • M${String(mid + 1).padStart(2, '0')}`
-      : `◆ ${clues}/7 CLUES • FREE ROAM`;
-
-    // Context [E] Story Interact Pill!
+    // Context [E] Story OR Living Street NPC Talk Pill!
     const iPill = $('interact-pill');
+    const talkBtn = $('btn-foot-talk');
+    let promptText = '';
     if (storyOn && interact > 0 && mid < STORY_MISSIONS.length) {
       const st = STORY_MISSIONS[mid].stages[sid];
-      const lbl = st?.prompt || (interact === 2 ? 'INSPECT EVIDENCE' : interact === 3 ? 'UPLOAD ARCHIVE' : 'SPEAK');
-      iPill.textContent = `[E] ${lbl}`;
+      promptText = `[E] ${st?.prompt || (interact === 2 ? 'INSPECT EVIDENCE' : interact === 3 ? 'UPLOAD ARCHIVE' : 'SPEAK')}`;
+    } else if (!inCar && nearNpc > 0) {
+      const cast = NPC_INTERACT_LINES[nearNpc];
+      promptText = cast ? `[E] TALK TO ${cast.name}` : '[E] TALK TO BEIRUT LOCAL';
+    }
+    if (promptText) {
+      setTxt('interact-pill', promptText);
       iPill.classList.remove('hidden');
+      if (talkBtn) talkBtn.classList.add('hot');
     } else {
       iPill.classList.add('hidden');
+      if (talkBtn) talkBtn.classList.remove('hot');
     }
 
-    // Crosshair hidden while driving & tightens cleanly during Over-The-Shoulder ADS!
+    // Gangstar Vegas Context Switch: On-Foot Pad vs Driving Pad + Digital Speedometer!
+    $('pad-foot').classList.toggle('hidden', inCar);
+    $('pad-drive').classList.toggle('hidden', !inCar);
+    $('speed-cluster').classList.toggle('hidden', !inCar);
+    if (inCar) {
+      setTxt('speed-val', String(speedKmh));
+      const slipNow = stat(26);
+      setTxt('speed-gear', slipNow > 28 ? `G${audio.gear} • DRIFT` : (touchNitro || keys['shift'] ? `G${audio.gear} • NITRO` : `GEAR ${audio.gear}`));
+      setTxt('speed-car', CAR_NAMES[carKind] || 'BEIRUT GT');
+    } else {
+      setTxt('btn-foot-car-lbl', carProx > 0 ? 'DRIVE' : 'CAR');
+    }
+
     const ch = $('crosshair');
     ch.classList.toggle('hidden', inCar);
     ch.classList.toggle('ads', !inCar && stat(25) > 25);
-    const fBtn = $('btn-touch-fire');
-    fBtn.classList.toggle('nitro', inCar);
-    $('fire-lbl').textContent = inCar ? 'NITRO' : 'FIRE';
-
-    // Context Car button ONLY appears when near a vehicle or driving!
-    const cBtn = $('btn-car-ctx');
-    cBtn.classList.toggle('hidden', carProx === 0);
-    if (carProx > 0) $('car-ctx-lbl').textContent = inCar ? 'EXIT' : 'DRIVE';
   }
 
   function renderMapModal() {
@@ -972,7 +1046,7 @@ async function boot() {
       btn.style.left = `${r.mx * 100}%`;
       btn.style.top = `${r.my * 100}%`;
       btn.innerHTML = `<span class="pin-dot" style="background:${r.accent}"></span><span>${r.name}</span>`;
-      btn.onclick = () => { closeModals(); act(5, r.id); syncModeUI(); refreshHud(); };
+      btn.onclick = () => { closeModals(); act(5, r.id); syncModeUI(); refreshHud(true); };
       wrap.appendChild(btn);
     }
   }
@@ -987,7 +1061,7 @@ async function boot() {
       const c = document.createElement('button');
       c.className = `armory-card ${wid === w.id ? 'equipped' : ''} ${unl ? '' : 'locked'}`;
       c.innerHTML = `<div class="w-num">#${w.id === 9 ? 0 : w.id + 1}</div><div class="w-name">${w.name}</div><div class="w-stats">DMG ${w.dmg}</div><div class="w-status">${wid === w.id ? '★ EQUIPPED' : unl ? 'EQUIP' : 'LOCKED'}</div>`;
-      c.onclick = () => { if (unl) { act(6, w.id); renderArmoryModal(); refreshHud(); } };
+      c.onclick = () => { if (unl) { act(6, w.id); renderArmoryModal(); refreshHud(true); } };
       grid.appendChild(c);
     }
   }
@@ -1006,16 +1080,48 @@ async function boot() {
 
   const toggleVehicle = () => {
     const res = act(4, 0);
-    showBanner(res > 0 ? CAR_NAMES[res - 1] : 'ON FOOT', res > 0 ? 'WASD / STICK DRIVE • SHIFT NITRO • SOLID COLLISION' : 'ON FOOT READY', '#38bdf8');
-    refreshHud();
+    showBanner(res > 0 ? CAR_NAMES[res - 1] : 'ON FOOT', res > 0 ? 'GAS / BRAKE • DRIFT • NITRO • SOLID COLLISION' : 'EXPLORE BEIRUT ON FOOT', '#38bdf8');
+    refreshHud(true);
   };
 
-  const doContextInteract = () => {
+  const summonFerrari = () => {
+    const res = act(16, 2);
+    showBanner(CAR_NAMES[res - 1] || 'FERRARI 458 CRIMSON GT', 'SUPERCAR DELIVERED TO TONY & ALI', '#f43f5e');
+    refreshHud(true);
+  };
+
+  const talkToNearbyNpc = () => {
+    // 1. Active Story Objective takes top priority!
     if (act(12, 0) === 1) {
-      refreshHud();
-      return;
+      refreshHud(true);
+      return true;
     }
-    toggleVehicle();
+    // 2. Named Lebanese Cast or Strolling Beirut Street Civilans!
+    const nid = stat(44);
+    if (nid > 0) {
+      const cast = NPC_INTERACT_LINES[nid];
+      if (cast) {
+        const lines = cast.sets[npcChatIdx++ % cast.sets.length];
+        pushSubtitles(lines);
+      } else {
+        const lines = STREET_CIVILIAN_CHATS[(nid + npcChatIdx++) % STREET_CIVILIAN_CHATS.length];
+        pushSubtitles(lines);
+      }
+      return true;
+    }
+    // 3. Even if nobody is right beside you, Tony & Ali chat with each other!
+    pushSubtitles(CRUISE_BANTER[cruiseBanterIdx++ % CRUISE_BANTER.length]);
+    return true;
+  };
+
+  const cycleDlss = () => {
+    dlssIdx = (dlssIdx + 1) % DLSS_PRESETS.length;
+    const opts = getPerfOpts(dlssIdx);
+    gpu.setPerf(opts);
+    const p = DLSS_PRESETS[dlssIdx];
+    window.__gm_dlss = p.label;
+    $('btn-q-dlss').textContent = `GRAPHICS: ${p.label}`;
+    showBanner(p.label, `INTERNAL ${Math.round(p.scale * 100)}% → RCAS SUPER-RESOLUTION`, '#38bdf8');
   };
 
   const advanceCinematic = () => {
@@ -1034,7 +1140,7 @@ async function boot() {
       act(3, 0);
     }
     syncModeUI();
-    refreshHud();
+    refreshHud(true);
   };
 
   const skipCinematic = () => {
@@ -1043,50 +1149,88 @@ async function boot() {
     if (stat(30) === 1) act(14, 0);
     else act(1, 0);
     syncModeUI();
-    refreshHud();
+    refreshHud(true);
   };
 
   const swapTonyAli = () => {
     const o = act(9, 0);
     showBanner(o === 0 ? 'TONY KHOURY' : 'ALI HADDAD', o === 0 ? 'LEAD DRIVER • ALI COVERING RIGHT FLANK' : 'FAST FLANKER • TONY RIDING SHOTGUN', o === 0 ? '#f8fafc' : '#4ade80');
     pushSubtitles(DUO_SWITCH_BANTER[swapBanterIdx++ % DUO_SWITCH_BANTER.length]);
-    refreshHud();
+    refreshHud(true);
   };
 
-  $('btn-force-landscape').onclick = () => tryLockLandscape(true);
-  $('btn-play-story').onclick = () => { audio.unlock(); tryLockLandscape(false); act(11, 0); syncModeUI(); refreshHud(); };
-  $('btn-free-roam').onclick = () => { audio.unlock(); tryLockLandscape(false); act(1, 0); syncModeUI(); refreshHud(); };
-  $('btn-cs-next').onclick = () => { audio.unlock(); advanceCinematic(); };
-  $('btn-cs-skip').onclick = () => { audio.unlock(); skipCinematic(); };
+  // UI Button Bindings
+  $('btn-play-story').onclick = () => { audio.unlock(); act(11, 0); syncModeUI(); refreshHud(true); };
+  $('btn-free-roam').onclick  = () => { audio.unlock(); act(1, 0);  syncModeUI(); refreshHud(true); };
+  $('btn-cs-next').onclick    = () => { audio.unlock(); advanceCinematic(); };
+  $('btn-cs-skip').onclick    = () => { audio.unlock(); skipCinematic(); };
 
-  $('radar-tap').onclick = () => toggleModal('map-modal');
-  $('weapon-tap').onclick = () => toggleModal('armory-modal');
-  $('clue-pill').onclick = () => toggleModal('dossier-modal');
-  $('interact-pill').onclick = (ev) => { ev.stopPropagation(); audio.unlock(); act(12, 0); refreshHud(); };
-  $('btn-fast-wp').onclick = () => { closeModals(); act(15, 0); showBanner('ARRIVED NEAR OBJECTIVE', 'FOLLOW GOLDEN BEACON', '#fbbf24'); refreshHud(); };
+  $('radar-tap').onclick     = () => toggleModal('map-modal');
+  $('weapon-tap').onclick    = () => toggleModal('armory-modal');
+  $('clue-pill').onclick     = () => toggleModal('dossier-modal');
+  $('interact-pill').onclick = (ev) => { ev.stopPropagation(); audio.unlock(); talkToNearbyNpc(); };
+  $('btn-fast-wp').onclick   = () => { closeModals(); act(15, 0); showBanner('ARRIVED NEAR OBJECTIVE', 'FOLLOW GOLDEN BEACON', '#fbbf24'); refreshHud(true); };
   $('btn-quick-menu').onclick = (ev) => { ev.stopPropagation(); $('quick-drawer').classList.toggle('hidden'); };
-  $('btn-q-swap').onclick = () => { closeModals(); audio.unlock(); swapTonyAli(); };
+  $('btn-q-dlss').textContent = `GRAPHICS: ${DLSS_PRESETS[dlssIdx].label}`;
+  $('btn-q-dlss').onclick    = () => { closeModals(); cycleDlss(); };
+  $('btn-q-swap').onclick    = () => { closeModals(); audio.unlock(); swapTonyAli(); };
+  $('btn-q-ferrari').onclick = () => { closeModals(); audio.unlock(); summonFerrari(); };
   $('btn-q-dossier').onclick = () => toggleModal('dossier-modal');
-  $('btn-q-map').onclick = () => toggleModal('map-modal');
-  $('btn-q-armory').onclick = () => toggleModal('armory-modal');
-  $('btn-q-time').onclick = () => { closeModals(); const p = act(8, 0); showBanner(TIME_NAMES[p] || 'SUNSET', 'ATMOSPHERE UPDATED', '#fbbf24'); };
-  $('btn-q-cam').onclick = () => {
-    closeModals();
+  $('btn-q-map').onclick     = () => toggleModal('map-modal');
+  $('btn-q-armory').onclick  = () => toggleModal('armory-modal');
+  $('btn-q-time').onclick    = () => { closeModals(); const p = act(8, 0); showBanner(TIME_NAMES[p] || 'SUNSET', 'ATMOSPHERE UPDATED', '#fbbf24'); };
+  const cycleCam = () => {
     const cm = act(10, 0);
     const inCar = stat(9) === 1;
     const names = inCar ? ['CINEMA DRIFT CHASE', 'TACTICAL WIDE CHASE', 'DRIVER HOOD CAM'] : ['3RD-PERSON CINEMA', 'OVER-THE-SHOULDER ADS', 'CLOSE ACTION CAM'];
     showBanner(names[cm] || 'CAMERA UPDATED', 'PRESS [V] TO CYCLE • RIGHT-CLICK ADS', '#38bdf8');
   };
-  $('btn-q-story').onclick = () => { closeModals(); act(11, 0); syncModeUI(); refreshHud(); };
-  $('btn-q-freeroam').onclick = () => { closeModals(); act(1, 0); syncModeUI(); refreshHud(); };
-  $('btn-q-audio').onclick = () => { audio.unlock(); const off = audio.toggleMute(); if (off) { try { window.speechSynthesis?.cancel(); } catch (_) {} } $('btn-q-audio').textContent = off ? 'AUDIO: OFF' : 'AUDIO: ON'; };
-  $('btn-unlock-all').onclick = () => { act(7, 0); renderArmoryModal(); refreshHud(); showBanner('ALL 10 WEAPONS UNLOCKED', 'RPG-7 EQUIPPED', '#4ade80'); };
-  $('btn-close-map').onclick = closeModals;
-  $('btn-close-armory').onclick = closeModals;
+  $('btn-q-cam').onclick      = () => { closeModals(); cycleCam(); };
+  $('btn-q-story').onclick    = () => { closeModals(); act(11, 0); syncModeUI(); refreshHud(true); };
+  $('btn-q-freeroam').onclick = () => { closeModals(); act(1, 0); syncModeUI(); refreshHud(true); };
+  $('btn-q-audio').onclick    = () => { audio.unlock(); const off = audio.toggleMute(); if (off) { try { window.speechSynthesis?.cancel(); } catch (_) {} } $('btn-q-audio').textContent = off ? 'AUDIO: OFF' : 'AUDIO: ON'; };
+  $('btn-unlock-all').onclick = () => { act(7, 0); renderArmoryModal(); refreshHud(true); showBanner('ALL 10 WEAPONS UNLOCKED', 'RPG-7 EQUIPPED', '#4ade80'); };
+  $('btn-close-map').onclick     = closeModals;
+  $('btn-close-armory').onclick  = closeModals;
   $('btn-close-dossier').onclick = closeModals;
-  $('btn-car-ctx').onclick = (ev) => { ev.stopPropagation(); audio.unlock(); toggleVehicle(); };
 
-  // Keyboard (Desktop)
+  // Hold-button helper (supports both Touch & Pointer reliably on iOS/Android/Desktop!)
+  function bindHold(el, onSet) {
+    if (!el) return;
+    const start = (ev) => { ev.preventDefault(); ev.stopPropagation(); audio.unlock(); onSet(true); el.classList.add('held'); };
+    const end   = (ev) => { ev.stopPropagation(); onSet(false); el.classList.remove('held'); };
+    el.addEventListener('touchstart', start, { passive: false });
+    el.addEventListener('touchend', end, { passive: false });
+    el.addEventListener('touchcancel', end, { passive: false });
+    el.addEventListener('pointerdown', (ev) => { if (ev.pointerType !== 'touch') start(ev); });
+    el.addEventListener('pointerup',   (ev) => { if (ev.pointerType !== 'touch') end(ev); });
+    el.addEventListener('pointerleave', (ev) => { if (ev.pointerType !== 'touch') end(ev); });
+    el.addEventListener('pointercancel', end);
+  }
+  function bindTap(el, fn) {
+    if (!el) return;
+    let lastTouch = 0;
+    el.addEventListener('touchstart', (ev) => { ev.preventDefault(); ev.stopPropagation(); lastTouch = performance.now(); audio.unlock(); fn(); }, { passive: false });
+    el.addEventListener('click', (ev) => { ev.stopPropagation(); if (performance.now() - lastTouch < 400) return; audio.unlock(); fn(); });
+  }
+
+  // On-Foot Gangstar Vegas Buttons
+  bindHold($('btn-foot-fire'),   (v) => { firing = v; });
+  bindHold($('btn-foot-ads'),    (v) => { adsHold = v; });
+  bindHold($('btn-foot-sprint'), (v) => { touchSprint = v; });
+  bindTap($('btn-foot-talk'),    () => talkToNearbyNpc());
+  bindTap($('btn-foot-car'),     () => toggleVehicle());
+  bindTap($('btn-foot-swap'),    () => swapTonyAli());
+
+  // Driving Gangstar Vegas Pedals & Buttons
+  bindHold($('btn-drv-gas'),   (v) => { touchGas = v; });
+  bindHold($('btn-drv-brake'), (v) => { touchBrake = v; });
+  bindHold($('btn-drv-drift'), (v) => { touchDrift = v; });
+  bindHold($('btn-drv-nitro'), (v) => { touchNitro = v; });
+  bindTap($('btn-drv-exit'),   () => toggleVehicle());
+  bindTap($('btn-drv-cam'),    () => cycleCam());
+
+  // Desktop Keyboard Controls
   window.addEventListener('keydown', (ev) => {
     const k = ev.key.toLowerCase();
     keys[k] = true;
@@ -1095,99 +1239,124 @@ async function boot() {
     if (m === 1 && (k === ' ' || k === 'enter')) { advanceCinematic(); return; }
     if (m === 1 && k === 'escape') { skipCinematic(); return; }
     if (m !== 2) return;
-    if (k === 'e') doContextInteract();
+    if (k === 'e') talkToNearbyNpc();
+    else if (k === 'f') toggleVehicle();
+    else if (k === 'g') summonFerrari();
     else if (k === 'tab') { ev.preventDefault(); swapTonyAli(); }
     else if (k === 'j') toggleModal('dossier-modal');
     else if (k === 'm') toggleModal('map-modal');
     else if (k === 'b') toggleModal('armory-modal');
     else if (k === 't') $('btn-q-time').click();
-    else if (k === 'v') $('btn-q-cam').click();
-    else if (k >= '1' && k <= '9') { act(6, parseInt(k, 10) - 1); refreshHud(); }
-    else if (k === '0') { act(6, 9); refreshHud(); }
+    else if (k === 'v') cycleCam();
+    else if (k === 'u') cycleDlss();
+    else if (k >= '1' && k <= '9') { act(6, parseInt(k, 10) - 1); refreshHud(true); }
+    else if (k === '0') { act(6, 9); refreshHud(true); }
   });
   window.addEventListener('keyup', (ev) => { keys[ev.key.toLowerCase()] = false; });
 
-  // ── PUBG-Style Invisible Left Floating Thumbstick + Right Free-Look Camera ──
-  const joyZone = $('joy-zone');
-  const lookZone = $('look-zone');
-  const floatJoy = $('float-joy');
+  // ── Bulletproof Dual Native-Touch + Pointer Floating Left Thumbstick + Right Free-Look ──
+  const joyZone   = $('joy-zone');
+  const lookZone  = $('look-zone');
+  const floatJoy  = $('float-joy');
   const floatKnob = $('float-knob');
-  let joyPid = null, joyOriginX = 0, joyOriginY = 0;
-  let lookPid = null, lookLastX = 0, lookLastY = 0;
+  let joyId = null, joyOriginX = 0, joyOriginY = 0;
+  let lookId = null, lookLastX = 0, lookLastY = 0;
 
-  joyZone.addEventListener('pointerdown', (ev) => {
+  const startJoy = (id, x, y) => {
     audio.unlock();
     $('quick-drawer').classList.add('hidden');
-    if (stat(8) !== 2 || joyPid !== null) return;
-    joyPid = ev.pointerId;
-    joyOriginX = ev.clientX;
-    joyOriginY = ev.clientY;
-    floatJoy.style.left = `${joyOriginX}px`;
-    floatJoy.style.top = `${joyOriginY}px`;
+    if (stat(8) !== 2 || joyId !== null) return;
+    joyId = id;
+    joyOriginX = x;
+    joyOriginY = y;
+    floatJoy.style.left = `${x}px`;
+    floatJoy.style.top  = `${y}px`;
     floatKnob.style.transform = '';
     floatJoy.classList.add('active');
-    try { joyZone.setPointerCapture(ev.pointerId); } catch (_) {}
-  });
-  joyZone.addEventListener('pointermove', (ev) => {
-    if (ev.pointerId !== joyPid) return;
-    const dx = (ev.clientX - joyOriginX) / 42;
-    const dy = (ev.clientY - joyOriginY) / 42;
+  };
+  const moveJoy = (id, x, y) => {
+    if (id !== joyId) return;
+    const dx = (x - joyOriginX) / 44;
+    const dy = (y - joyOriginY) / 44;
     const m = Math.hypot(dx, dy);
     joyX = m > 1 ? dx / m : dx;
     joyY = m > 1 ? dy / m : dy;
-    floatKnob.style.transform = `translate(${joyX * 32}px, ${joyY * 32}px)`;
-  });
-  const endJoy = (ev) => {
-    if (ev.pointerId !== joyPid) return;
-    joyPid = null;
+    floatKnob.style.transform = `translate(${joyX * 34}px, ${joyY * 34}px)`;
+  };
+  const stopJoy = (id) => {
+    if (id !== joyId) return;
+    joyId = null;
     joyX = 0;
     joyY = 0;
     floatJoy.classList.remove('active');
     floatKnob.style.transform = '';
   };
-  joyZone.addEventListener('pointerup', endJoy);
-  joyZone.addEventListener('pointercancel', endJoy);
 
-  lookZone.addEventListener('pointerdown', (ev) => {
+  joyZone.addEventListener('touchstart', (ev) => {
+    ev.preventDefault();
+    for (const t of ev.changedTouches) startJoy(`t${t.identifier}`, t.clientX, t.clientY);
+  }, { passive: false });
+  joyZone.addEventListener('touchmove', (ev) => {
+    ev.preventDefault();
+    for (const t of ev.changedTouches) moveJoy(`t${t.identifier}`, t.clientX, t.clientY);
+  }, { passive: false });
+  const endTouchJoy = (ev) => { for (const t of ev.changedTouches) stopJoy(`t${t.identifier}`); };
+  joyZone.addEventListener('touchend', endTouchJoy, { passive: false });
+  joyZone.addEventListener('touchcancel', endTouchJoy, { passive: false });
+  joyZone.addEventListener('pointerdown', (ev) => {
+    if (ev.pointerType === 'touch') return;
+    startJoy(`p${ev.pointerId}`, ev.clientX, ev.clientY);
+    try { joyZone.setPointerCapture(ev.pointerId); } catch (_) {}
+  });
+  joyZone.addEventListener('pointermove', (ev) => { if (ev.pointerType !== 'touch') moveJoy(`p${ev.pointerId}`, ev.clientX, ev.clientY); });
+  joyZone.addEventListener('pointerup',   (ev) => { if (ev.pointerType !== 'touch') stopJoy(`p${ev.pointerId}`); });
+  joyZone.addEventListener('pointercancel', (ev) => { if (ev.pointerType !== 'touch') stopJoy(`p${ev.pointerId}`); });
+
+  const startLook = (id, x, y, isMouse, btn) => {
     audio.unlock();
     $('quick-drawer').classList.add('hidden');
-    if (stat(8) !== 2 || lookPid !== null) return;
-    lookPid = ev.pointerId;
-    lookLastX = ev.clientX;
-    lookLastY = ev.clientY;
-    if (ev.pointerType === 'mouse' && ev.button === 2 && stat(9) === 0) adsHold = true;
-    else if (ev.pointerType === 'mouse' && ev.button === 0 && stat(9) === 0) firing = true;
+    if (stat(8) !== 2 || lookId !== null) return;
+    lookId = id;
+    lookLastX = x;
+    lookLastY = y;
+    if (isMouse && btn === 2 && stat(9) === 0) adsHold = true;
+    else if (isMouse && btn === 0 && stat(9) === 0) firing = true;
+  };
+  const moveLook = (id, x, y) => {
+    if (id !== lookId) return;
+    pendingCamDx += (x - lookLastX) * 0.0048;
+    pendingCamDy += (y - lookLastY) * 0.0034;
+    lookLastX = x;
+    lookLastY = y;
+  };
+  const stopLook = (id, isMouse) => {
+    if (id !== lookId) return;
+    lookId = null;
+    if (isMouse) { firing = false; adsHold = false; }
+  };
+
+  lookZone.addEventListener('touchstart', (ev) => {
+    ev.preventDefault();
+    for (const t of ev.changedTouches) startLook(`t${t.identifier}`, t.clientX, t.clientY, false, 0);
+  }, { passive: false });
+  lookZone.addEventListener('touchmove', (ev) => {
+    ev.preventDefault();
+    for (const t of ev.changedTouches) moveLook(`t${t.identifier}`, t.clientX, t.clientY);
+  }, { passive: false });
+  const endTouchLook = (ev) => { for (const t of ev.changedTouches) stopLook(`t${t.identifier}`, false); };
+  lookZone.addEventListener('touchend', endTouchLook, { passive: false });
+  lookZone.addEventListener('touchcancel', endTouchLook, { passive: false });
+  lookZone.addEventListener('pointerdown', (ev) => {
+    if (ev.pointerType === 'touch') return;
+    startLook(`p${ev.pointerId}`, ev.clientX, ev.clientY, ev.pointerType === 'mouse', ev.button);
     try { lookZone.setPointerCapture(ev.pointerId); } catch (_) {}
   });
-  lookZone.addEventListener('pointermove', (ev) => {
-    if (ev.pointerId !== lookPid) return;
-    pendingCamDx += (ev.clientX - lookLastX) * 0.0046;
-    pendingCamDy += (ev.clientY - lookLastY) * 0.0032;
-    lookLastX = ev.clientX;
-    lookLastY = ev.clientY;
-  });
-  const endLook = (ev) => {
-    if (ev.pointerId !== lookPid) return;
-    lookPid = null;
-    if (ev.pointerType === 'mouse') { firing = false; adsHold = false; }
-  };
-  lookZone.addEventListener('pointerup', endLook);
-  lookZone.addEventListener('pointercancel', endLook);
+  lookZone.addEventListener('pointermove', (ev) => { if (ev.pointerType !== 'touch') moveLook(`p${ev.pointerId}`, ev.clientX, ev.clientY); });
+  lookZone.addEventListener('pointerup',   (ev) => { if (ev.pointerType !== 'touch') stopLook(`p${ev.pointerId}`, ev.pointerType === 'mouse'); });
+  lookZone.addEventListener('pointercancel', (ev) => { if (ev.pointerType !== 'touch') stopLook(`p${ev.pointerId}`, ev.pointerType === 'mouse'); });
   canvas.addEventListener('contextmenu', (ev) => ev.preventDefault());
 
-  // Fire / Nitro Circular Right-Thumb Button
-  const fireBtn = $('btn-touch-fire');
-  fireBtn.addEventListener('pointerdown', (ev) => {
-    ev.stopPropagation();
-    audio.unlock();
-    if (stat(9) === 1) touchNitro = true; else firing = true;
-    try { fireBtn.setPointerCapture(ev.pointerId); } catch (_) {}
-  });
-  const endFire = () => { firing = false; touchNitro = false; };
-  fireBtn.addEventListener('pointerup', endFire);
-  fireBtn.addEventListener('pointercancel', endFire);
-
-  // ── Live Rotating GPS Minimap ─────────────────────────────────────────────
+  // ── GTA / Gangstar Vegas Live Rotating GPS Minimap (Roads + GPS Route + Cars + NPCs) ──
   const coastX = (z) => -155 + z * -0.055 + Math.sin(z * 0.0042) * 34 + Math.cos(z * 0.011) * 14;
   function drawMinimap() {
     const w = minimap.width, h = minimap.height;
@@ -1195,15 +1364,18 @@ async function boot() {
     const px = stat(18), pz = stat(19), rot = stat(20) * 0.001;
     const cs = Math.cos(rot), sn = Math.sin(rot);
     const toM = (wx, wz) => {
-      const dx = (wx - px) * 0.24, dz = (wz - pz) * 0.24;
+      const dx = (wx - px) * 0.25, dz = (wz - pz) * 0.25;
       return [cx + (dx * cs - dz * sn), cy + (dx * sn + dz * cs)];
     };
 
-    mctx.fillStyle = '#071b2e';
+    // Deep Mediterranean sea
+    mctx.fillStyle = '#061a2e';
     mctx.fillRect(0, 0, w, h);
-    mctx.fillStyle = '#1b2230';
+
+    // Lebanon landmass
+    mctx.fillStyle = '#182030';
     mctx.beginPath();
-    for (let z = -1020; z <= 860; z += 70) {
+    for (let z = -1020; z <= 860; z += 60) {
       const [mx, my] = toM(coastX(z), z);
       if (z === -1020) mctx.moveTo(mx, my); else mctx.lineTo(mx, my);
     }
@@ -1211,30 +1383,73 @@ async function boot() {
     const [e3, e4] = toM(900, -1020);
     mctx.lineTo(e1, e2); mctx.lineTo(e3, e4); mctx.closePath(); mctx.fill();
 
+    // Coastal Highway & Beirut Corniche Boulevard Road Network!
+    mctx.strokeStyle = '#334155';
+    mctx.lineWidth = 4.5;
+    mctx.beginPath();
+    for (let z = -900; z <= 780; z += 45) {
+      const [mx, my] = toM(coastX(z) + 34, z);
+      if (z === -900) mctx.moveTo(mx, my); else mctx.lineTo(mx, my);
+    }
+    mctx.stroke();
+
+    // Inland mountain highway (Beirut -> Zahle -> Baalbek)
+    mctx.lineWidth = 3;
+    mctx.beginPath();
+    const [b0x, b0y] = toM(-90, 20);
+    const [z0x, z0y] = toM(255, 15);
+    const [bkx, bky] = toM(465, -268);
+    mctx.moveTo(b0x, b0y); mctx.lineTo(z0x, z0y); mctx.lineTo(bkx, bky);
+    mctx.stroke();
+
+    // Active Golden GPS Route Line from Player to Objective!
+    const ox = stat(22), oz = stat(23);
+    const [omx, omy] = toM(ox, oz);
+    mctx.strokeStyle = 'rgba(251, 191, 36, 0.72)';
+    mctx.lineWidth = 2.2;
+    mctx.setLineDash([4, 3]);
+    mctx.beginPath();
+    mctx.moveTo(cx, cy);
+    mctx.lineTo(omx, omy);
+    mctx.stroke();
+    mctx.setLineDash([]);
+
     const aliveEnemies = e.gm3d_copy_minimap(handle, mScratch.ptr, mScratch.count) >>> 0;
     const mView = new Float32Array(e.memory.buffer, mScratch.ptr, 30 + aliveEnemies * 3);
 
+    // Drivable Cars (Cyan squares)
     mctx.fillStyle = '#38bdf8';
     for (let i = 0; i < 15; i++) {
       const [mx, my] = toM(mView[i * 2], mView[i * 2 + 1]);
-      mctx.fillRect(mx - 2, my - 2, 4, 4);
+      mctx.fillRect(mx - 2.2, my - 2.2, 4.4, 4.4);
     }
+
+    // Named Story Cast Pins (Warm Green Dots)
+    const castPts = [[-130.5, 50.8], [-131.2, 53.6], [-82.0, -110.0], [-48.0, -218.0], [-146.5, 374.2]];
+    mctx.fillStyle = '#4ade80';
+    for (const [nx, nz] of castPts) {
+      const [mx, my] = toM(nx, nz);
+      mctx.beginPath(); mctx.arc(mx, my, 2.5, 0, Math.PI * 2); mctx.fill();
+    }
+
+    // Hostiles & Boss
     for (let i = 0; i < aliveEnemies; i++) {
       const base = 30 + i * 3;
       const [mx, my] = toM(mView[base], mView[base + 1]);
       mctx.fillStyle = mView[base + 2] > 0.5 ? '#ff1e45' : '#f87171';
-      mctx.beginPath(); mctx.arc(mx, my, mView[base + 2] > 0.5 ? 4.4 : 2.4, 0, Math.PI * 2); mctx.fill();
+      mctx.beginPath(); mctx.arc(mx, my, mView[base + 2] > 0.5 ? 4.4 : 2.5, 0, Math.PI * 2); mctx.fill();
     }
-    // Golden Objective Beacon diamond on Radar!
-    const [omx, omy] = toM(stat(22), stat(23));
+
+    // Clamped Golden Objective Waypoint Diamond
     const odx = omx - cx, ody = omy - cy, od = Math.hypot(odx, ody);
     const cl = od > cx - 8 ? (cx - 8) / od : 1;
     const gx = cx + odx * cl, gy = cy + ody * cl;
     mctx.fillStyle = '#fbbf24';
-    mctx.beginPath(); mctx.moveTo(gx, gy - 5); mctx.lineTo(gx + 4.5, gy); mctx.lineTo(gx, gy + 5); mctx.lineTo(gx - 4.5, gy); mctx.closePath(); mctx.fill();
+    mctx.beginPath(); mctx.moveTo(gx, gy - 5.5); mctx.lineTo(gx + 5, gy); mctx.lineTo(gx, gy + 5.5); mctx.lineTo(gx - 5, gy); mctx.closePath(); mctx.fill();
 
-    mctx.fillStyle = '#fff';
-    mctx.beginPath(); mctx.moveTo(cx, cy - 6); mctx.lineTo(cx + 4.5, cy + 5); mctx.lineTo(cx, cy + 2.5); mctx.lineTo(cx - 4.5, cy + 5); mctx.closePath(); mctx.fill();
+    // Player Chevron
+    mctx.fillStyle = '#ffffff';
+    mctx.beginPath(); mctx.moveTo(cx, cy - 6.5); mctx.lineTo(cx + 4.8, cy + 5.2); mctx.lineTo(cx, cy + 2.4); mctx.lineTo(cx - 4.8, cy + 5.2); mctx.closePath(); mctx.fill();
   }
 
   function drawCompass() {
@@ -1282,6 +1497,7 @@ async function boot() {
     cctx.closePath(); cctx.fill();
     cctx.fillStyle = '#ffffff';
     cctx.fillRect(w * 0.5 - 0.75, 0, 1.5, 6);
+
     const storyOn = stat(30) === 1;
     const mid = stat(31);
     const sid = stat(32);
@@ -1290,17 +1506,17 @@ async function boot() {
       const st = m.stages[sid] || m.stages[0];
       const objKind = stat(36);
       const left = stat(35);
-      const tag = objKind === 3 ? `${left} HOSTILES LEFT` : `${dist}M`;
-      $('hud-obj').textContent = `◆ M${String(mid + 1).padStart(2, '0')} (${tag}) • ${st.obj.toUpperCase()}`;
+      const tag = objKind === 3 ? `${left} HOSTILES` : `${dist}M`;
+      setTxt('hud-obj', `◆ M${String(mid + 1).padStart(2, '0')} (${tag}) • ${st.obj.toUpperCase()}`);
     } else {
       const reg = REGIONS[stat(7)] || REGIONS[0];
-      $('hud-obj').textContent = `◆ ${dist}M • ${reg.name}`;
+      setTxt('hud-obj', `◆ ${dist}M • ${reg.name}`);
     }
   }
 
-  // ── 60/120+ FPS Pure Blood WASM + Raw Native GPU Loop ─────────────────────
+  // ── 60/120+ FPS Pure Blood v0.0.26 WASM + DLSS-5 Native GPU Loop ──────────────
   let lastNow = performance.now();
-  let fpsFrames = 0, fpsAccumMs = 0, hudTick = 0;
+  let fpsFrames = 0, fpsAccumMs = 0, hudTick = 0, lowFpsStreak = 0;
   const meshOff = new Uint32Array(NUM_MESHES);
   const meshCnt = new Uint32Array(NUM_MESHES);
 
@@ -1310,18 +1526,23 @@ async function boot() {
     lastNow = now;
     const dt = Math.min(0.05, Math.max(0.001, dtMs * 0.001));
 
+    const inCarNow = stat(9) === 1;
     const kMask =
-      ((keys['w'] || keys['arrowup']) ? 1 : 0) |
-      ((keys['s'] || keys['arrowdown']) ? 2 : 0) |
+      ((keys['w'] || keys['arrowup'] || (inCarNow && touchGas)) ? 1 : 0) |
+      ((keys['s'] || keys['arrowdown'] || (inCarNow && touchBrake)) ? 2 : 0) |
       ((keys['a'] || keys['arrowleft']) ? 4 : 0) |
       ((keys['d'] || keys['arrowright']) ? 8 : 0) |
-      ((keys['shift'] || touchNitro) ? 16 : 0) |
-      ((adsHold || keys['q']) ? 32 : 0);
+      ((keys['shift'] || touchNitro || touchSprint) ? 16 : 0) |
+      ((adsHold || keys['q']) ? 32 : 0) |
+      ((inCarNow && (keys[' '] || touchDrift)) ? 64 : 0);
+
+    const effJoyY = (inCarNow && (touchGas || touchBrake)) ? 0 : joyY;
+    const fireNow = (!inCarNow && (firing || keys[' '])) ? 1 : 0;
 
     const instCount = e.gm3d_step(
-      handle, dt, kMask, joyX, joyY, pendingCamDx, pendingCamDy,
+      handle, dt, kMask, joyX, effJoyY, pendingCamDx, pendingCamDy,
       canvas.width / Math.max(1, canvas.height),
-      (firing || keys[' '] || keys['f']) ? 1 : 0
+      fireNow
     ) >>> 0;
     pendingCamDx = 0;
     pendingCamDy = 0;
@@ -1329,12 +1550,16 @@ async function boot() {
     e.gm3d_copy_uniforms(handle, uScratch.ptr, uScratch.count);
     e.gm3d_copy_instances(handle, iScratch.ptr, iScratch.count);
     const uniformView = new Float32Array(e.memory.buffer, uScratch.ptr, 224);
-    const instView = new Float32Array(e.memory.buffer, iScratch.ptr, Math.max(1, instCount) * 12);
+    const instView    = new Float32Array(e.memory.buffer, iScratch.ptr, Math.max(1, instCount) * 12);
     for (let m = 0; m < NUM_MESHES; m++) {
       meshOff[m] = e.gm3d_mesh_offset(handle, m) >>> 0;
       meshCnt[m] = e.gm3d_mesh_count(handle, m) >>> 0;
     }
-    gpu.render(uniformView, instView, instCount, meshOff, meshCnt, now);
+
+    // Speed-Reactive Radial Motion Blur (kicks in smoothly > 95 km/h or on Nitro!)
+    const spdKmh = stat(11);
+    const speedBlur = inCarNow ? Math.min(1.0, Math.max(0.0, (spdKmh - 88) / 140) + ((keys['shift'] || touchNitro) && spdKmh > 40 ? 0.35 : 0)) : 0.0;
+    gpu.render(uniformView, instView, instCount, meshOff, meshCnt, now, speedBlur);
 
     const sfx = stat(15);
     if (sfx) {
@@ -1350,7 +1575,6 @@ async function boot() {
       if (sfx & 31) audio.playWeapon(stat(4));
     }
 
-    // Live Story Mode Event Sync (Cinematic auto-cuts, Stage Subtitles, Clue Popups & MISSION PASSED!)
     const curMode = stat(8);
     if (curMode === 1) {
       const ck = `${stat(30)}:${stat(37)}:${stat(38)}:${stat(14)}`;
@@ -1358,7 +1582,7 @@ async function boot() {
     } else if (lastCineKey) {
       lastCineKey = '';
       syncModeUI();
-      refreshHud();
+      refreshHud(true);
     }
 
     const clueBit = stat(40);
@@ -1380,15 +1604,16 @@ async function boot() {
         const m = STORY_MISSIONS[mid];
         const st = m?.stages[sid];
         if (st && st.lines) pushSubtitles(st.lines);
-        refreshHud();
+        refreshHud(true);
       }
     }
+
     const envCode = stat(29);
     audio.updateSpatial(
       dt,
-      stat(9) === 1,
+      inCarNow,
       stat(10),
-      stat(11),
+      spdKmh,
       !!(keys['shift'] || touchNitro),
       stat(26) * 0.01,
       stat(27) === 1,
@@ -1398,7 +1623,6 @@ async function boot() {
     );
     window.__gm_audioState = audio.state;
 
-    // Live Reactive Tony <-> Ali Banter on Solid Crashes & Lebanon Road Trips!
     const curCrashes = stat(43);
     if (curCrashes > lastCrashCount) {
       lastCrashCount = curCrashes;
@@ -1407,7 +1631,7 @@ async function boot() {
         pushSubtitles(CRASH_BANTER[crashBanterIdx++ % CRASH_BANTER.length]);
       }
     }
-    if (curMode === 2 && !$('sub-bar').classList.contains('show') && (now - lastCruiseBanterAt) > 28000) {
+    if (curMode === 2 && !$('sub-bar').classList.contains('show') && (now - lastCruiseBanterAt) > 30000) {
       lastCruiseBanterAt = now;
       pushSubtitles(CRUISE_BANTER[cruiseBanterIdx++ % CRUISE_BANTER.length]);
     }
@@ -1422,23 +1646,38 @@ async function boot() {
       else if (bCode === 4) showBanner('WASTED', 'RESPAWNED AT BEIRUT CORNICHE', '#f43f5e');
     }
 
-    if ((++hudTick & 3) === 0 && stat(8) === 2) {
-      refreshHud();
+    if ((++hudTick & 3) === 0 && curMode === 2) {
+      refreshHud(false);
       drawMinimap();
       drawCompass();
     }
 
     fpsFrames++;
     fpsAccumMs += dtMs;
-    if (fpsAccumMs >= 500) {
-      window.__gm_fps = Math.round((fpsFrames * 1000) / fpsAccumMs);
+    if (fpsAccumMs >= 600) {
+      const fps = Math.round((fpsFrames * 1000) / fpsAccumMs);
+      window.__gm_fps = fps;
+      setTxt('hud-perf', `${fps} FPS • ${DLSS_PRESETS[dlssIdx].short}`);
+      // Auto-DLSS FPS Guard: if rolling FPS stays < 40 on mobile/low GPU, step down render scale cleanly!
+      if (curMode === 2 && fps > 5 && fps < 38 && dlssIdx < 2) {
+        lowFpsStreak++;
+        if (lowFpsStreak >= 4) {
+          lowFpsStreak = 0;
+          dlssIdx++;
+          gpu.setPerf(getPerfOpts(dlssIdx));
+          window.__gm_dlss = DLSS_PRESETS[dlssIdx].label;
+          $('btn-q-dlss').textContent = `GRAPHICS: ${DLSS_PRESETS[dlssIdx].label}`;
+        }
+      } else {
+        lowFpsStreak = 0;
+      }
       fpsFrames = 0;
       fpsAccumMs = 0;
     }
   }
 
   syncModeUI();
-  refreshHud();
+  refreshHud(true);
   window.__gm_bootMs = +(performance.now() - tBoot0).toFixed(1);
   frame(performance.now());
 }

@@ -657,13 +657,20 @@ void main() {
   } else if (submat == 7) {
     float h_layer = (mid == 21) ? 8.0 : ((mid == 22) ? 9.0 : 6.0);
     vec3 stex = pow(max(texture(u_pbr_diff, vec3(v_uv, h_layer)).rgb, vec3(0.001)), vec3(2.2));
+    vec3 Vh = normalize(u_cam_pos.xyz - v_wp);
+    vec3 Lh = normalize(u_sun_dir.xyz);
+    float rimh = pow(1.0 - max(dot(N, Vh), 0.0), 2.8);
     if (vcol.b > 0.65) {
-      albedo = stex; rough = 0.56; metal = 0.0;
+      albedo = stex * 1.06; rough = 0.45; metal = 0.0;
+      float ndlh = dot(N, Lh);
+      float sssb = smoothstep(-0.42, 0.35, ndlh) * (1.0 - smoothstep(0.15, 0.85, ndlh));
+      emissive = vec3(1.0, 0.44, 0.24) * albedo * sun_color_hdr() * (0.20 * sssb) + fog_color_hdr() * albedo * (0.24 * rimh);
     } else if (vcol.b < 0.08) {
       vec3 outfit = pow(max(v_col, vec3(0.04)), vec3(2.0));
-      albedo = stex * (vec3(0.10) + outfit * 1.55); rough = 0.84; metal = 0.0;
+      albedo = stex * (vec3(0.12) + outfit * 1.58); rough = 0.78; metal = 0.02;
+      emissive = fog_color_hdr() * albedo * (0.14 * rimh);
     } else {
-      albedo = stex * vec3(0.14, 0.16, 0.22); rough = 0.88; metal = 0.0;
+      albedo = stex * vec3(0.15, 0.17, 0.23); rough = 0.84; metal = 0.0;
     }
   } else if (submat == 8) {
     vec3 Vw = normalize(u_cam_pos.xyz - v_wp);
@@ -823,7 +830,7 @@ void main() {
 }`,
 };
 
-export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, rawMeshes, onPbrReady) {
+export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, rawMeshes, onPbrReady, perfOpts = {}) {
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
   if (!gl) return null;
 
@@ -868,7 +875,7 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
   gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, ubo);
   gl.bufferData(gl.UNIFORM_BUFFER, 224 * 4, gl.DYNAMIC_DRAW);
 
-  const SH_RES = 1024;
+  const SH_RES = perfOpts.shadowRes || 1024;
   const shadowTex = gl.createTexture();
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, shadowTex);
@@ -937,9 +944,9 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
 
   const wave1 = [
     uploadLayer('./assets/pbr/sky_sunset.jpg', 4, skyTex, 0, 2048, 1024),
-    uploadLayer('./assets/pbr/mat6_diff.jpg?v=25', 1, diffTex, 6, 512, 512),
-    uploadLayer('./assets/pbr/mat8_diff.jpg?v=25', 1, diffTex, 8, 512, 512),
-    uploadLayer('./assets/pbr/mat9_diff.jpg?v=25', 1, diffTex, 9, 512, 512),
+    uploadLayer('./assets/pbr/mat6_diff.jpg?v=37', 1, diffTex, 6, 512, 512),
+    uploadLayer('./assets/pbr/mat8_diff.jpg?v=37', 1, diffTex, 8, 512, 512),
+    uploadLayer('./assets/pbr/mat9_diff.jpg?v=37', 1, diffTex, 9, 512, 512),
     ...[0, 1, 3, 4].flatMap((k) => [
       uploadLayer(`./assets/pbr/mat${k}_diff.jpg`, 1, diffTex, k, 512, 512),
       uploadLayer(`./assets/pbr/mat${k}_nor.jpg`, 2, norTex, k, 512, 512),
@@ -1011,14 +1018,21 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
     }
   };
 
+  let dprCap = perfOpts.dprCap || 1.35;
+  let resScale = perfOpts.renderScale || 1.0;
   const resize = () => {
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const dpr = Math.min(window.devicePixelRatio || 1, dprCap) * resScale;
     const w = Math.max(2, Math.floor(window.innerWidth * dpr));
     const h = Math.max(2, Math.floor(window.innerHeight * dpr));
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
     }
+  };
+  const setPerf = (opts = {}) => {
+    if (typeof opts.dprCap === 'number') dprCap = opts.dprCap;
+    if (typeof opts.renderScale === 'number') resScale = opts.renderScale;
+    resize();
   };
   resize();
 
@@ -1100,9 +1114,10 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
 
   return {
     name: 'WEBGL2',
-    badge: 'PURE BLOOD BM3D 13-MESH PBR • NATIVE WEBGL2 GPU',
+    badge: 'PURE BLOOD 3D • PBR + CSM SHADOWS (WEBGL2)',
     tag: 'BM3D+PBR (WEBGL2)',
     resize,
+    setPerf,
     render,
     swapMesh,
   };

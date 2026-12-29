@@ -1,601 +1,590 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-<meta name="apple-mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<meta name="mobile-web-app-capable" content="yes" />
-<meta name="theme-color" content="#110d0b" />
-<title>THE GRAND MASQUERADE — Mediterranean Noir</title>
-<link rel="icon" type="image/svg+xml" href="icon.svg" />
-<link rel="manifest" href="manifest.webmanifest" />
-<style>
-  :root {
-    --ink: #110d0b;
-    --panel: rgba(17, 13, 11, 0.92);
-    --panel-deep: rgba(13, 10, 9, 0.96);
-    --gold: #e6b868;
-    --gold-bright: #f5d28c;
-    --gold-soft: rgba(230, 184, 104, 0.36);
-    --cream: #f4ead6;
-    --muted: #b8a991;
-    --mint: #86efac;
-    --coral: #fca5a5;
-    --serif: "Playfair Display", Georgia, "Times New Roman", serif;
-    --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-    --sat: env(safe-area-inset-top, 0px);
-    --sab: env(safe-area-inset-bottom, 0px);
-    --sal: env(safe-area-inset-left, 0px);
-    --sar: env(safe-area-inset-right, 0px);
-  }
-  * {
-    box-sizing: border-box;
-    -webkit-tap-highlight-color: transparent;
-    -webkit-touch-callout: none;
-    user-select: none;
-  }
-  html, body {
-    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
-    overscroll-behavior: none; touch-action: none;
-    background: var(--ink); color: var(--cream); font-family: var(--sans);
-  }
-  .hidden { display: none !important; }
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <title>THE GRAND MASQUERADE — Pure Blood 3D Open-World Lebanon</title>
+  <style>
+    :root {
+      --gold: #f59e0b;
+      --gold-hi: #fde68a;
+      --crimson: #e11d48;
+      --cyan: #38bdf8;
+      --emerald: #4ade80;
+      --panel: rgba(8, 13, 24, 0.86);
+      --panel-hi: rgba(14, 21, 38, 0.94);
+      --border: rgba(255, 255, 255, 0.14);
+      --gold-border: rgba(245, 158, 11, 0.48);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #04070e; color: #f8fafc;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      touch-action: none;
+    }
+    canvas#viewport {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      display: block; touch-action: none;
+    }
+    .hidden { display: none !important; }
 
-  #world-canvas {
-    position: fixed; inset: 0; width: 100%; height: 100%; display: block;
-    touch-action: none;
-  }
+    /* ── Title Screen over Live 3D Beirut Skyline Orbit ─────────────────────── */
+    #title-screen {
+      position: fixed; inset: 0; z-index: 30;
+      display: flex; flex-direction: column; justify-content: space-between;
+      padding: max(20px, env(safe-area-inset-top)) max(22px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(22px, env(safe-area-inset-left));
+      background: linear-gradient(180deg, rgba(4,7,14,0.68) 0%, rgba(4,7,14,0.22) 45%, rgba(4,7,14,0.88) 100%);
+    }
+    .title-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .badge-blood {
+      font-size: 10px; font-weight: 900; letter-spacing: 0.16em;
+      color: var(--gold-hi); background: rgba(10, 15, 28, 0.88);
+      border: 1px solid var(--gold-border); border-radius: 999px;
+      padding: 6px 13px; text-transform: uppercase;
+    }
+    .title-center { max-width: 640px; margin: auto 0; }
+    .title-kicker {
+      font-size: 11px; font-weight: 900; letter-spacing: 0.28em;
+      color: var(--gold); text-transform: uppercase; margin-bottom: 8px;
+      text-shadow: 0 2px 10px rgba(0,0,0,0.9);
+    }
+    .title-main {
+      font-size: clamp(32px, 6.2vw, 68px); font-weight: 900; line-height: 0.96;
+      letter-spacing: -0.02em; color: #fff;
+      text-shadow: 0 8px 34px rgba(0,0,0,0.85);
+    }
+    .title-main span { color: var(--gold); }
+    .title-sub {
+      margin-top: 12px; font-size: clamp(13px, 1.8vw, 16px); line-height: 1.5;
+      color: #dbeafe; max-width: 540px; text-shadow: 0 2px 10px rgba(0,0,0,0.9);
+    }
+    .title-cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 22px; }
+    .btn-primary {
+      background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+      color: #0b0f19; font-weight: 900; font-size: 13px; letter-spacing: 0.12em;
+      padding: 13px 26px; border: none; border-radius: 10px; cursor: pointer;
+      box-shadow: 0 6px 24px rgba(245, 158, 11, 0.38);
+      text-transform: uppercase;
+    }
+    .btn-primary:active { transform: scale(0.97); }
+    .btn-glass {
+      background: rgba(12, 18, 34, 0.88); color: #f8fafc;
+      font-weight: 800; font-size: 13px; letter-spacing: 0.12em;
+      padding: 13px 22px; border: 1px solid var(--border); border-radius: 10px;
+      cursor: pointer; text-transform: uppercase;
+    }
+    .btn-glass:active { transform: scale(0.97); }
+    .title-footer {
+      display: flex; flex-wrap: wrap; gap: 8px 12px; font-size: 10px;
+      font-weight: 800; letter-spacing: 0.12em; color: #94a3b8;
+    }
 
-  /* Zero-CPU static GPU vignette overlay (replaces expensive per-frame Canvas2D radial gradient!) */
-  #vignette-layer {
-    position: fixed; inset: 0; z-index: 5; pointer-events: none;
-    background: radial-gradient(ellipse at center, rgba(0,0,0,0) 48%, rgba(8,10,14,0.50) 100%);
-  }
+    /* ── 2.39:1 Live In-Engine 3D Cutscene UI ───────────────────────────────── */
+    #cutscene-ui { position: fixed; inset: 0; z-index: 25; pointer-events: none; }
+    .letterbox-top, .letterbox-bot {
+      position: fixed; left: 0; right: 0; background: #03050a;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 max(18px, env(safe-area-inset-right)) 0 max(18px, env(safe-area-inset-left));
+      pointer-events: auto;
+    }
+    .letterbox-top { top: 0; height: max(42px, 7vh); border-bottom: 1px solid rgba(245,158,11,0.28); }
+    .letterbox-bot { bottom: 0; height: max(54px, 9.5vh); border-top: 1px solid rgba(245,158,11,0.28); }
+    .cs-actions { display: flex; gap: 8px; }
+    .cs-caption {
+      position: fixed; left: 50%; transform: translateX(-50%);
+      bottom: calc(max(54px, 9.5vh) + 14px);
+      width: min(760px, calc(100vw - 24px));
+      background: rgba(7, 11, 22, 0.92);
+      border: 1px solid var(--gold-border); border-radius: 14px;
+      padding: 14px 16px; pointer-events: auto;
+      box-shadow: 0 14px 40px rgba(0,0,0,0.72);
+    }
+    .cs-act { font-size: 10px; font-weight: 900; letter-spacing: 0.2em; color: var(--gold); }
+    .cs-title { font-size: 16px; font-weight: 900; letter-spacing: 0.04em; color: #fff; }
+    .dlg-turn { font-size: 10px; font-weight: 800; color: #94a3b8; letter-spacing: 0.14em; }
+    .dlg-prev {
+      font-size: 11px; color: #94a3b8; margin-bottom: 8px; padding-bottom: 6px;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .dlg-prev-sp { font-weight: 900; margin-right: 6px; }
+    .dlg-row { display: flex; align-items: center; gap: 12px; }
+    .dlg-avatar {
+      width: 54px; height: 54px; border-radius: 12px; flex-shrink: 0;
+      border: 2px solid var(--gold); overflow: hidden;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 900; font-size: 15px; color: #fff;
+      background: #1e293b; box-shadow: 0 4px 14px rgba(0,0,0,0.5);
+    }
+    .dlg-avatar img { width: 100%; height: 100%; object-fit: cover; object-position: top center; display: block; }
+    .dlg-body { flex: 1; min-width: 0; }
+    .dlg-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 3px; flex-wrap: wrap; }
+    .cs-speaker, #sub-speaker { font-size: 12px; font-weight: 900; letter-spacing: 0.12em; }
+    .dlg-role { font-size: 9px; font-weight: 800; letter-spacing: 0.14em; color: #94a3b8; text-transform: uppercase; }
+    .cs-line, #sub-text { font-size: 14px; line-height: 1.42; color: #f8fafc; font-weight: 500; }
 
-  /* ── 1. Title Screen (App Store / Play Store Mobile-First Splash) ── */
-  #title-screen {
-    position: fixed; inset: 0; z-index: 40;
-    background: url('assets/noir/key_beirut.webp?v=36') center/cover no-repeat;
-    display: flex; align-items: flex-end; justify-content: flex-start;
-    padding: calc(18px + var(--sat)) calc(18px + var(--sar)) calc(24px + var(--sab)) calc(18px + var(--sal));
-  }
-  #title-screen::before {
-    content: ""; position: absolute; inset: 0;
-    background:
-      linear-gradient(102deg, rgba(10, 8, 7, 0.94) 0%, rgba(12, 10, 9, 0.72) 48%, rgba(10, 15, 22, 0.16) 100%),
-      linear-gradient(0deg, rgba(10, 8, 7, 0.95) 0%, rgba(10, 8, 7, 0.20) 56%, rgba(10, 8, 7, 0.0) 100%);
-  }
-  .title-content {
-    position: relative; z-index: 2; width: min(540px, 100%);
-  }
-  .title-eyebrow {
-    display: inline-flex; align-items: center; gap: 6px;
-    font-size: 10px; letter-spacing: 0.20em; font-weight: 700;
-    color: var(--gold); text-transform: uppercase;
-    padding: 5px 11px; border: 1px solid var(--gold-soft);
-    background: rgba(16, 12, 10, 0.84); border-radius: 4px;
-    margin-bottom: 12px;
-  }
-  .title-h1 {
-    font-family: var(--serif); font-weight: 700; line-height: 0.95;
-    font-size: clamp(36px, 8.5vw, 72px); letter-spacing: 0.02em;
-    margin: 0 0 12px; color: #fbf3e1;
-    text-shadow: 0 8px 28px rgba(0, 0, 0, 0.85);
-  }
-  .title-h1 span { color: var(--gold); display: block; font-style: italic; font-weight: 600; }
-  .title-lead {
-    font-size: clamp(13px, 3.4vw, 14.5px); line-height: 1.54; color: #e2d5be;
-    margin: 0 0 16px; max-width: 460px;
-  }
-  .cast-strip {
-    display: flex; align-items: center; gap: 8px; margin-bottom: 18px; flex-wrap: wrap;
-  }
-  .cast-chip {
-    display: flex; align-items: center; gap: 8px;
-    padding: 4px 10px 4px 4px; border-radius: 6px;
-    background: rgba(16, 12, 10, 0.90); border: 1px solid rgba(230, 184, 104, 0.28);
-  }
-  .cast-chip img {
-    width: 30px; height: 30px; border-radius: 4px; object-fit: cover; object-position: top;
-    border: 1px solid rgba(230, 184, 104, 0.55);
-  }
-  .cast-chip b { display: block; font-size: 10px; letter-spacing: 0.06em; color: var(--cream); }
-  .cast-chip small { display: block; font-size: 9px; color: var(--muted); }
+    /* ── Zero-Blur High-Performance Gangstar Vegas / GTA 6 HUD ────────────────── */
+    #hud { position: fixed; inset: 0; z-index: 15; pointer-events: none; }
+    #joy-zone  { position: fixed; left: 0; top: 0; bottom: 0; width: 50%; z-index: 1; pointer-events: auto; touch-action: none; }
+    #look-zone { position: fixed; right: 0; top: 0; bottom: 0; width: 50%; z-index: 1; pointer-events: auto; touch-action: none; }
+    #float-joy {
+      position: fixed; width: 108px; height: 108px; margin: -54px 0 0 -54px;
+      border-radius: 50%; border: 2px solid rgba(255,255,255,0.28);
+      background: rgba(8, 13, 24, 0.36); z-index: 2;
+      opacity: 0; pointer-events: none; transition: opacity 0.12s;
+      display: flex; align-items: center; justify-content: center;
+    }
+    #float-joy.active { opacity: 1; }
+    #float-knob {
+      width: 44px; height: 44px; border-radius: 50%;
+      background: rgba(245, 158, 11, 0.85); border: 2px solid #fff;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.45);
+    }
 
-  .title-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
-  .btn-gold {
-    appearance: none; cursor: pointer; touch-action: manipulation;
-    background: linear-gradient(180deg, #322417 0%, #1b130c 100%);
-    color: var(--gold-bright);
-    border: 1.5px solid var(--gold);
-    font-weight: 800; font-size: 12.5px; letter-spacing: 0.14em;
-    min-height: 48px; padding: 12px 24px; border-radius: 6px;
-    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.60);
-    transition: transform 0.12s ease, background 0.12s ease;
-  }
-  .btn-gold:active:not(:disabled) { transform: scale(0.97); }
-  .btn-gold:disabled { opacity: 0.5; }
-  .btn-ghost {
-    appearance: none; cursor: pointer; touch-action: manipulation;
-    background: rgba(16, 12, 10, 0.86); color: var(--cream);
-    border: 1px solid rgba(244, 234, 214, 0.28);
-    font-weight: 700; font-size: 12px; letter-spacing: 0.13em;
-    min-height: 48px; padding: 12px 20px; border-radius: 6px;
-    transition: transform 0.12s ease, border-color 0.12s ease;
-  }
-  .btn-ghost:active:not(:disabled) { transform: scale(0.97); border-color: var(--gold); }
-  .btn-ghost:disabled { opacity: 0.45; }
+    /* Top-Left Rotating GTA GPS Radar */
+    .radar-cluster {
+      position: fixed; top: max(10px, env(safe-area-inset-top)); left: max(10px, env(safe-area-inset-left));
+      z-index: 6; pointer-events: auto; cursor: pointer;
+      display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+    }
+    .radar-box {
+      width: 118px; height: 118px; border-radius: 14px; overflow: hidden;
+      border: 2px solid var(--gold-border); background: #061a2e;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.65);
+    }
+    .radar-box canvas { width: 100%; height: 100%; display: block; }
+    .radar-meta { display: flex; gap: 5px; align-items: center; }
+    .radar-label {
+      font-size: 9px; font-weight: 900; letter-spacing: 0.12em;
+      background: var(--panel); border: 1px solid var(--border);
+      padding: 3px 7px; border-radius: 6px; color: var(--gold-hi);
+    }
+    .perf-pill {
+      font-size: 9px; font-weight: 900; letter-spacing: 0.08em;
+      background: rgba(6, 78, 59, 0.85); border: 1px solid rgba(74, 222, 128, 0.45);
+      padding: 3px 7px; border-radius: 6px; color: #bbf7d0;
+    }
 
-  #load-wrap { display: flex; align-items: center; gap: 10px; opacity: 0.9; }
-  .load-bar { width: 110px; height: 3px; background: rgba(255,255,255,0.16); border-radius: 99px; overflow: hidden; }
-  #load-fill { height: 100%; width: 12%; background: var(--gold); transition: width 0.2s ease; }
-  #load-txt { font-size: 9.5px; letter-spacing: 0.14em; color: var(--muted); font-weight: 600; }
+    /* Top-Center Compass & Objective */
+    .compass-wrap {
+      position: fixed; top: max(10px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+      z-index: 5; display: flex; flex-direction: column; align-items: center; gap: 4px;
+      max-width: min(360px, calc(100vw - 260px));
+    }
+    .compass-bar {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+      padding: 2px 6px; overflow: hidden;
+    }
+    .compass-bar canvas { display: block; width: 220px; height: 22px; }
+    .compass-obj {
+      font-size: 10px; font-weight: 900; letter-spacing: 0.08em; color: var(--gold-hi);
+      background: var(--panel); border: 1px solid var(--gold-border);
+      border-radius: 7px; padding: 4px 10px; text-align: center;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+    }
 
-  /* ── 2. Mobile-First Live World HUD (Zero backdrop-filter, Zero keyboard hints!) ── */
-  #hud { position: fixed; inset: 0; pointer-events: none; touch-action: none; z-index: 15; }
-  #hud button, #hud .tappable { pointer-events: auto; touch-action: manipulation; }
+    /* Top-Right Status, Cash, Health, Weapon, Dossier, Menu */
+    .hud-top-right {
+      position: fixed; top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right));
+      z-index: 6; display: flex; align-items: flex-start; gap: 7px; pointer-events: auto;
+    }
+    .hud-right-stack { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+    .stat-mini {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      padding: 7px 10px; min-width: 138px; cursor: pointer;
+    }
+    .stat-row-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+    .stars { font-size: 11px; color: var(--gold); letter-spacing: 1px; }
+    .cash { font-size: 12px; font-weight: 900; color: var(--emerald); }
+    .hp-wrap { width: 100%; height: 5px; background: rgba(255,255,255,0.14); border-radius: 99px; overflow: hidden; margin-bottom: 4px; }
+    #hud-hp-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #ef4444, #22c55e); transition: width 0.14s; }
+    .weapon-readout { display: flex; justify-content: space-between; font-size: 9px; font-weight: 900; letter-spacing: 0.1em; color: #e2e8f0; }
+    #clue-pill {
+      background: rgba(120, 53, 15, 0.88); color: var(--gold-hi);
+      border: 1px solid var(--gold-border); border-radius: 8px;
+      padding: 5px 10px; font-size: 10px; font-weight: 900; letter-spacing: 0.08em; cursor: pointer;
+    }
+    #btn-quick-menu {
+      width: 38px; height: 38px; border-radius: 10px;
+      background: var(--panel); color: #fff; border: 1px solid var(--border);
+      font-size: 20px; font-weight: 900; cursor: pointer;
+    }
+    #quick-drawer {
+      position: fixed; top: calc(max(10px, env(safe-area-inset-top)) + 48px); right: max(10px, env(safe-area-inset-right));
+      z-index: 20; width: 224px; background: var(--panel-hi);
+      border: 1px solid var(--gold-border); border-radius: 12px;
+      padding: 6px; display: flex; flex-direction: column; gap: 4px;
+      pointer-events: auto; box-shadow: 0 12px 32px rgba(0,0,0,0.75);
+    }
+    .q-item {
+      background: rgba(255,255,255,0.05); color: #f8fafc; border: 1px solid transparent;
+      border-radius: 8px; padding: 8px 10px; text-align: left;
+      font-size: 11px; font-weight: 800; letter-spacing: 0.08em; cursor: pointer;
+    }
+    .q-item:hover, .q-item:active { background: rgba(245,158,11,0.18); border-color: var(--gold-border); color: var(--gold-hi); }
 
-  .hud-top {
-    position: absolute;
-    top: calc(10px + var(--sat));
-    left: calc(10px + var(--sal));
-    right: calc(10px + var(--sar));
-    display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
-  }
-  .obj-card {
-    cursor: pointer; text-align: left; border: 1px solid var(--gold-soft);
-    background: var(--panel); border-left: 3px solid var(--gold); border-radius: 6px;
-    padding: 8px 12px; max-width: min(360px, 56vw);
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.48);
-  }
-  #hud-ch-num {
-    font-size: 9px; font-weight: 800; letter-spacing: 0.18em; color: var(--gold);
-    margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  #hud-obj-txt {
-    font-size: 11.5px; line-height: 1.32; color: var(--cream); font-weight: 500;
-  }
+    /* Center Crosshair */
+    .crosshair {
+      position: fixed; left: 50%; top: 50%; width: 18px; height: 18px;
+      margin: -9px 0 0 -9px; border-radius: 50%;
+      border: 1.5px solid rgba(255,255,255,0.65); z-index: 4;
+      transition: transform 0.1s, border-color 0.1s;
+    }
+    .crosshair::after {
+      content: ''; position: absolute; left: 50%; top: 50%;
+      width: 3px; height: 3px; margin: -1.5px 0 0 -1.5px;
+      border-radius: 50%; background: #fbbf24;
+    }
+    .crosshair.ads { transform: scale(0.62); border-color: #fbbf24; }
 
-  .hud-right-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
-  .hud-bar {
-    display: inline-flex; align-items: center;
-    background: var(--panel); border: 1px solid var(--gold-soft);
-    border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.48);
-    overflow: hidden;
-  }
-  .hud-seg {
-    min-height: 38px; padding: 6px 10px; font-size: 10px; font-weight: 800; letter-spacing: 0.08em;
-    color: var(--cream); background: transparent; border: none;
-    border-right: 1px solid rgba(230, 184, 104, 0.18);
-    display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
-  }
-  .hud-seg:last-child { border-right: none; }
-  button.hud-seg { cursor: pointer; }
-  button.hud-seg:active { background: rgba(230, 184, 104, 0.18); color: var(--gold-bright); }
-  #hud-duo-pill { color: var(--gold-bright); }
-  .mini-av {
-    width: 22px; height: 22px; border-radius: 50%; object-fit: cover; object-position: top;
-    border: 1.5px solid var(--gold);
-  }
-  .clue-badge {
-    background: rgba(230, 184, 104, 0.22); color: var(--gold-bright);
-    padding: 2px 6px; border-radius: 99px; font-size: 9.5px;
-  }
-  #hud-wanted {
-    background: rgba(127, 29, 29, 0.95); border: 1px solid #f87171; color: #fecaca;
-    padding: 4px 10px; border-radius: 4px; font-size: 10px; font-weight: 800; letter-spacing: 0.12em;
-  }
+    /* Context Talk / Interact Pill */
+    #interact-pill {
+      position: fixed; left: 50%; transform: translateX(-50%);
+      bottom: 132px; z-index: 8; pointer-events: auto; cursor: pointer;
+      background: linear-gradient(135deg, #f59e0b, #b45309);
+      color: #0b0f19; font-weight: 900; font-size: 12px; letter-spacing: 0.1em;
+      padding: 9px 18px; border: 2px solid #fef3c7; border-radius: 999px;
+      box-shadow: 0 6px 20px rgba(245, 158, 11, 0.45);
+    }
 
-  /* ── Bottom-Left & Floating Virtual Thumbstick (Drag anywhere or inside ring!) ── */
-  #joy-zone {
-    position: absolute; left: 0; bottom: 0; width: 44vw; max-width: 240px; height: 40vh; max-height: 230px;
-    pointer-events: auto; touch-action: none;
-  }
-  #joy-base {
-    position: fixed;
-    left: calc(22px + var(--sal));
-    bottom: calc(22px + var(--sab));
-    width: 116px; height: 116px; border-radius: 50%;
-    border: 2px solid rgba(230, 184, 104, 0.52);
-    background: radial-gradient(circle, rgba(230, 184, 104, 0.12) 0%, rgba(16, 12, 10, 0.54) 100%);
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
-    pointer-events: none;
-    display: flex; align-items: center; justify-content: center;
-    transition: border-color 0.12s ease, box-shadow 0.12s ease;
-  }
-  #joy-base.active {
-    border-color: var(--gold-bright);
-    box-shadow: 0 0 24px rgba(245, 210, 140, 0.36), 0 6px 20px rgba(0, 0, 0, 0.55);
-  }
-  #joy-base.floating {
-    bottom: auto;
-    transform: translate3d(-50%, -50%, 0);
-  }
-  #joy-knob {
-    width: 48px; height: 48px; border-radius: 50%;
-    background: radial-gradient(circle at 35% 30%, #f5d28c 0%, #c89138 75%, #8a5e1f 100%);
-    border: 2px solid #fff3d6;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
-    transform: translate3d(0, 0, 0);
-    will-change: transform;
-  }
-  .joy-hint {
-    position: absolute; bottom: -18px; width: 100%; text-align: center;
-    font-size: 9px; font-weight: 800; letter-spacing: 0.16em; color: rgba(244, 234, 214, 0.56);
-  }
+    /* Digital Car Speedometer (GTA / Gangstar Vegas Style!) */
+    #speed-cluster {
+      position: fixed; left: max(14px, env(safe-area-inset-left)); bottom: max(16px, env(safe-area-inset-bottom));
+      z-index: 6; background: var(--panel); border: 1px solid var(--gold-border);
+      border-radius: 12px; padding: 8px 14px; min-width: 146px;
+    }
+    .spd-top { display: flex; align-items: baseline; gap: 6px; }
+    #speed-val { font-size: 30px; font-weight: 900; line-height: 1; color: #fff; font-variant-numeric: tabular-nums; }
+    .spd-unit { font-size: 10px; font-weight: 900; color: var(--gold); letter-spacing: 0.12em; }
+    #speed-gear { font-size: 10px; font-weight: 900; letter-spacing: 0.12em; color: var(--cyan); margin-top: 2px; }
+    #speed-car { font-size: 9px; font-weight: 800; letter-spacing: 0.08em; color: #94a3b8; margin-top: 2px; max-width: 170px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-  /* ── Bottom-Right Native Mobile Thumb Action Cluster ── */
-  .mobile-actions {
-    position: absolute;
-    right: calc(16px + var(--sar));
-    bottom: calc(20px + var(--sab));
-    display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
-    pointer-events: none;
-  }
-  .ctx-row { display: flex; align-items: center; gap: 8px; }
-  .pad-row { display: flex; align-items: center; gap: 10px; }
+    /* Live Drive-and-Talk Subtitle Bar with Photorealistic Lebanese Portraits */
+    #sub-bar {
+      position: fixed; left: 50%; bottom: max(14px, env(safe-area-inset-bottom));
+      transform: translate(-50%, 16px); opacity: 0; pointer-events: none;
+      width: min(560px, calc(100vw - 260px)); z-index: 7;
+      background: rgba(7, 11, 22, 0.92); border: 1px solid var(--gold-border);
+      border-radius: 14px; padding: 10px 14px;
+      transition: opacity 0.2s, transform 0.2s;
+    }
+    #sub-bar.show { opacity: 1; transform: translate(-50%, 0); }
 
-  .btn-talk-pill {
-    pointer-events: auto; cursor: pointer; touch-action: manipulation;
-    display: inline-flex; align-items: center; gap: 10px;
-    background: linear-gradient(180deg, #3c2b1a 0%, #1e150d 100%);
-    color: var(--gold-bright); border: 2px solid var(--gold);
-    padding: 8px 16px 8px 8px; border-radius: 999px;
-    font-weight: 800; font-size: 12px; letter-spacing: 0.10em;
-    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.68);
-  }
-  .btn-talk-pill:active { transform: scale(0.96); }
-  .btn-talk-pill img {
-    width: 34px; height: 34px; border-radius: 50%; object-fit: cover; object-position: top;
-    border: 1.5px solid var(--gold-bright);
-  }
+    /* ── Gangstar Vegas Context-Aware Action Clusters (On-Foot & Driving!) ─── */
+    .action-pad {
+      position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom));
+      z-index: 8; pointer-events: none;
+      display: grid; grid-template-columns: repeat(3, 56px); gap: 8px; align-items: end;
+    }
+    .g-btn {
+      pointer-events: auto; cursor: pointer; touch-action: none;
+      width: 56px; height: 56px; border-radius: 50%;
+      background: rgba(10, 16, 30, 0.84); color: #f8fafc;
+      border: 2px solid rgba(255,255,255,0.22);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      font-size: 9px; font-weight: 900; letter-spacing: 0.06em; line-height: 1.1;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.55);
+    }
+    .g-btn.held, .g-btn:active { transform: scale(0.92); border-color: var(--gold); background: rgba(245,158,11,0.28); }
+    .g-btn.primary { width: 68px; height: 68px; background: rgba(225, 29, 72, 0.86); border-color: #fda4af; font-size: 11px; }
+    .g-btn.gas     { width: 66px; height: 74px; border-radius: 16px; background: rgba(22, 163, 74, 0.88); border-color: #86efac; font-size: 11px; }
+    .g-btn.brake   { width: 58px; height: 64px; border-radius: 14px; background: rgba(185, 28, 28, 0.86); border-color: #fca5a5; font-size: 10px; }
+    .g-btn.nitro   { background: rgba(2, 132, 199, 0.88); border-color: #7dd3fc; }
+    .g-btn.drift   { background: rgba(217, 119, 6, 0.88); border-color: #fde68a; }
+    .g-btn.hot     { background: rgba(245, 158, 11, 0.92); color: #0b0f19; border-color: #fef3c7; }
 
-  .btn-drive-pill {
-    pointer-events: auto; cursor: pointer; touch-action: manipulation;
-    background: rgba(18, 14, 11, 0.94); color: var(--cream);
-    border: 1.5px solid var(--gold); min-height: 46px; padding: 0 18px; border-radius: 999px;
-    font-weight: 800; font-size: 11.5px; letter-spacing: 0.12em;
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.62);
-  }
-  .btn-drive-pill:active { transform: scale(0.96); background: rgba(48, 34, 20, 0.96); }
+    /* Cinema Banner */
+    #cinema-banner {
+      position: fixed; left: 50%; top: 96px; transform: translate(-50%, -10px);
+      z-index: 22; pointer-events: none; opacity: 0; text-align: center;
+      background: rgba(7, 11, 22, 0.92); border: 1px solid var(--gold-border);
+      border-radius: 12px; padding: 10px 22px; transition: opacity 0.22s, transform 0.22s;
+    }
+    #cinema-banner.show { opacity: 1; transform: translate(-50%, 0); }
+    #banner-title { font-size: 18px; font-weight: 900; letter-spacing: 0.14em; }
+    #banner-sub   { font-size: 10px; font-weight: 800; letter-spacing: 0.14em; color: #cbd5e1; margin-top: 2px; }
 
-  .thumb-btn {
-    pointer-events: auto; cursor: pointer; touch-action: none;
-    width: 64px; height: 64px; border-radius: 50%;
-    background: radial-gradient(circle at 35% 30%, #2c2118 0%, #14100d 100%);
-    border: 2px solid rgba(230, 184, 104, 0.58);
-    color: var(--cream); font-weight: 800; font-size: 10px; letter-spacing: 0.10em;
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.62);
-  }
-  .thumb-btn.primary {
-    width: 72px; height: 72px;
-    background: radial-gradient(circle at 35% 30%, #44301c 0%, #1d140c 100%);
-    border-color: var(--gold); color: var(--gold-bright); font-size: 10.5px;
-  }
-  .thumb-btn.pressed, .thumb-btn:active {
-    transform: scale(0.93);
-    background: radial-gradient(circle, #604426 0%, #2b1d10 100%);
-    border-color: #fff0c7;
-  }
-  .thumb-btn span.ico { font-size: 16px; line-height: 1; }
+    /* Modals (Dossier, Lebanon Map, 10-Weapon Armory) */
+    .modal {
+      position: fixed; inset: 0; z-index: 35; background: rgba(3, 6, 14, 0.82);
+      display: flex; align-items: center; justify-content: center; padding: 14px;
+    }
+    .modal-card {
+      width: min(860px, 100%); max-height: 90vh; overflow-y: auto;
+      background: #0a101f; border: 1px solid var(--gold-border); border-radius: 16px;
+      padding: 16px; box-shadow: 0 20px 60px rgba(0,0,0,0.85);
+    }
+    .modal-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+    .modal-head h2 { font-size: 14px; font-weight: 900; letter-spacing: 0.12em; color: var(--gold-hi); }
+    .hud-btn {
+      background: rgba(255,255,255,0.08); color: #f8fafc; border: 1px solid var(--border);
+      border-radius: 8px; padding: 7px 14px; font-size: 11px; font-weight: 800; cursor: pointer;
+    }
+    .dossier-status {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      background: rgba(245, 158, 11, 0.1); border: 1px solid var(--gold-border);
+      border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; flex-wrap: wrap;
+    }
+    .clue-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin-bottom: 14px; }
+    .clue-card { background: rgba(255,255,255,0.04); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+    .clue-card.unlocked { border-color: var(--gold-border); background: rgba(245,158,11,0.08); }
+    .clue-card.truth { border-color: rgba(244,63,94,0.65); background: rgba(225,29,72,0.12); }
+    .clue-code { font-size: 9px; font-weight: 900; letter-spacing: 0.14em; color: var(--gold); }
+    .clue-name { font-size: 12px; font-weight: 900; margin: 3px 0; color: #fff; }
+    .clue-body { font-size: 11px; line-height: 1.4; color: #cbd5e1; }
+    .mission-strip { display: flex; flex-wrap: wrap; gap: 6px; }
+    .m-chip {
+      background: rgba(255,255,255,0.06); color: #e2e8f0; border: 1px solid var(--border);
+      border-radius: 8px; padding: 7px 10px; font-size: 10px; font-weight: 800; cursor: pointer;
+    }
+    .m-chip.active { background: var(--gold); color: #0b0f19; border-color: #fef3c7; }
 
-  #hud-speed {
-    font-family: var(--serif); font-size: 17px; font-weight: 700; color: var(--gold-bright);
-    background: var(--panel); border: 1px solid var(--gold-soft);
-    padding: 5px 12px; border-radius: 6px;
-  }
+    .lebanon-map-canvas {
+      position: relative; width: 100%; height: min(56vh, 420px); border-radius: 12px;
+      background: radial-gradient(circle at 22% 52%, #0c3558 0%, #0a1f36 40%, #1c2432 45%, #24332a 75%, #3b2d22 100%);
+      border: 1px solid var(--border); overflow: hidden;
+    }
+    .map-pin {
+      position: absolute; transform: translate(-50%, -50%);
+      display: flex; align-items: center; gap: 5px;
+      background: rgba(8, 13, 24, 0.9); color: #f8fafc;
+      border: 1px solid var(--border); border-radius: 999px;
+      padding: 5px 10px; font-size: 10px; font-weight: 900; cursor: pointer;
+    }
+    .map-pin.active { border-color: var(--gold); color: var(--gold-hi); box-shadow: 0 0 14px rgba(245,158,11,0.5); }
+    .map-pin.cleared { border-color: var(--emerald); }
+    .pin-dot { width: 8px; height: 8px; border-radius: 50%; }
 
-  /* ── 3. Mobile-First Theatrical Dual-Portrait Dialogue Stage ── */
-  #dialogue-stage {
-    position: fixed; inset: 0; z-index: 30;
-    display: flex; flex-direction: column; justify-content: flex-end;
-    padding: calc(12px + var(--sat)) calc(14px + var(--sar)) calc(14px + var(--sab)) calc(14px + var(--sal));
-  }
-  #dlg-backdrop {
-    position: absolute; inset: 0; background-size: cover; background-position: center;
-    filter: brightness(0.56) saturate(1.06);
-  }
-  #dlg-backdrop::after {
-    content: ""; position: absolute; inset: 0;
-    background: linear-gradient(180deg, rgba(12,10,9,0.52) 0%, rgba(12,10,9,0.14) 40%, rgba(11,9,8,0.95) 86%);
-  }
-  .dlg-header {
-    position: relative; z-index: 2; align-self: center; margin-bottom: auto;
-    font-size: 10px; font-weight: 800; letter-spacing: 0.20em; color: var(--gold);
-    background: rgba(15, 11, 9, 0.88); border: 1px solid var(--gold-soft);
-    padding: 5px 14px; border-radius: 4px;
-  }
-  .dlg-portraits {
-    position: relative; z-index: 2;
-    width: min(940px, 100%); margin: 0 auto -8px;
-    display: flex; justify-content: space-between; align-items: flex-end;
-    pointer-events: none; padding: 0 6px;
-  }
-  .portrait-frame {
-    width: clamp(128px, 34vw, 240px);
-    aspect-ratio: 3 / 4;
-    border-radius: 8px 8px 2px 2px;
-    overflow: hidden; position: relative;
-    border: 1.5px solid rgba(230, 184, 104, 0.34);
-    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);
-    transition: transform 0.22s ease, opacity 0.22s ease, border-color 0.22s ease;
-    background: #14110f;
-  }
-  .portrait-frame img { width: 100%; height: 100%; object-fit: cover; object-position: top center; display: block; }
-  .portrait-frame::after {
-    content: ""; position: absolute; inset: 0; pointer-events: none;
-    background: linear-gradient(180deg, rgba(240, 185, 105, 0.08) 0%, rgba(0, 0, 0, 0) 38%, rgba(14, 10, 8, 0.42) 100%);
-  }
-  .portrait-frame.speaking {
-    transform: translateY(-6px) scale(1.02);
-    border-color: var(--gold);
-    opacity: 1;
-  }
-  .portrait-frame.listening {
-    transform: translateY(6px) scale(0.95);
-    filter: brightness(0.82) saturate(0.86);
-    opacity: 0.92;
-  }
+    #armory-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+    .armory-card {
+      background: rgba(255,255,255,0.05); border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px; text-align: left; color: #f8fafc; cursor: pointer;
+    }
+    .armory-card.equipped { border-color: var(--gold); background: rgba(245,158,11,0.16); }
+    .armory-card.locked { opacity: 0.45; cursor: not-allowed; }
+    .w-num { font-size: 10px; font-weight: 900; color: var(--gold); }
+    .w-name { font-size: 12px; font-weight: 900; margin: 3px 0; }
+    .w-stats { font-size: 10px; color: #94a3b8; }
+    .w-status { font-size: 10px; font-weight: 900; color: var(--emerald); margin-top: 6px; }
 
-  .dlg-box {
-    position: relative; z-index: 3; cursor: pointer;
-    width: min(940px, 100%); margin: 0 auto;
-    background: linear-gradient(180deg, rgba(21, 16, 13, 0.97) 0%, rgba(13, 10, 9, 0.98) 100%);
-    border: 1px solid var(--gold-soft); border-top: 2px solid var(--gold);
-    border-radius: 8px; padding: clamp(13px, 2.6vw, 20px) clamp(15px, 3vw, 24px);
-    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.85);
-  }
-  #dlg-prev {
-    font-size: 11.5px; line-height: 1.38; color: var(--muted);
-    padding-bottom: 7px; margin-bottom: 7px;
-    border-bottom: 1px solid rgba(230, 184, 104, 0.14);
-  }
-  #dlg-prev-who { font-weight: 800; letter-spacing: 0.06em; margin-right: 5px; }
-  .dlg-speaker-row { display: flex; align-items: baseline; gap: 10px; margin-bottom: 5px; flex-wrap: wrap; }
-  #dlg-speaker { font-family: var(--serif); font-size: clamp(17px, 4.2vw, 22px); font-weight: 700; }
-  #dlg-role { font-size: 9px; font-weight: 700; letter-spacing: 0.16em; color: var(--muted); }
-  #dlg-text {
-    font-size: clamp(14px, 3.6vw, 17px); line-height: 1.50; color: #fbf4e4;
-    margin-bottom: 12px;
-  }
-  .dlg-footer { display: flex; flex-direction: column; gap: 8px; }
-  #dlg-choices { display: flex; flex-direction: column; gap: 8px; }
-  .dlg-choice-btn {
-    cursor: pointer; text-align: left; touch-action: manipulation;
-    display: flex; align-items: center; gap: 11px;
-    min-height: 46px;
-    background: rgba(34, 26, 20, 0.92); color: var(--cream);
-    border: 1px solid rgba(230, 184, 104, 0.34); border-radius: 6px;
-    padding: 10px 14px; font-size: clamp(13px, 3.4vw, 14px); font-weight: 500; line-height: 1.34;
-  }
-  .dlg-choice-btn:active { background: rgba(60, 42, 26, 0.98); border-color: var(--gold); }
-  .choice-mark {
-    flex: 0 0 20px; color: var(--gold-bright); font-size: 13px; text-align: center;
-  }
-  #btn-dlg-next { align-self: flex-end; min-height: 42px; padding: 9px 20px; font-size: 11.5px; }
-
-  /* ── 4. Case Dossier & Chapter Fast-Travel Sheet ── */
-  #dossier-modal {
-    position: fixed; inset: 0; z-index: 35;
-    background: rgba(10, 8, 7, 0.88);
-    display: flex; align-items: center; justify-content: center;
-    padding: calc(14px + var(--sat)) calc(14px + var(--sar)) calc(14px + var(--sab)) calc(14px + var(--sal));
-  }
-  .dossier-sheet {
-    width: min(820px, 100%); max-height: 88vh; overflow-y: auto;
-    -webkit-overflow-scrolling: touch; touch-action: pan-y;
-    background: #17120f; border: 1.5px solid var(--gold-soft); border-radius: 8px;
-    padding: 18px 20px; box-shadow: 0 22px 60px rgba(0,0,0,0.85);
-  }
-  .dos-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; gap: 10px; }
-  .dos-top h2 { font-family: var(--serif); margin: 0; color: var(--gold); font-size: clamp(18px, 4.5vw, 24px); }
-  .rel-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 16px; }
-  .rel-card { background: rgba(255,255,255,0.03); border: 1px solid rgba(230,184,104,0.18); border-radius: 6px; padding: 10px 12px; }
-  .rel-lbl { display: flex; justify-content: space-between; font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; margin-bottom: 6px; }
-  .rel-bar { height: 6px; background: rgba(255,255,255,0.1); border-radius: 99px; overflow: hidden; }
-  .rel-bar > div { height: 100%; transition: width 0.25s ease; }
-
-  .sec-h { font-size: 10px; font-weight: 800; letter-spacing: 0.20em; color: var(--gold); margin: 14px 0 8px; }
-  .clues-grid, .ch-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
-  .clue-card { background: rgba(255,255,255,0.025); border: 1px solid rgba(255,255,255,0.08); border-radius: 5px; padding: 9px 11px; opacity: 0.55; }
-  .clue-card.unlocked { opacity: 1; border-color: rgba(230,184,104,0.45); background: rgba(230,184,104,0.07); }
-  .clue-head { font-size: 11.5px; font-weight: 700; color: var(--gold); margin-bottom: 3px; }
-  .clue-desc { font-size: 11px; line-height: 1.40; color: #ddd1bc; }
-  .ch-jump-btn {
-    cursor: pointer; text-align: left; min-height: 54px; padding: 10px 12px; border-radius: 6px;
-    background: rgba(255,255,255,0.03); border: 1px solid rgba(230,184,104,0.24); color: var(--cream);
-  }
-  .ch-jump-btn:active, .ch-jump-btn.active { border-color: var(--gold); background: rgba(230,184,104,0.14); }
-  .ch-j-num { display: block; font-size: 9px; letter-spacing: 0.16em; color: var(--gold); font-weight: 800; }
-  .ch-j-title { display: block; font-size: 12.5px; font-weight: 700; margin: 2px 0; }
-  .ch-j-dist { display: block; font-size: 9.5px; color: var(--muted); }
-
-  #toast {
-    position: fixed; top: calc(68px + var(--sat)); left: 50%; transform: translate(-50%, -12px);
-    z-index: 45; opacity: 0; pointer-events: none; max-width: 90vw; text-align: center;
-    background: rgba(15, 11, 9, 0.95); border: 1px solid var(--gold); color: var(--gold-bright);
-    padding: 7px 14px; border-radius: 999px; font-size: 10.5px; font-weight: 800; letter-spacing: 0.12em;
-    box-shadow: 0 8px 22px rgba(0,0,0,0.65); transition: opacity 0.22s ease, transform 0.22s ease;
-  }
-  #toast.show { opacity: 1; transform: translate(-50%, 0); }
-
-  /* Landscape phone compact adjustments */
-  @media (max-height: 460px) {
-    .portrait-frame { width: 112px; }
-    .dlg-box { padding: 10px 14px; }
-    #dlg-text { font-size: 13.5px; margin-bottom: 8px; }
-    #joy-base { width: 96px; height: 96px; }
-    #joy-knob { width: 40px; height: 40px; }
-    .thumb-btn { width: 54px; height: 54px; }
-    .thumb-btn.primary { width: 62px; height: 62px; }
-    .title-lead { display: none; }
-  }
-</style>
+    /* Responsive Portrait & Small-Phone Layout (ZERO Blocking Rotate Overlay!) */
+    @media (max-width: 720px) {
+      .radar-box { width: 92px; height: 92px; }
+      .compass-wrap { top: auto; bottom: auto; top: max(118px, calc(env(safe-area-inset-top) + 114px)); left: 50%; max-width: calc(100vw - 24px); }
+      .compass-bar canvas { width: 196px; height: 18px; }
+      #sub-bar { width: calc(100vw - 24px); bottom: 162px; }
+      #interact-pill { bottom: 236px; }
+      .action-pad { grid-template-columns: repeat(3, 52px); gap: 6px; }
+      .g-btn { width: 52px; height: 52px; }
+      .g-btn.primary { width: 62px; height: 62px; }
+      .g-btn.gas { width: 60px; height: 68px; }
+      .g-btn.brake { width: 54px; height: 60px; }
+      .dlg-avatar { width: 44px; height: 44px; }
+      .cs-line, #sub-text { font-size: 12.5px; }
+    }
+  </style>
 </head>
 <body>
-  <canvas id="world-canvas"></canvas>
-  <div id="vignette-layer"></div>
+  <canvas id="viewport"></canvas>
 
-  <!-- 1. Mobile-First Hand-Painted Title Screen -->
+  <!-- Live 3D Beirut Title Screen -->
   <section id="title-screen">
-    <div class="title-content">
-      <div class="title-eyebrow">HAND-PAINTED 2.5D MEDITERRANEAN NOIR</div>
-      <h1 class="title-h1">THE GRAND <span>MASQUERADE</span></h1>
-      <p class="title-lead">
-        Beirut at golden hour. <b>Tony Khoury</b> &amp; <b>Ali Haddad</b> are inseparable — until a smiling financier named <b>Eliya Goldratt</b> buys their coffee at Café Al-Manara, and a ghost container from 1998 surfaces on Pier 4.
-      </p>
-      <div class="cast-strip">
-        <div class="cast-chip">
-          <img src="assets/noir/portrait_tony.webp?v=36" alt="Tony Khoury" />
-          <div><b>TONY KHOURY</b><small>Beirut Driver</small></div>
-        </div>
-        <div class="cast-chip">
-          <img src="assets/noir/portrait_ali.webp?v=36" alt="Ali Haddad" />
-          <div><b>ALI HADDAD</b><small>Tony’s Partner</small></div>
-        </div>
-        <div class="cast-chip">
-          <img src="assets/noir/portrait_goldratt.webp?v=36" alt="Eliya Goldratt" />
-          <div><b>ELIYA GOLDRATT</b><small>Financier</small></div>
+    <div class="title-top">
+      <div id="blood-badge" class="badge-blood">BOOTING PURE BLOOD v0.0.26 3D ENGINE...</div>
+      <div class="badge-blood" style="color:#4ade80;border-color:rgba(74,222,128,0.45);">DLSS-5 RCAS • 100% PURE BLOOD WASM</div>
+    </div>
+    <div class="title-center">
+      <div class="title-kicker">BEIRUT • JOUNIEH • BAALBEK • SIDON • ALL OF LEBANON</div>
+      <h1 class="title-main">THE GRAND<br><span>MASQUERADE</span></h1>
+      <p class="title-sub">Drive exotic supercars &amp; G-Classes across realistic 3D Lebanon, talk with Tony Khoury, Ali Haddad, Eliya Goldratt &amp; Beirut locals, and unravel the Container 44-B conspiracy.</p>
+      <div class="title-cta">
+        <button id="btn-play-story" class="btn-primary">▶ PLAY STORY (M01)</button>
+        <button id="btn-free-roam" class="btn-glass">FREE ROAM LEBANON</button>
+      </div>
+    </div>
+    <div class="title-footer">
+      <span>WASD / STICK MOVE &amp; STEER</span><span>•</span>
+      <span>[E] TALK / INTERACT</span><span>•</span>
+      <span>[F] DRIVE / EXIT CAR</span><span>•</span>
+      <span>[G] CALL FERRARI 458</span><span>•</span>
+      <span>[SPACE] DRIFT / FIRE</span><span>•</span>
+      <span>[TAB] SWAP TONY ↔ ALI</span><span>•</span>
+      <span>[U] DLSS-5 MODE</span>
+    </div>
+  </section>
+
+  <!-- 2.39:1 Live In-Engine 3D Cutscene Overlay -->
+  <section id="cutscene-ui" class="hidden">
+    <div class="letterbox-top">
+      <span style="font-size:10px;letter-spacing:0.20em;color:#fde68a;font-weight:900;">THE GRAND MASQUERADE</span>
+      <span id="cs-shot-badge" style="font-size:10px;letter-spacing:0.18em;color:#94a3b8;font-weight:800;">IN-ENGINE 3D CINEMATIC • SHOT 1/3</span>
+    </div>
+    <div class="cs-caption">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:4px;">
+        <div id="cs-act" class="cs-act">ACT I</div>
+        <span id="cs-turn" class="dlg-turn">CONVERSATION 1/3</span>
+      </div>
+      <div id="cs-title" class="cs-title" style="margin-bottom:8px;">TONY &amp; ALI AT SUNSET</div>
+      <div id="cs-prev" class="dlg-prev hidden"><span id="cs-prev-sp" class="dlg-prev-sp"></span><span id="cs-prev-txt"></span></div>
+      <div class="dlg-row">
+        <div id="cs-avatar" class="dlg-avatar">AH</div>
+        <div class="dlg-body">
+          <div class="dlg-head">
+            <div id="cs-speaker" class="cs-speaker">ALI HADDAD</div>
+            <span id="cs-role" class="dlg-role">TONY’S PARTNER</span>
+          </div>
+          <div id="cs-line" class="cs-line"></div>
         </div>
       </div>
-      <div class="title-actions">
-        <button id="btn-start-story" class="btn-gold" disabled>▶ PLAY STORY</button>
-        <button id="btn-start-roam" class="btn-ghost" disabled>FREE ROAM</button>
-      </div>
-      <div id="load-wrap">
-        <div class="load-bar"><div id="load-fill"></div></div>
-        <span id="load-txt">LOADING PAINTED BEIRUT…</span>
+    </div>
+    <div class="letterbox-bot">
+      <span style="font-size:10px;letter-spacing:0.16em;color:#94a3b8;font-weight:800;">SPACE / TAP TO ADVANCE</span>
+      <div class="cs-actions">
+        <button id="btn-cs-next" class="btn-primary" style="padding:9px 18px;font-size:11px;">NEXT ▶</button>
+        <button id="btn-cs-skip" class="btn-glass" style="padding:9px 14px;font-size:11px;">PLAY NOW</button>
       </div>
     </div>
   </section>
 
-  <!-- 2. Native Mobile Live World HUD (Touch-First, Zero Keyboard Prompts!) -->
+  <!-- Gangstar Vegas / GTA 6 Live 3D HUD -->
   <section id="hud" class="hidden">
-    <div class="hud-top">
-      <button id="btn-obj-card" class="obj-card">
-        <div id="hud-ch-num">CHAPTER I — COFFEE ON THE CORNICHE</div>
-        <div id="hud-obj-txt">Walk over to Uncle Fadi &amp; Eliya Goldratt</div>
-      </button>
-      <div class="hud-right-wrap">
-        <div class="hud-bar">
-          <button id="hud-duo-pill" class="hud-seg" title="Swap Tony &amp; Ali">
-            <img id="hud-duo-av" class="mini-av" src="assets/noir/portrait_tony.webp?v=36" alt="Active Hero" />
-            <span id="hud-duo-txt">TONY</span>
-          </button>
-          <button id="btn-dossier" class="hud-seg">
-            <span>CASE</span>
-            <span id="hud-clues-val" class="clue-badge">0/7</span>
-          </button>
-          <button id="btn-tod" class="hud-seg" aria-label="Lighting">☀</button>
-          <button id="btn-audio" class="hud-seg" aria-label="Audio">🔊</button>
+    <div id="joy-zone"></div>
+    <div id="look-zone"></div>
+    <div id="float-joy"><div id="float-knob"></div></div>
+
+    <div id="radar-tap" class="radar-cluster" title="Tap for All-of-Lebanon GPS Map">
+      <div class="radar-box"><canvas id="minimap" width="160" height="160"></canvas></div>
+      <div class="radar-meta">
+        <div id="hud-region" class="radar-label">BEIRUT</div>
+        <div id="hud-perf" class="perf-pill">60 FPS • DLSS-5</div>
+      </div>
+    </div>
+
+    <div class="compass-wrap">
+      <div class="compass-bar"><canvas id="compass-canvas" width="296" height="24"></canvas></div>
+      <div id="hud-obj" class="compass-obj">◆ M01 • TALK TO FADI &amp; NADIA AT CAFÉ AL-MANARA</div>
+    </div>
+
+    <div class="hud-top-right">
+      <div class="hud-right-stack">
+        <div id="weapon-tap" class="stat-mini" title="Tap for 10-Weapon Arsenal">
+          <div class="stat-row-top">
+            <span id="hud-stars" class="stars">★☆☆☆☆</span>
+            <span id="hud-cash" class="cash">$1,200</span>
+          </div>
+          <div class="hp-wrap"><div id="hud-hp-fill"></div></div>
+          <div class="weapon-readout">
+            <span id="hud-op" style="color:#fbbf24;">TONY • ALI</span>
+            <span>•</span>
+            <span id="hud-weapon">9MM</span>
+          </div>
         </div>
-        <div id="hud-wanted" class="hidden">DARAK ALERT ★</div>
+        <button id="clue-pill" title="Open Case Dossier &amp; Story Missions [J]">◆ 0/7 CLUES • M01</button>
+      </div>
+      <button id="btn-quick-menu" aria-label="Menu">⋯</button>
+    </div>
+
+    <div id="quick-drawer" class="hidden">
+      <button id="btn-q-dlss" class="q-item">GRAPHICS: DLSS-5 QUALITY</button>
+      <button id="btn-q-ferrari" class="q-item">CALL FERRARI 458 [G]</button>
+      <button id="btn-q-swap" class="q-item">SWAP TONY ↔ ALI [TAB]</button>
+      <button id="btn-q-dossier" class="q-item">CASE DOSSIER &amp; STORY [J]</button>
+      <button id="btn-q-map" class="q-item">LEBANON GPS MAP [M]</button>
+      <button id="btn-q-armory" class="q-item">10 WEAPONS [B]</button>
+      <button id="btn-q-time" class="q-item">SUNSET / NIGHT [T]</button>
+      <button id="btn-q-cam" class="q-item">CAMERA ANGLE [V]</button>
+      <button id="btn-q-story" class="q-item">RESTART STORY M01</button>
+      <button id="btn-q-freeroam" class="q-item">FREE ROAM LEBANON</button>
+      <button id="btn-q-audio" class="q-item">AUDIO: ON</button>
+    </div>
+
+    <div id="crosshair" class="crosshair"></div>
+    <button id="interact-pill" class="hidden">[E] TALK</button>
+
+    <!-- Digital Speedometer (Visible when Driving) -->
+    <div id="speed-cluster" class="hidden">
+      <div class="spd-top"><span id="speed-val">0</span><span class="spd-unit">KM/H</span></div>
+      <div id="speed-gear">GEAR 1</div>
+      <div id="speed-car">ELIYA'S MATTE-BLACK G-CLASS</div>
+    </div>
+
+    <!-- Live Photorealistic Portrait Subtitle / NPC Chat Bar -->
+    <div id="sub-bar">
+      <div id="sub-prev" class="dlg-prev hidden"><span id="sub-prev-sp" class="dlg-prev-sp"></span><span id="sub-prev-txt"></span></div>
+      <div class="dlg-row">
+        <div id="sub-avatar" class="dlg-avatar">TK</div>
+        <div class="dlg-body">
+          <div class="dlg-head">
+            <div id="sub-speaker">TONY KHOURY</div>
+            <span id="sub-role" class="dlg-role">BEIRUT DRIVER</span>
+          </div>
+          <div id="sub-text"></div>
+        </div>
       </div>
     </div>
 
-    <!-- Bottom-Left Floating Virtual Thumbstick -->
-    <div id="joy-zone" aria-label="Move or steer joystick">
-      <div id="joy-base">
-        <div id="joy-knob"></div>
-        <div class="joy-hint">MOVE / STEER</div>
-      </div>
+    <!-- On-Foot Gangstar Vegas Action Pad -->
+    <div id="pad-foot" class="action-pad">
+      <button id="btn-foot-swap" class="g-btn">SWAP<br>DUO</button>
+      <button id="btn-foot-talk" class="g-btn">TALK<br>[E]</button>
+      <button id="btn-foot-car" class="g-btn"><span id="btn-foot-car-lbl">DRIVE</span></button>
+      <button id="btn-foot-sprint" class="g-btn">RUN</button>
+      <button id="btn-foot-ads" class="g-btn">AIM</button>
+      <button id="btn-foot-fire" class="g-btn primary">FIRE</button>
     </div>
 
-    <!-- Bottom-Right Mobile Action Cluster -->
-    <div class="mobile-actions">
-      <div class="ctx-row">
-        <div id="hud-speed" class="hidden">0 KM/H</div>
-        <button id="btn-ctx-talk" class="btn-talk-pill hidden">
-          <img id="btn-talk-av" src="assets/noir/portrait_fadi.webp?v=36" alt="Contact" />
-          <span id="btn-talk-lbl">TALK</span>
-        </button>
-        <button id="btn-ctx-car" class="btn-drive-pill hidden">🚗 DRIVE</button>
-      </div>
-      <!-- On-Foot Thumb Pad -->
-      <div id="pad-foot" class="pad-row">
-        <button id="btn-swap-thumb" class="thumb-btn">
-          <span class="ico">⇄</span>
-          <span>SWAP</span>
-        </button>
-        <button id="btn-sprint" class="thumb-btn primary">
-          <span class="ico">⚡</span>
-          <span>RUN</span>
-        </button>
-      </div>
-      <!-- Driving Thumb Pad -->
-      <div id="pad-drive" class="pad-row hidden">
-        <button id="btn-drift" class="thumb-btn">
-          <span class="ico">↻</span>
-          <span>DRIFT</span>
-        </button>
-        <button id="btn-nitro" class="thumb-btn primary">
-          <span class="ico">🔥</span>
-          <span>NITRO</span>
-        </button>
-      </div>
+    <!-- Gangstar Vegas / GTA 6 Driving Pad -->
+    <div id="pad-drive" class="action-pad hidden">
+      <button id="btn-drv-cam" class="g-btn">CAM<br>[V]</button>
+      <button id="btn-drv-exit" class="g-btn">EXIT<br>[F]</button>
+      <button id="btn-drv-nitro" class="g-btn nitro">NITRO</button>
+      <button id="btn-drv-drift" class="g-btn drift">DRIFT</button>
+      <button id="btn-drv-brake" class="g-btn brake">BRAKE<br>REV</button>
+      <button id="btn-drv-gas" class="g-btn gas">GAS</button>
     </div>
   </section>
 
-  <!-- 3. Theatrical Dual-Portrait Dialogue Stage (Tap Anywhere to Continue!) -->
-  <section id="dialogue-stage" class="hidden">
-    <div id="dlg-backdrop"></div>
-    <div id="dlg-chapter-tag" class="dlg-header">CHAPTER I • CAFÉ AL-MANARA</div>
-    <div class="dlg-portraits">
-      <div id="dlg-portrait-left" class="portrait-frame speaking">
-        <img id="dlg-img-left" src="assets/noir/portrait_tony.webp?v=36" alt="Left Character" />
-      </div>
-      <div id="dlg-portrait-right" class="portrait-frame listening">
-        <img id="dlg-img-right" src="assets/noir/portrait_ali.webp?v=36" alt="Right Character" />
-      </div>
-    </div>
-    <div id="dlg-box" class="dlg-box">
-      <div id="dlg-prev" class="hidden">
-        <span id="dlg-prev-who"></span><span id="dlg-prev-txt"></span>
-      </div>
-      <div class="dlg-speaker-row">
-        <div id="dlg-speaker">TONY KHOURY</div>
-        <div id="dlg-role">BEIRUT DRIVER</div>
-      </div>
-      <div id="dlg-text"></div>
-      <div class="dlg-footer">
-        <div id="dlg-choices"></div>
-        <button id="btn-dlg-next" class="btn-gold">TAP TO CONTINUE ▶</button>
-      </div>
-    </div>
-  </section>
+  <div id="cinema-banner"><div id="banner-title">BEIRUT</div><div id="banner-sub">OPEN WORLD</div></div>
 
-  <!-- 4. Case Dossier & Chapter Fast-Travel Sheet -->
-  <section id="dossier-modal" class="hidden">
-    <div class="dossier-sheet">
-      <div class="dos-top">
-        <h2>CASE DOSSIER — BEIRUT 1998</h2>
-        <button id="btn-dossier-close" class="btn-ghost" style="min-height:38px;padding:6px 14px;font-size:11px;">CLOSE ✕</button>
-      </div>
-      <div class="rel-grid">
-        <div class="rel-card">
-          <div class="rel-lbl"><span>TONY &amp; ALI BOND</span><span id="dos-bond-txt" style="color:var(--mint);">84%</span></div>
-          <div class="rel-bar"><div id="dos-bond" style="width:84%;background:#86efac;"></div></div>
-        </div>
-        <div class="rel-card">
-          <div class="rel-lbl"><span>GOLDRATT SUSPICION</span><span id="dos-heat-txt" style="color:var(--gold);">15%</span></div>
-          <div class="rel-bar"><div id="dos-heat" style="width:15%;background:#e6b868;"></div></div>
-        </div>
-        <div class="rel-card">
-          <div class="rel-lbl"><span>NADIA TRUST</span><span id="dos-trust-txt" style="color:var(--coral);">68%</span></div>
-          <div class="rel-bar"><div id="dos-trust" style="width:68%;background:#fca5a5;"></div></div>
+  <!-- Case Dossier & 10-Mission Story Board -->
+  <div id="dossier-modal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>CONTAINER 44-B CASE DOSSIER — 7-CLUE CONSPIRACY BOARD</h2>
+        <div style="display:flex;gap:8px;">
+          <button id="btn-fast-wp" class="btn-primary" style="padding:7px 14px;font-size:11px;">⚡ DRIVE TO OBJECTIVE</button>
+          <button id="btn-close-dossier" class="hud-btn">CLOSE</button>
         </div>
       </div>
-      <div class="sec-h">INVESTIGATION CLUES</div>
-      <div id="dos-clues" class="clues-grid"></div>
-      <div class="sec-h">CHAPTERS (TAP TO TRAVEL)</div>
-      <div id="dos-chapters" class="ch-grid"></div>
+      <div id="dossier-active" class="dossier-status"></div>
+      <div id="clue-grid" class="clue-grid"></div>
+      <div style="font-size:10px;font-weight:900;letter-spacing:0.14em;color:#94a3b8;margin-bottom:6px;">CHAPTER SELECT (JUMP TO ANY STORY MISSION OR CINEMATIC)</div>
+      <div id="mission-strip" class="mission-strip"></div>
     </div>
-  </section>
+  </div>
 
-  <div id="toast"></div>
+  <div id="map-modal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head"><h2>ALL OF LEBANON — GPS FAST TRAVEL (11 REGIONS)</h2><button id="btn-close-map" class="hud-btn">CLOSE</button></div>
+      <div class="lebanon-map-canvas"><div id="map-pins"></div></div>
+    </div>
+  </div>
 
-  <script type="module" src="noir/game.js?v=36"></script>
+  <div id="armory-modal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>10-WEAPON ARSENAL LOCKER</h2>
+        <div style="display:flex;gap:8px;">
+          <button id="btn-unlock-all" class="btn-primary" style="padding:8px 14px;font-size:11px;">UNLOCK ALL 10</button>
+          <button id="btn-close-armory" class="hud-btn">CLOSE</button>
+        </div>
+      </div>
+      <div id="armory-grid"></div>
+    </div>
+  </div>
+
+  <script type="module" src="./webgpu/gpu_host.js?v=37"></script>
 </body>
 </html>
