@@ -3,8 +3,8 @@
 // Blood WASM runs 100% of the 3D Open-World Lebanon simulation, parses high-poly BM3D meshes,
 // simulates rigid-body cars, 18 living strolling Beirut locals & 10 story missions, and packs GPU buffers!
 
-import { CinemaAudio } from './audio.js?v=37';
-import { createWebGL2Backend } from './webgl2_backend.js?v=37';
+import { CinemaAudio } from './audio.js?v=39';
+import { createWebGL2Backend } from './webgl2_backend.js?v=39';
 import {
   SPEAKERS,
   CLUES,
@@ -15,9 +15,9 @@ import {
   CRUISE_BANTER,
   NPC_INTERACT_LINES,
   STREET_CIVILIAN_CHATS,
-} from './story_data.js?v=37';
+} from './story_data.js?v=39';
 
-const NUM_MESHES = 23;
+const NUM_MESHES = 32;
 
 const DLSS_PRESETS = [
   { id: 0, label: 'DLSS-5 QUALITY',    short: 'DLSS-5 Q',   scale: 0.85, sharp: 0.68, ao: true,  dprMobile: 1.25, dprDesk: 1.65 },
@@ -27,17 +27,17 @@ const DLSS_PRESETS = [
 ];
 
 const REGIONS = [
-  { id: 0,  name: 'BEIRUT',              sub: 'Corniche • Raouche • Palace of Justice', accent: '#f59e0b', mx: 0.34, my: 0.48 },
-  { id: 1,  name: 'JOUNIEH BAY',         sub: 'Coastal Marina & Teleferique',           accent: '#38bdf8', mx: 0.39, my: 0.36 },
-  { id: 2,  name: 'BYBLOS',              sub: 'Ancient Crusader Citadel & Cove',        accent: '#fb923c', mx: 0.43, my: 0.27 },
-  { id: 3,  name: 'TRIPOLI',             sub: 'Northern Port & St-Gilles Citadel',      accent: '#22d3ee', mx: 0.49, my: 0.16 },
-  { id: 4,  name: 'ZAHLE',               sub: 'Mount Lebanon Pine Pass & Cedars',       accent: '#a3e635', mx: 0.62, my: 0.50 },
-  { id: 5,  name: 'BAALBEK',             sub: 'Temple of Jupiter • Bekaa Stronghold',   accent: '#f97316', mx: 0.78, my: 0.33 },
-  { id: 6,  name: 'NORTHERN BORDER',     sub: 'Akkar Crossing & Searchlight Ridge',     accent: '#ef4444', mx: 0.64, my: 0.06 },
-  { id: 7,  name: 'EASTERN BORDER',      sub: 'Masnaa Mountain Checkpoint',             accent: '#facc15', mx: 0.87, my: 0.55 },
-  { id: 8,  name: 'SIDON',               sub: 'Crusader Sea Castle • Military Intel',   accent: '#60a5fa', mx: 0.28, my: 0.67 },
-  { id: 9,  name: 'TYRE & SOUTH BORDER', sub: 'Roman Arch & Southern Ridge',            accent: '#fb7185', mx: 0.22, my: 0.88 },
-  { id: 10, name: 'ELIYA CITADEL',       sub: 'Beirut Waterfront Penthouse Tower',      accent: '#e11d48', mx: 0.42, my: 0.44 },
+  { id: 0,  name: 'BEIRUT',              sub: 'Raouche • Corniche • Palace of Justice', accent: '#f59e0b', mx: 0.299, my: 0.538 },
+  { id: 1,  name: 'JOUNIEH BAY',         sub: 'Coastal Marina & Harissa Teleferique',   accent: '#38bdf8', mx: 0.393, my: 0.486 },
+  { id: 2,  name: 'BYBLOS',              sub: 'Ancient Crusader Citadel & Cove',        accent: '#fb923c', mx: 0.416, my: 0.400 },
+  { id: 3,  name: 'TRIPOLI',             sub: 'Northern Port & St-Gilles Citadel',      accent: '#22d3ee', mx: 0.548, my: 0.211 },
+  { id: 4,  name: 'ZAHLE',               sub: 'Mount Lebanon Pass & Cedars (984m)',     accent: '#a3e635', mx: 0.595, my: 0.567 },
+  { id: 5,  name: 'BAALBEK',             sub: 'Temple of Jupiter • Bekaa (1139m)',      accent: '#f97316', mx: 0.809, my: 0.471 },
+  { id: 6,  name: 'NORTHERN BORDER',     sub: 'Akkar Crossing & Searchlight Ridge',     accent: '#ef4444', mx: 0.679, my: 0.095 },
+  { id: 7,  name: 'EASTERN BORDER',      sub: 'Masnaa Mountain Checkpoint (1357m)',     accent: '#facc15', mx: 0.642, my: 0.654 },
+  { id: 8,  name: 'SIDON',               sub: 'Crusader Sea Castle • Military Intel',   accent: '#60a5fa', mx: 0.217, my: 0.738 },
+  { id: 9,  name: 'TYRE & SOUTH BORDER', sub: 'Roman Arch & Southern Coast',            accent: '#fb7185', mx: 0.093, my: 0.915 },
+  { id: 10, name: 'ELIYA CITADEL',       sub: 'Beirut Waterfront Penthouse Tower',      accent: '#e11d48', mx: 0.340, my: 0.515 },
 ];
 
 const WEAPONS = [
@@ -87,6 +87,15 @@ const BMESH_STREAMS = [
   { meshId: 15, url: './assets/meshes/cedar_tree.bmesh?v=37' },
   { meshId: 16, url: './assets/meshes/road_barrier.bmesh?v=37' },
   { meshId: 17, url: './assets/meshes/bench.bmesh?v=37' },
+  { meshId: 23, url: './assets/meshes/lm_manara.bmesh?v=39' },
+  { meshId: 24, url: './assets/meshes/lm_terraces.bmesh?v=39' },
+  { meshId: 25, url: './assets/meshes/lm_aub.bmesh?v=39' },
+  { meshId: 26, url: './assets/meshes/lm_alamin.bmesh?v=39' },
+  { meshId: 27, url: './assets/meshes/lm_harissa.bmesh?v=39' },
+  { meshId: 28, url: './assets/meshes/lm_casino.bmesh?v=39' },
+  { meshId: 29, url: './assets/meshes/lm_baalbek.bmesh?v=39' },
+  { meshId: 30, url: './assets/meshes/lm_tripoli.bmesh?v=39' },
+  { meshId: 31, url: './assets/meshes/lm_sidon.bmesh?v=39' },
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -102,7 +111,7 @@ function applyAvatar(el, sp) {
   }
 }
 
-async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFloats, terrainVertCount, rawMeshes, onPbrReady, initPerf) {
+async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFloats, terrainVertCount, rawMeshes, onPbrReady, initPerf, coastRgba) {
   const ctx = canvas.getContext('webgpu');
   if (!ctx) return null;
   const format = navigator.gpu.getPreferredCanvasFormat();
@@ -224,7 +233,29 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
   const linSamp = device.createSampler({ addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', magFilter: 'linear', minFilter: 'linear' });
 
   const uniformBuf  = device.createBuffer({ size: 224 * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-  const instanceBuf = device.createBuffer({ size: 2048 * 48, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+  const instanceBuf = device.createBuffer({ size: 4096 * 48, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+  const coastTex = device.createTexture({ size: [256, 256, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+  device.queue.writeTexture({ texture: coastTex }, coastRgba || new Uint8Array(256 * 256 * 4).fill(128), { bytesPerRow: 256 * 4, rowsPerImage: 256 }, [256, 256, 1]);
+  const terrainMapTex = device.createTexture({
+    size: [1536, 2048, 1],
+    format: 'rgba8unorm',
+    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
+  });
+  {
+    const seedTM = device.createCommandEncoder();
+    seedTM.beginRenderPass({
+      colorAttachments: [{ view: terrainMapTex.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0.56, g: 0.52, b: 0.42, a: 1 } }],
+    }).end();
+    device.queue.submit([seedTM.finish()]);
+  }
+  fetch('./assets/lebanon_terrain.webp?v=39')
+    .then((r) => r.blob())
+    .then((b) => createImageBitmap(b))
+    .then((bmp) => {
+      device.queue.copyExternalImageToTexture({ source: bmp }, { texture: terrainMapTex }, [1536, 2048]);
+      bmp.close();
+    })
+    .catch(() => {});
   const terrainBuf  = device.createBuffer({ size: terrainFloats.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
   device.queue.writeBuffer(terrainBuf, 0, terrainFloats);
 
@@ -265,6 +296,8 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
       { binding: 6, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
       { binding: 7, visibility: GPUShaderStage.FRAGMENT, texture: { viewDimension: '2d-array' } },
       { binding: 8, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+      { binding: 9, visibility: GPUShaderStage.FRAGMENT, texture: { viewDimension: '2d' } },
+      { binding: 10, visibility: GPUShaderStage.FRAGMENT, texture: { viewDimension: '2d' } },
     ],
   });
   const sceneBg = device.createBindGroup({
@@ -279,6 +312,8 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
       { binding: 6, resource: pbrSamp },
       { binding: 7, resource: skyArrTex.createView({ dimension: '2d-array' }) },
       { binding: 8, resource: skySamp },
+      { binding: 9, resource: coastTex.createView() },
+      { binding: 10, resource: terrainMapTex.createView() },
     ],
   });
   const sceneLayout = device.createPipelineLayout({ bindGroupLayouts: [sceneBgl] });
@@ -601,11 +636,15 @@ async function boot() {
     };
   };
 
-  // 1. ZERO-WATERFALL PARALLEL BOOT
-  const wasmResP = fetch('./surface.wasm?v=37');
+  // 1. ZERO-WATERFALL PARALLEL BOOT (Pure Blood WASM + Real wip-lebanon-fully-mapped 1:1 Lebanon World!)
+  const wasmResP = fetch('./surface.wasm?v=39');
   const wasmModP = WebAssembly.compileStreaming
-    ? WebAssembly.compileStreaming(wasmResP).catch(() => fetch('./surface.wasm?v=37').then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b)))
+    ? WebAssembly.compileStreaming(wasmResP).catch(() => fetch('./surface.wasm?v=39').then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b)))
     : wasmResP.then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b));
+  const mapBinP = fetch('./assets/lebanon_map.bin?v=39').then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+  const minimapImg = new Image();
+  minimapImg.decoding = 'async';
+  minimapImg.src = './assets/lebanon_minimap.webp?v=39';
 
   const tryWebGPUDevice = async () => {
     if (forceGL || !navigator.gpu) return null;
@@ -621,11 +660,12 @@ async function boot() {
     return null;
   };
 
-  const [mod, device, wgslCode, postCode] = await Promise.all([
+  const [mod, device, wgslCode, postCode, mapBinBuf] = await Promise.all([
     wasmModP,
     tryWebGPUDevice(),
-    !forceGL && navigator.gpu ? fetch('./webgpu/shaders.wgsl?v=37').then((r) => r.text()) : Promise.resolve(''),
-    !forceGL && navigator.gpu ? fetch('./webgpu/post.wgsl?v=37').then((r) => r.text()) : Promise.resolve(''),
+    !forceGL && navigator.gpu ? fetch('./webgpu/shaders.wgsl?v=39').then((r) => r.text()) : Promise.resolve(''),
+    !forceGL && navigator.gpu ? fetch('./webgpu/post.wgsl?v=39').then((r) => r.text()) : Promise.resolve(''),
+    mapBinP,
   ]);
 
   const imports = {};
@@ -638,13 +678,39 @@ async function boot() {
   const handle = e.gm3d_init();
 
   const allocF32 = (count) => ({ ptr: e.blood_alloc(count * 4, 16) >>> 0, count });
+  // Load REAL wip-lebanon-fully-mapped 1:1 Lebanon DEM + Painted Aerial Map + 560 Roads + 165 Urban Clusters + 9 Real 3D Landmarks into Pure Blood WASM!
+  let coastRgba = new Uint8Array(256 * 256 * 4).fill(128);
+  let realMapStatics = 0;
+  if (mapBinBuf && e.gm3d_load_lebanon_map) {
+    const mapBytes = new Uint8Array(mapBinBuf);
+    const mapPtr = e.blood_alloc(mapBytes.length, 16) >>> 0;
+    new Uint8Array(e.memory.buffer, mapPtr, mapBytes.length).set(mapBytes);
+    realMapStatics = e.gm3d_load_lebanon_map(handle, mapPtr, mapBytes.length) >>> 0;
+    e.blood_free(mapPtr, mapBytes.length);
+    const gridN = 256 * 256;
+    const offCoast = 32 + gridN * 4;
+    const offElev  = offCoast + gridN;
+    if (offElev + gridN <= mapBytes.length) {
+      for (let i = 0; i < gridN; i++) {
+        coastRgba[i * 4 + 0] = mapBytes[offCoast + i];
+        coastRgba[i * 4 + 1] = mapBytes[offElev + i];
+        coastRgba[i * 4 + 2] = 0;
+        coastRgba[i * 4 + 3] = 255;
+      }
+    }
+  }
+  window.__gm_realMapStatics = realMapStatics;
+
   const uScratch = allocF32(224);
-  const iScratch = allocF32(2048 * 12);
+  const iScratch = allocF32(4096 * 12);
   const mScratch = allocF32(260);
-  const tScratch = allocF32(72 * 96 * 54);
-  const terrainVertCount = e.gm3d_build_terrain(tScratch.ptr, tScratch.count) >>> 0;
+  const tScratch = allocF32(144 * 192 * 54);
+  const terrainVertCount = (e.gm3d_build_terrain_w
+    ? e.gm3d_build_terrain_w(handle, tScratch.ptr, tScratch.count)
+    : e.gm3d_build_terrain(tScratch.ptr, tScratch.count)) >>> 0;
   const terrainFloats = new Float32Array(e.memory.buffer, tScratch.ptr, terrainVertCount * 9).slice();
   e.blood_free(tScratch.ptr, tScratch.count * 4);
+  window.__gm_terrainTris = Math.floor(terrainVertCount / 3);
 
   const vScratch = allocF32(10240 * 10);
   const idxScratch = allocF32(30000);
@@ -668,7 +734,7 @@ async function boot() {
   let gpu = null;
   if (device && wgslCode && postCode) {
     try {
-      gpu = await createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFloats, terrainVertCount, rawMeshes, onPbrReady, initPerf);
+      gpu = await createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFloats, terrainVertCount, rawMeshes, onPbrReady, initPerf, coastRgba);
     } catch (wgErr) {
       console.warn('[THE GRAND MASQUERADE] WebGPU fallback -> WebGL2:', wgErr);
       gpu = null;
@@ -682,7 +748,7 @@ async function boot() {
       canvas = fresh;
       glCanvas = fresh;
     }
-    gpu = createWebGL2Backend(glCanvas, terrainFloats, terrainVertCount, rawMeshes, onPbrReady, initPerf);
+    gpu = createWebGL2Backend(glCanvas, terrainFloats, terrainVertCount, rawMeshes, onPbrReady, initPerf, coastRgba);
   }
   if (!gpu) {
     $('blood-badge').textContent = 'GPU REQUIRED • ENABLE WEBGPU OR WEBGL2';
@@ -1038,8 +1104,18 @@ async function boot() {
   function renderMapModal() {
     const rid = stat(7);
     const cleared = stat(6);
+    const px = stat(18), pz = stat(19);
     const wrap = $('map-pins');
     wrap.innerHTML = '';
+    // Live "YOU ARE HERE" GPS pulse dot on Real Lebanon Satellite/OSM Map!
+    const ux = Math.max(2, Math.min(98, ((px + 480) / 1300) * 100));
+    const uy = Math.max(2, Math.min(98, ((pz + 960) / 1840) * 100));
+    const you = document.createElement('div');
+    you.className = 'map-you-dot';
+    you.style.left = `${ux.toFixed(2)}%`;
+    you.style.top  = `${uy.toFixed(2)}%`;
+    you.title = `TONY & ALI (${px}, ${pz})`;
+    wrap.appendChild(you);
     for (const r of REGIONS) {
       const btn = document.createElement('button');
       btn.className = `map-pin ${r.id === rid ? 'active' : ''} ${((cleared >> r.id) & 1) ? 'cleared' : ''}`;
@@ -1356,51 +1432,30 @@ async function boot() {
   lookZone.addEventListener('pointercancel', (ev) => { if (ev.pointerType !== 'touch') stopLook(`p${ev.pointerId}`, ev.pointerType === 'mouse'); });
   canvas.addEventListener('contextmenu', (ev) => ev.preventDefault());
 
-  // ── GTA / Gangstar Vegas Live Rotating GPS Minimap (Roads + GPS Route + Cars + NPCs) ──
-  const coastX = (z) => -155 + z * -0.055 + Math.sin(z * 0.0042) * 34 + Math.cos(z * 0.011) * 14;
+  // ── GTA / Gangstar Vegas Live Rotating GPS Minimap (REAL NASA SRTM + 5,328 OSM Roads!) ──
   function drawMinimap() {
     const w = minimap.width, h = minimap.height;
     const cx = w * 0.5, cy = h * 0.5;
     const px = stat(18), pz = stat(19), rot = stat(20) * 0.001;
+    const scale = 0.42;
     const cs = Math.cos(rot), sn = Math.sin(rot);
     const toM = (wx, wz) => {
-      const dx = (wx - px) * 0.25, dz = (wz - pz) * 0.25;
+      const dx = (wx - px) * scale, dz = (wz - pz) * scale;
       return [cx + (dx * cs - dz * sn), cy + (dx * sn + dz * cs)];
     };
 
-    // Deep Mediterranean sea
+    // Deep Mediterranean sea backdrop
     mctx.fillStyle = '#061a2e';
     mctx.fillRect(0, 0, w, h);
 
-    // Lebanon landmass
-    mctx.fillStyle = '#182030';
-    mctx.beginPath();
-    for (let z = -1020; z <= 860; z += 60) {
-      const [mx, my] = toM(coastX(z), z);
-      if (z === -1020) mctx.moveTo(mx, my); else mctx.lineTo(mx, my);
+    // Draw REAL 1024x1024 NASA SRTM Shaded Relief + 5,328 OpenStreetMap Lebanese Roads!
+    if (minimapImg.complete && minimapImg.naturalWidth > 0) {
+      mctx.save();
+      mctx.translate(cx, cy);
+      mctx.rotate(rot);
+      mctx.drawImage(minimapImg, (-480 - px) * scale, (-960 - pz) * scale, 1300 * scale, 1840 * scale);
+      mctx.restore();
     }
-    const [e1, e2] = toM(900, 860);
-    const [e3, e4] = toM(900, -1020);
-    mctx.lineTo(e1, e2); mctx.lineTo(e3, e4); mctx.closePath(); mctx.fill();
-
-    // Coastal Highway & Beirut Corniche Boulevard Road Network!
-    mctx.strokeStyle = '#334155';
-    mctx.lineWidth = 4.5;
-    mctx.beginPath();
-    for (let z = -900; z <= 780; z += 45) {
-      const [mx, my] = toM(coastX(z) + 34, z);
-      if (z === -900) mctx.moveTo(mx, my); else mctx.lineTo(mx, my);
-    }
-    mctx.stroke();
-
-    // Inland mountain highway (Beirut -> Zahle -> Baalbek)
-    mctx.lineWidth = 3;
-    mctx.beginPath();
-    const [b0x, b0y] = toM(-90, 20);
-    const [z0x, z0y] = toM(255, 15);
-    const [bkx, bky] = toM(465, -268);
-    mctx.moveTo(b0x, b0y); mctx.lineTo(z0x, z0y); mctx.lineTo(bkx, bky);
-    mctx.stroke();
 
     // Active Golden GPS Route Line from Player to Objective!
     const ox = stat(22), oz = stat(23);
@@ -1424,8 +1479,8 @@ async function boot() {
       mctx.fillRect(mx - 2.2, my - 2.2, 4.4, 4.4);
     }
 
-    // Named Story Cast Pins (Warm Green Dots)
-    const castPts = [[-130.5, 50.8], [-131.2, 53.6], [-82.0, -110.0], [-48.0, -218.0], [-146.5, 374.2]];
+    // Named Story Cast Pins (Warm Green Dots — Real Lebanon Coordinates!)
+    const castPts = [[-100.5, 40.8], [-101.2, 43.6], [18.0, -32.0], [34.0, -66.0], [-205.5, 397.2], [293.0, 83.0]];
     mctx.fillStyle = '#4ade80';
     for (const [nx, nz] of castPts) {
       const [mx, my] = toM(nx, nz);
