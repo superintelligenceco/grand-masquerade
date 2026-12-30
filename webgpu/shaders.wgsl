@@ -91,10 +91,10 @@ fn fog_color_hdr() -> vec3f {
 }
 
 fn lebanon_coast_sdf(xz: vec2f) -> f32 {
-  let uv = clamp(vec2f((xz.x + 480.0) / 1300.0, (xz.y + 960.0) / 1840.0), vec2f(0.002), vec2f(0.998));
+  let uv = clamp(vec2f((xz.x + 97024.0) / 194048.0, (xz.y + 105408.0) / 210816.0), vec2f(0.001), vec2f(0.999));
   let raw = textureSampleLevel(coast_tex, sky_samp, uv, 0.0).r;
-  let extra_w = min(xz.x + 480.0, 0.0);
-  return (raw - 0.5) * 120.0 + extra_w;
+  let extra_w = min(xz.x + 97024.0, 0.0);
+  return (raw - 0.5) * 1200.0 + extra_w;
 }
 
 // ── Interleaved Gradient Noise (IGN) for Smooth Rotated PCF Shadows ──
@@ -270,8 +270,8 @@ fn apply_pbr_lighting(
 
   // Dual-Layer Mediterranean Coastal Aerial Perspective (Rayleigh Distance + Low-Altitude Sea Mist + Mie Sun In-Scatter!)
   let dist = length(u.cam_pos.xyz - wp);
-  let fog_d = select(0.00048, 0.00090, i32(u.sun_dir.w + 0.5) == 1);
-  let height_mist = exp(-max(wp.y, 0.0) * 0.022) * 0.42 + 0.58;
+  let fog_d = select(0.000042, 0.000095, i32(u.sun_dir.w + 0.5) == 1);
+  let height_mist = exp(-max(wp.y, 0.0) * 0.0012) * 0.42 + 0.58;
   let fog = 1.0 - exp(-pow(dist * fog_d * height_mist, 1.28));
   let mie = pow(max(dot(-V, L), 0.0), 6.0);
   let horizon_sky = sample_hdri_sky_lod(normalize(vec3f(-V.x, max(-V.y, 0.04), -V.z)), 4.2);
@@ -585,7 +585,7 @@ fn sky_fs(in: SkyOut) -> @location(0) vec4f {
 
   if (rd.y < -0.0004 && u.cam_pos.y > 0.05) {
     var t = -u.cam_pos.y / rd.y;
-    if (t > 0.0 && t < 3800.0) {
+    if (t > 0.0 && t < 65000.0) {
       let tm = u.cam_pos.w;
       var wp = u.cam_pos.xyz + rd * t;
       let dist_atten = 1.0 / (1.0 + t * 0.0020);
@@ -619,9 +619,9 @@ fn sky_fs(in: SkyOut) -> @location(0) vec4f {
       // Exact Real OpenStreetMap Bathymetry: Lebanon coastline SDF + Raouche Rocks & Sidon Castle shoals!
       let sdf_c = lebanon_coast_sdf(wp.xz);
       let shore_d = max(-sdf_c, 0.0);
-      let r1_dist = length(wp.xz - vec2f(-148.0, 36.0));
-      let r2_dist = length(wp.xz - vec2f(-162.0, 62.0));
-      let s_dist  = length(wp.xz - vec2f(-242.0, 398.4));
+      let r1_dist = length(wp.xz - vec2f(-39627.0, 1137.0));
+      let r2_dist = length(wp.xz - vec2f(-39643.0, 1165.0));
+      let s_dist  = length(wp.xz - vec2f(-48240.0, 36929.1));
       let rock_d = min(r1_dist - 17.0, min(r2_dist - 12.0, s_dist - 24.0));
       let eff_shore = max(min(shore_d, rock_d), 0.0);
       let water_depth = clamp(eff_shore * 0.16 + 0.35 + wave_h * 0.35, 0.15, 16.0);
@@ -731,7 +731,7 @@ fn terrain_fs(in: TerrOut) -> @location(0) vec4f {
   if (in.wp.y < wave_y - 0.03) { discard; }
 
   let biome_lin = pow(max(in.col, vec3f(0.001)), vec3f(2.2));
-  let map_uv = clamp((in.wp.xz - vec2f(-480.0, -960.0)) / vec2f(1300.0, 1840.0), vec2f(0.001), vec2f(0.999));
+  let map_uv = clamp((in.wp.xz - vec2f(-97024.0, -105408.0)) / vec2f(194048.0, 210816.0), vec2f(0.0005), vec2f(0.9995));
   let map_srgb = textureSampleLevel(terrain_map_tex, sky_samp, map_uv, 0.0).rgb;
   let map_lin = pow(max(map_srgb, vec3f(0.002)), vec3f(2.2));
   let detail_k = mix(0.60, 0.22, clamp(dist_cam * 0.0022, 0.0, 1.0));
@@ -744,7 +744,7 @@ fn terrain_fs(in: TerrOut) -> @location(0) vec4f {
   // Wet Mediterranean shoreline wave-wash sheen + frothy lapping surf lip!
   let coast_gap = abs(lebanon_coast_sdf(in.wp.xz));
   let above_w = max(in.wp.y - wave_y, 0.0);
-  let wet_zone = smoothstep(2.4, 0.0, above_w) * smoothstep(32.0, 2.0, coast_gap);
+  let wet_zone = smoothstep(2.8, 0.0, above_w) * smoothstep(95.0, 4.0, coast_gap);
   if (wet_zone > 0.01) {
     let wash = 0.75 + 0.25 * sin(in.wp.z * 0.18 - u.cam_pos.w * 2.2);
     let wk = clamp(wet_zone * wash, 0.0, 1.0);

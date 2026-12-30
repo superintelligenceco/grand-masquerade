@@ -342,9 +342,9 @@
     .m-chip.active { background: var(--gold); color: #0b0f19; border-color: #fef3c7; }
 
     .lebanon-map-canvas {
-      position: relative; width: min(100%, 440px); aspect-ratio: 1300 / 1840; max-height: 64vh;
-      margin: 0 auto; border-radius: 12px;
-      background: #061a2e url('./assets/lebanon_minimap.webp?v=39') center / 100% 100% no-repeat;
+      position: relative; width: min(100%, 520px); aspect-ratio: 1516 / 1647; max-height: 68vh;
+      margin: 0 auto; border-radius: 12px; cursor: crosshair;
+      background: #061a2e url('./assets/lebanon_minimap.webp?v=40') center / 100% 100% no-repeat;
       border: 1px solid rgba(251, 191, 36, 0.35); overflow: hidden;
       box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.55);
     }
@@ -575,7 +575,7 @@
 
   <div id="map-modal" class="modal hidden">
     <div class="modal-card">
-      <div class="modal-head"><h2>ALL OF LEBANON — REAL NASA SRTM &amp; OSM GPS MAP</h2><button id="btn-close-map" class="hud-btn">CLOSE</button></div>
+      <div class="modal-head"><h2>ALL OF LEBANON — 100% UNCROPPED 1:1 MAP (194KM × 211KM) • CLICK ANYWHERE TO TELEPORT</h2><button id="btn-close-map" class="hud-btn">CLOSE</button></div>
       <div class="lebanon-map-canvas"><div id="map-pins"></div></div>
     </div>
   </div>
@@ -593,6 +593,6 @@
     </div>
   </div>
 
-  <script type="module" src="./webgpu/gpu_host.js?v=39"></script>
+  <script type="module" src="./webgpu/gpu_host.js?v=40"></script>
 </body>
 </html>
