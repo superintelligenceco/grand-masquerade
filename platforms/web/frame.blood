@@ -253,7 +253,21 @@ pub fn gm3d_build_terrain_w(handle: u64, mut out: [f32]) -> u32 {
     let .Some(w) = std.hot.try_box_take<grand_masquerade.World3D>(handle) else { return 0u32 }
     defer { std.hot.box_put<grand_masquerade.World3D>(handle, move w) }
     let len = out.len()
-    grand_masquerade.build_terrain_mesh_w(w, mut out[0u64..len])
+    grand_masquerade.build_terrain_mesh_w(mut w, mut out[0u64..len])
+}
+
+@export("gm3d_terrain_dirty")
+pub fn gm3d_terrain_dirty(handle: u64) -> u32 {
+    let .Some(w) = std.hot.try_box_take<grand_masquerade.World3D>(handle) else { return 0u32 }
+    defer { std.hot.box_put<grand_masquerade.World3D>(handle, move w) }
+    if w.terrain_dirty { 1u32 } else { 0u32 }
+}
+
+@export("gm3d_teleport")
+pub fn gm3d_teleport(handle: u64, x: f32, z: f32) -> i32 {
+    let .Some(w) = std.hot.try_box_take<grand_masquerade.World3D>(handle) else { return 0 }
+    defer { std.hot.box_put<grand_masquerade.World3D>(handle, move w) }
+    grand_masquerade.teleport_world_3d(mut w, x, z)
 }
 
 @export("gm3d_build_terrain")

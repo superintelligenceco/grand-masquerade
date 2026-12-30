@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
 """
-THE GRAND MASQUERADE — Real Lebanon Open-World Importer
-Imports 100% directly from /home/opc/Games/wip-lebanon-fully-mapped/:
-  1. data/data/world.json       -> Exact 1:1 Lebanon projection, 1,984 cities/towns, border, lakes
-  2. data/data/far.bin (PS1F)   -> Real 1516x1647 (128m) terrain DEM (-2000m..+3073m), urban & tree masks
-  3. data/data/map_roads.bin    -> Real Lebanese road network (PS1M motorways & primary highways)
-  4. data/data/pois.json        -> Real 60,728 Lebanese POIs for urban building placement
-  5. .godot/imported/far_paint.png-*.ctex -> Real 6064x6588 painted aerial terrain texture (lebanon_terrain.webp)
-  6. .godot/imported/map.png-*.ctex       -> Real 1516x1647 tactical map texture (lebanon_minimap.webp)
-  7. export_made/lmfaces_*.bin  -> 9 real 3D Lebanese architectural landmarks -> Pure Blood BM3D (.bmesh)
+THE GRAND MASQUERADE — FULL 100% UNCROPPED 1:1 Lebanon Importer (LBM2)
+Imports the ENTIRE 194,048m x 210,816m Lebanon world directly from
+/home/opc/Games/wip-lebanon-fully-mapped/ at TRUE 1:1 SCALE (1 unit = 1 meter):
+  - 0% cropping: full Akkar/Hermel -> Naqoura/Tyre, Mediterranean Sea -> Anti-Lebanon/Baalbek
+  - 512x512 real elevation DEM (i16 meters: -2000m .. +3073m Qurnat as-Sawda)
+  - 512x512 real coastline SDF (u8: [-600m .. +600m])
+  - 8,000 real Lebanese highway, arterial & city road segments from map_roads.bin (PS1M)
+  - 4,000 real Lebanese urban buildings from pois.json (60,728 POIs) + world.json (1,984 places)
+  - 100% uncropped 2048x2224 far_paint.png aerial terrain texture (lebanon_terrain.webp)
+  - 100% uncropped 1516x1647 map.png tactical map texture (lebanon_minimap.webp)
+  - 12 real 1:1 meter 3D Lebanese landmark meshes (export_made/lmfaces_*.bin -> Pure Blood BM3D)
 """
 
 import hashlib
 import io
 import json
 import math
-import os
 import struct
 import subprocess
 import zlib
@@ -33,42 +34,32 @@ OUT_MESHES = OUT_ASSETS / "meshes"
 
 PS1E_KEY = hashlib.sha256(b"lebamap:lebanon-1to1:data-v1").digest()
 
-# Game world bounds (1 game unit = 100 meters, True North-Up Lebanon!)
-# Centered on (lon_c=35.58, lat_c=33.92) so all 11 regions & story landmarks align exactly.
-LON_C = 35.58
-LAT_C = 33.92
-GW = 256
-GH = 256
-X0, X1 = -480.0, 820.0   # 130 km E-W
-Z0, Z1 = -960.0, 880.0   # 184 km N-S
+# FULL 100% UNCROPPED 1:1 LEBANON (1 game unit = 1 meter!)
+# Full far.bin / far_paint.png / map.png extent: 194,048m x 210,816m
+W_METERS = 194048.0
+H_METERS = 210816.0
+XC = W_METERS * 0.5   # 97024.0
+ZC = H_METERS * 0.5   # 105408.0
+X0, X1 = -XC, XC      # [-97024.0, +97024.0]
+Z0, Z1 = -ZC, ZC      # [-105408.0, +105408.0]
+GW = 512
+GH = 512
 
-# 11 Game Regions (for gentle city-plaza flattening so roads/vehicles sit flush)
-REGIONS = [
-    ("Beirut",          -91.1,   30.8, 18.0, 4.0),
-    ("Jounieh Bay",      30.8,  -66.1, 14.0, 2.2),
-    ("Byblos",           61.3, -223.9, 13.0, 3.0),
-    ("Tripoli",         232.3, -571.8, 15.0, 3.0),
-    ("Zahle",           293.3,   82.8, 14.0, None),
-    ("Baalbek",         572.3,  -93.9, 16.0, None),
-    ("Northern Border", 402.3, -785.2, 14.0, None),
-    ("Eastern Border",  354.3,  243.9, 14.0, None),
-    ("Sidon",          -197.4,  398.4, 14.0, 2.2),
-    ("Tyre",           -359.1,  722.9, 14.0, 2.2),
-    ("Eliya Citadel",   -58.0,   28.0, 14.0, 3.2),
-]
-
-# 9 Real 3D Lebanese Landmark Meshes from wip-lebanon-fully-mapped/export_made/
-# (lmfaces_file, out_bmesh_name, rgb_tint, scale_m_to_game)
+# 12 Real 1:1 Meter 3D Lebanese Landmark Meshes from wip-lebanon-fully-mapped/export_made/
+# (lmfaces_file, out_bmesh_name, rgb_tint, scale_1to1, max_tris)
 LANDMARK_EXPORTS = [
-    ("lmfaces_manara.bin",              "lm_manara.bmesh",   (242, 232, 214), 0.72),
-    ("lmfaces_beirut_terraces.bin",     "lm_terraces.bmesh", (222, 232, 240), 0.65),
-    ("lmfaces_aub_college_hall.bin",    "lm_aub.bmesh",      (236, 214, 178), 0.75),
-    ("lmfaces_alamin.bin",              "lm_alamin.bmesh",   (238, 210, 162), 0.72),
-    ("lmfaces_st_paul_harissa.bin",     "lm_harissa.bmesh",  (242, 234, 218), 0.72),
-    ("lmfaces_casino_liban.bin",        "lm_casino.bmesh",   (234, 224, 206), 0.42),
-    ("lmfaces_baalbek_venus.bin",       "lm_baalbek.bmesh",  (228, 194, 146), 0.95),
-    ("lmfaces_tripoli_clock.bin",       "lm_tripoli.bmesh",  (234, 216, 184), 0.85),
-    ("lmfaces_hariri_mosque_sidon.bin", "lm_sidon.bmesh",    (240, 226, 198), 0.72),
+    ("lmfaces_manara.bin",              "lm_manara.bmesh",   (242, 232, 214), 1.0,  4000),
+    ("lmfaces_beirut_terraces.bin",     "lm_terraces.bmesh", (222, 232, 240), 1.0,  4000),
+    ("lmfaces_aub_college_hall.bin",    "lm_aub.bmesh",      (236, 214, 178), 1.0,  4000),
+    ("lmfaces_alamin.bin",              "lm_alamin.bmesh",   (238, 210, 162), 1.0, 11000),
+    ("lmfaces_st_paul_harissa.bin",     "lm_harissa.bmesh",  (242, 234, 218), 1.0,  6000),
+    ("lmfaces_casino_liban.bin",        "lm_casino.bmesh",   (234, 224, 206), 1.0,  6000),
+    ("lmfaces_baalbek_venus.bin",       "lm_baalbek.bmesh",  (228, 194, 146), 1.0,  4000),
+    ("lmfaces_tripoli_clock.bin",       "lm_tripoli.bmesh",  (234, 216, 184), 1.0,  4000),
+    ("lmfaces_hariri_mosque_sidon.bin", "lm_sidon.bmesh",    (240, 226, 198), 1.0,  7000),
+    ("lmfaces_martyrs.bin",             "lm_martyrs.bmesh",  (232, 220, 196), 1.0,  9000),
+    ("lmfaces_beirut_souks.bin",        "lm_souks.bmesh",    (234, 222, 200), 1.0, 11000),
+    ("lmfaces_tyre_mina.bin",           "lm_tyre.bmesh",     (224, 196, 154), 1.0,  9000),
 ]
 
 
@@ -126,12 +117,11 @@ def rgb_to_565(r: int, g: int, b: int) -> int:
     return ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
 
 
-def export_lmfaces_to_bmesh(src_path: Path, dst_path: Path, rgb_tint: tuple[int, int, int], scale: float):
-    verts = read_gcpf_lmfaces(src_path)  # (N*3, 3) triangle soup
+def export_lmfaces_to_bmesh(src_path: Path, dst_path: Path, rgb_tint: tuple[int, int, int], scale: float, max_tris: int):
+    verts = read_gcpf_lmfaces(src_path)
     n_tris = len(verts) // 3
     tris = verts[: n_tris * 3].reshape(n_tris, 3, 3)
 
-    # Filter degenerate triangles & cap to <= 12,000 tris for ultra-fast web streaming
     e1 = tris[:, 1] - tris[:, 0]
     e2 = tris[:, 2] - tris[:, 0]
     cross = np.cross(e1, e2)
@@ -141,15 +131,12 @@ def export_lmfaces_to_bmesh(src_path: Path, dst_path: Path, rgb_tint: tuple[int,
     cross = cross[valid]
     areas = areas[valid]
 
-    MAX_TRIS = 11000
-    if len(tris) > MAX_TRIS:
-        # Keep the largest / most visually prominent architectural faces
-        keep_idx = np.argsort(areas)[-MAX_TRIS:]
+    if len(tris) > max_tris:
+        keep_idx = np.argsort(areas)[-max_tris:]
         keep_idx.sort()
         tris = tris[keep_idx]
         cross = cross[keep_idx]
 
-    # Center horizontally (X, Z) and align bottom (min Y = 0, shifted so model sits cleanly on ground)
     flat_v = tris.reshape(-1, 3)
     cx = 0.5 * (flat_v[:, 0].min() + flat_v[:, 0].max())
     cz = 0.5 * (flat_v[:, 2].min() + flat_v[:, 2].max())
@@ -158,39 +145,31 @@ def export_lmfaces_to_bmesh(src_path: Path, dst_path: Path, rgb_tint: tuple[int,
     tris[:, :, 1] = (tris[:, :, 1] - min_y) * scale
     tris[:, :, 2] = (tris[:, :, 2] - cz) * scale
 
-    # Normalize to unit scale? No — BM3D supports arbitrary sx, sy, sz directly!
-    # We keep actual scaled game units in sx, sy, sz so instance scale=(1,1,1) renders at real size!
     flat_v = tris.reshape(-1, 3)
     sx = float(max(abs(flat_v[:, 0].min()), abs(flat_v[:, 0].max()), 0.5))
     sy = float(max(abs(flat_v[:, 1].min()), abs(flat_v[:, 1].max()), 0.5))
     sz = float(max(abs(flat_v[:, 2].min()), abs(flat_v[:, 2].max()), 0.5))
 
-    # Compute crisp per-face normals
     norms = cross / np.maximum(np.linalg.norm(cross, axis=1, keepdims=True), 1e-6)
-    # Godot CCW vs our winding: verify average outward normal points generally up/out
-    # Deduplicate (quantized pos + quantized normal) so shared coplanar verts weld cleanly (<65535 verts)
     q_pos = np.clip(np.round(flat_v / np.array([sx, sy, sz], dtype=np.float32) * 32767.0), -32767, 32767).astype(np.int16)
     q_nor = np.repeat(np.clip(np.round(norms * 127.0), -127, 127).astype(np.int8), 3, axis=0)
 
-    # Box-projected UVs based on dominant normal axis
     abs_n = np.abs(np.repeat(norms, 3, axis=0))
     uv = np.zeros((len(flat_v), 2), dtype=np.float32)
     dom_x = (abs_n[:, 0] >= abs_n[:, 1]) & (abs_n[:, 0] >= abs_n[:, 2])
     dom_y = (~dom_x) & (abs_n[:, 1] >= abs_n[:, 2])
     dom_z = (~dom_x) & (~dom_y)
-    uv[dom_x, 0] = flat_v[dom_x, 2] * 0.12
-    uv[dom_x, 1] = flat_v[dom_x, 1] * 0.12
-    uv[dom_y, 0] = flat_v[dom_y, 0] * 0.12
-    uv[dom_y, 1] = flat_v[dom_y, 2] * 0.12
-    uv[dom_z, 0] = flat_v[dom_z, 0] * 0.12
-    uv[dom_z, 1] = flat_v[dom_z, 1] * 0.12
+    uv[dom_x, 0] = flat_v[dom_x, 2] * 0.10
+    uv[dom_x, 1] = flat_v[dom_x, 1] * 0.10
+    uv[dom_y, 0] = flat_v[dom_y, 0] * 0.10
+    uv[dom_y, 1] = flat_v[dom_y, 2] * 0.10
+    uv[dom_z, 0] = flat_v[dom_z, 0] * 0.10
+    uv[dom_z, 1] = flat_v[dom_z, 1] * 0.10
     u16 = np.round((uv[:, 0] % 1.0) * 65535.0).astype(np.uint16)
     v16 = np.round((uv[:, 1] % 1.0) * 65535.0).astype(np.uint16)
 
-    # Subtle architectural height shading in vertex color (darker base, sun-warmed stone & domes)
     h_frac = np.clip(flat_v[:, 1] / max(sy, 1.0), 0.0, 1.0)
     base_r, base_g, base_b = rgb_tint
-    # Special turquoise dome highlight for Al-Amin Mosque upper domes!
     is_alamin = "alamin" in dst_path.name
     keys = {}
     out_verts = []
@@ -208,14 +187,13 @@ def export_lmfaces_to_bmesh(src_path: Path, dst_path: Path, rgb_tint: tuple[int,
             rr = int(min(255, base_r * shade))
             gg = int(min(255, base_g * shade))
             bb = int(min(255, base_b * shade))
-            # Al-Amin Mosque iconic royal-blue dome (center top portion, ny > 0.2)
-            if is_alamin and hf > 0.42 and hf < 0.78 and abs(flat_v[vi, 0]) < sx * 0.46 and abs(flat_v[vi, 2]) < sz * 0.46:
+            if is_alamin and 0.42 < hf < 0.78 and abs(flat_v[vi, 0]) < sx * 0.46 and abs(flat_v[vi, 2]) < sz * 0.46:
                 rr, gg, bb = 48, 128, 212
             c565 = rgb_to_565(rr, gg, bb)
             out_verts.append((px, py, pz, nx, ny, nz, 0, int(u16[vi]), int(v16[vi]), c565))
         out_indices.append(idx)
 
-    assert len(out_verts) <= 65535, f"Too many welded verts in {dst_path}: {len(out_verts)}"
+    assert len(out_verts) <= 65535, f"Too many verts in {dst_path}: {len(out_verts)}"
     buf = bytearray()
     buf.extend(struct.pack("<4sIIfff", b"BM3D", len(out_verts), len(out_indices), sx, sy, sz))
     for v in out_verts:
@@ -230,187 +208,147 @@ def main():
     OUT_ASSETS.mkdir(parents=True, exist_ok=True)
     OUT_MESHES.mkdir(parents=True, exist_ok=True)
 
-    print("=== 1. Reading world.json from wip-lebanon-fully-mapped ===")
+    print("=== 1. Reading world.json (FULL 100% UNCROPPED 1:1 Lebanon) ===")
     wj = json.loads(unseal_ps1e(WIP_DIR / "data/data/world.json"))
     lon0 = float(wj["lon0"])
     lat_top = float(wj["lat_top"])
     kx = float(wj["kx"])
     kz = float(wj["kz"])
 
-    xc_wip = (LON_C - lon0) * kx
-    zc_wip = (lat_top - LAT_C) * kz
-    print(f"  world.json: lon0={lon0} lat_top={lat_top} kx={kx:.2f} kz={kz:.2f} center_wip=({xc_wip:.1f}, {zc_wip:.1f})")
-
     def wip_to_game(wx, wz):
-        return (wx - xc_wip) * 0.01, (wz - zc_wip) * 0.01
-
-    def game_to_wip(gx, gz):
-        return gx * 100.0 + xc_wip, gz * 100.0 + zc_wip
+        return wx - XC, wz - ZC
 
     def lonlat_to_game(lon, lat):
-        return wip_to_game((lon - lon0) * kx, (lat_top - lat) * kz)
+        return (lon - lon0) * kx - XC, (lat_top - lat) * kz - ZC
 
-    wx0, wz0 = game_to_wip(X0, Z0)
-    wx1, wz1 = game_to_wip(X1, Z1)
-    print(f"  Game box [{X0},{X1}]x[{Z0},{Z1}] -> wip meters [{wx0:.1f},{wx1:.1f}]x[{wz0:.1f},{wz1:.1f}]")
+    print(f"  FULL 1:1 extent: [{X0:.0f}, {X1:.0f}] x [{Z0:.0f}, {Z1:.0f}] ({W_METERS/1000:.1f} km x {H_METERS/1000:.1f} km)")
 
-    print("=== 2. Reading far.bin (PS1F v3) real Lebanon DEM & urban mask ===")
+    print("=== 2. Reading far.bin (PS1F v3) — 100% UNCROPPED 512x512 1:1 DEM & Coast SDF ===")
     far = unseal_ps1e(WIP_DIR / "data/data/far.bin")
     magic, ver, nx, nz, step, nx2, nz2, step2 = struct.unpack_from("<4s7I", far, 0)
     assert magic == b"PS1F"
     N0 = nx * nz
     h0 = np.frombuffer(far, dtype=np.int16, count=N0, offset=32).reshape(nz, nx).astype(np.float32)
-    u0 = np.frombuffer(far, dtype=np.uint8, count=N0, offset=32 + 7 * N0).reshape(nz, nx)
-    print(f"  far.bin: {nx}x{nz} @ {step}m step, elev [{h0.min():.0f}m, {h0.max():.0f}m]")
 
-    # Sample far.bin bilinearly onto our 256x256 game DEM grid
-    gx_arr = np.linspace(X0, X1, GW, dtype=np.float64)
-    gz_arr = np.linspace(Z0, Z1, GH, dtype=np.float64)
-    GX, GZ = np.meshgrid(gx_arr, gz_arr)
-    WX = GX * 100.0 + xc_wip
-    WZ = GZ * 100.0 + zc_wip
-
-    fx = np.clip(WX / step, 0.0, nx - 1.001)
-    fz = np.clip(WZ / step, 0.0, nz - 1.001)
-    ix = fx.astype(np.int32)
-    iz = fz.astype(np.int32)
-    tx = (fx - ix).astype(np.float32)
-    tz = (fz - iz).astype(np.float32)
-
+    # Full uncropped bilinear resample from 1516x1647 -> 512x512
+    fx = np.linspace(0.0, nx - 1.001, GW, dtype=np.float32)
+    fz = np.linspace(0.0, nz - 1.001, GH, dtype=np.float32)
+    FX, FZ = np.meshgrid(fx, fz)
+    ix = FX.astype(np.int32)
+    iz = FZ.astype(np.int32)
+    tx = FX - ix
+    tz = FZ - iz
     elev_m = (
         h0[iz, ix] * (1.0 - tx) * (1.0 - tz)
         + h0[iz, ix + 1] * tx * (1.0 - tz)
         + h0[iz + 1, ix] * (1.0 - tx) * tz
         + h0[iz + 1, ix + 1] * tx * tz
     )
-    elev_m = gaussian_filter(elev_m, sigma=0.65)
+    elev_m = gaussian_filter(elev_m, sigma=0.55)
 
-    # Exact Coastline SDF from far.bin real land/sea boundary (h > 0.5m)
-    land_mask = elev_m > 0.5
-    dist_land = distance_transform_edt(land_mask)      # in grid cells
-    dist_sea = distance_transform_edt(~land_mask)
-    cell_x = (X1 - X0) / (GW - 1)
-    cell_z = (Z1 - Z0) / (GH - 1)
-    cell_avg = 0.5 * (cell_x + cell_z)
-    coast_sdf = np.where(land_mask, dist_land * cell_avg, -dist_sea * cell_avg)
+    # Exact Coastline SDF in real 1:1 meters (from full 1516x1647 resolution for crisp bays/peninsulas!)
+    land_hi = h0 > 0.5
+    dist_land_hi = distance_transform_edt(land_hi) * float(step)
+    dist_sea_hi = distance_transform_edt(~land_hi) * float(step)
+    sdf_hi = np.where(land_hi, dist_land_hi, -dist_sea_hi).astype(np.float32)
+    coast_sdf_m = (
+        sdf_hi[iz, ix] * (1.0 - tx) * (1.0 - tz)
+        + sdf_hi[iz, ix + 1] * tx * (1.0 - tz)
+        + sdf_hi[iz + 1, ix] * (1.0 - tx) * tz
+        + sdf_hi[iz + 1, ix + 1] * tx * tz
+    )
 
-    # Convert real meters -> playable 3D game height
-    # Smooth coastal rise + dramatic Mount Lebanon peaks (up to ~145 game units) + deep Mediterranean seabed
-    game_h = np.where(
-        land_mask,
-        1.15 + np.maximum(elev_m, 0.0) * 0.048,
-        np.maximum(elev_m * 0.035, -14.0),
-    ).astype(np.float32)
+    # Encode height as signed int16 in exact 1:1 decimeters? No, exact meters (or 0.25m = *4 so +-8191m at 25cm precision!)
+    # Wait: i16 * 0.25m gives [-8191.75m, +8191.75m] with 25cm vertical smoothness!
+    # Keep sea <= -0.5m and coastal land >= 1.5m so ocean never pokes through Beirut Corniche!
+    elev_clean = np.where(coast_sdf_m > 0.0, np.maximum(elev_m, 1.5), np.minimum(elev_m, -1.0))
+    elev_q4 = np.clip(np.round(elev_clean * 4.0), -32767, 32767).astype(np.int16)
 
-    # Gently flatten small playable plazas around our 11 city hubs so vehicles/roads/landmarks sit flush
-    for name, rx, rz, fr, flat_override in REGIONS:
-        d = np.hypot(GX - rx, GZ - rz)
-        mask = d < fr
-        if not np.any(mask):
-            continue
-        k = np.clip(1.0 - d[mask] / fr, 0.0, 1.0)
-        sm = k * k * (3.0 - 2.0 * k) * 0.85
-        # Sample target height at hub center
-        cix = int(np.clip(round((rx - X0) / (X1 - X0) * (GW - 1)), 0, GW - 1))
-        ciz = int(np.clip(round((rz - Z0) / (Z1 - Z0) * (GH - 1)), 0, GH - 1))
-        target_h = flat_override if flat_override is not None else float(max(game_h[ciz, cix], 2.0))
-        game_h[mask] = game_h[mask] * (1.0 - sm) + target_h * sm
+    # Coast SDF encoded in u8: [-600m, +600m] -> [0, 255]
+    coast_u8 = np.clip(np.round((coast_sdf_m / 600.0) * 127.5 + 127.5), 0, 255).astype(np.uint8)
+    print(f"  512x512 DEM ready: elev=[{elev_clean.min():.1f}m, {elev_clean.max():.1f}m], land={(coast_sdf_m > 0).sum()}/{GW*GH}")
 
-    # Ensure sea cells stay underwater and land cells >= 0.45
-    game_h = np.where(land_mask, np.maximum(game_h, 0.55), np.minimum(game_h, -0.35)).astype(np.float32)
-
-    coast_u8 = np.clip(np.round((coast_sdf / 60.0) * 127.5 + 127.5), 0, 255).astype(np.uint8)
-    elev_u8 = np.clip(np.round(np.maximum(elev_m, 0.0) / 12.2), 0, 255).astype(np.uint8)
-    print(f"  256x256 DEM ready: land={land_mask.sum()}/{GW*GH}, game_h=[{game_h.min():.1f}, {game_h.max():.1f}], max_real={elev_m.max():.0f}m")
-
-    print("=== 3. Exporting real wip-lebanon-fully-mapped far_paint.png & map.png ===")
-    # far_paint.png is 6064x6588 @ 32m/px
+    print("=== 3. Exporting 100% UNCROPPED far_paint.png & map.png ===")
     far_paint = read_ctex_image("far_paint.png-*.ctex")
-    fp_w, fp_h = far_paint.size
-    px0 = max(0, int(round(wx0 / 32.0)))
-    pz0 = max(0, int(round(wz0 / 32.0)))
-    px1 = min(fp_w, int(round(wx1 / 32.0)))
-    pz1 = min(fp_h, int(round(wz1 / 32.0)))
-    fp_crop = far_paint.crop((px0, pz0, px1, pz1)).resize((1536, 2048), Image.Resampling.LANCZOS)
+    fp_full = far_paint.resize((2048, 2224), Image.Resampling.LANCZOS)
     terrain_webp = OUT_ASSETS / "lebanon_terrain.webp"
-    fp_crop.save(terrain_webp, format="WEBP", quality=86, method=4)
-    print(f"  Saved {terrain_webp.name}: {fp_crop.size}, {terrain_webp.stat().st_size // 1024} KB (cropped from {far_paint.size})")
+    fp_full.save(terrain_webp, format="WEBP", quality=85, method=4)
+    print(f"  Saved 100% uncropped {terrain_webp.name}: {fp_full.size}, {terrain_webp.stat().st_size // 1024} KB (from {far_paint.size})")
 
-    # map.png is 1516x1647 @ 128m/px
     map_img = read_ctex_image("map.png-*.ctex")
-    mw, mh = map_img.size
-    mx0 = max(0, int(round(wx0 / 128.0)))
-    mz0 = max(0, int(round(wz0 / 128.0)))
-    mx1 = min(mw, int(round(wx1 / 128.0)))
-    mz1 = min(mh, int(round(wz1 / 128.0)))
-    map_crop = map_img.crop((mx0, mz0, mx1, mz1)).resize((1024, 1448), Image.Resampling.LANCZOS)
     minimap_webp = OUT_ASSETS / "lebanon_minimap.webp"
-    map_crop.save(minimap_webp, format="WEBP", quality=88, method=4)
-    print(f"  Saved {minimap_webp.name}: {map_crop.size}, {minimap_webp.stat().st_size // 1024} KB (cropped from {map_img.size})")
+    map_img.save(minimap_webp, format="WEBP", quality=88, method=4)
+    print(f"  Saved 100% uncropped {minimap_webp.name}: {map_img.size}, {minimap_webp.stat().st_size // 1024} KB (1:1 native!)")
 
-    print("=== 4. Extracting real Lebanese highways from map_roads.bin (PS1M) ===")
+    print("=== 4. Extracting 8,000 real Lebanese roads across ALL of Lebanon (map_roads.bin) ===")
     mr = unseal_ps1e(WIP_DIR / "data/data/map_roads.bin")
     magic, ver, nrec = struct.unpack_from("<4sII", mr, 0)
     assert magic == b"PS1M"
     off = 12
-    # Collect tile segments for kind=0 (motorways) and kind=1 (primary highways)
-    # Build spatial grid buckets to keep clean, non-redundant highway stretches across all of Lebanon
     TILE_M = 8192.0
-    cand_roads = []  # (priority, length, x1, z1, x2, z2, width)
+    cand_roads = []
     cell_seen = {}
 
-    def sample_land(gx, gz):
-        ix_ = int(np.clip(round((gx - X0) / (X1 - X0) * (GW - 1)), 0, GW - 1))
-        iz_ = int(np.clip(round((gz - Z0) / (Z1 - Z0) * (GH - 1)), 0, GH - 1))
-        return coast_sdf[iz_, ix_]
+    def sample_sdf_m(gx, gz):
+        ix_ = int(np.clip(round((gx - X0) / W_METERS * (GW - 1)), 0, GW - 1))
+        iz_ = int(np.clip(round((gz - Z0) / H_METERS * (GH - 1)), 0, GH - 1))
+        return float(coast_sdf_m[iz_, ix_])
 
     for _ in range(nrec):
         tx, tz, kind, cnt, zlen = struct.unpack_from("<5i", mr, off)
         off += 20
         zb = mr[off : off + zlen]
         off += zlen
-        if kind > 1:
+        if kind > 2:
             continue
         pts = np.frombuffer(zlib.decompress(zb), dtype=np.float32).reshape(-1, 2)
         if len(pts) < 2:
             continue
-        # pts are pairs of endpoints (p0, p1), (p2, p3)... inside tile (tx*8192, tz*8192)
-        # Convert to world meters -> game units
         ox, oz = tx * TILE_M, tz * TILE_M
         pA = pts[0::2]
         pB = pts[1::2]
-        gx1 = (pA[:, 0] + ox - xc_wip) * 0.01
-        gz1 = (pA[:, 1] + oz - zc_wip) * 0.01
-        gx2 = (pB[:, 0] + ox - xc_wip) * 0.01
-        gz2 = (pB[:, 1] + oz - zc_wip) * 0.01
+        gx1 = pA[:, 0] + ox - XC
+        gz1 = pA[:, 1] + oz - ZC
+        gx2 = pB[:, 0] + ox - XC
+        gz2 = pB[:, 1] + oz - ZC
 
-        # Chain contiguous endpoints within each tile into long smooth road segments
-        # Build adjacency by quantized endpoint (0.15 units = 15m)
+        # Only keep kind=2 (urban streets) inside major Lebanese cities so Beirut/Tripoli/Jounieh/Sidon/Tyre/Baalbek have real city grids!
+        tile_cx = ox + 4096.0 - XC
+        tile_cz = oz + 4096.0 - ZC
+        in_major_city = (
+            math.hypot(tile_cx + 38000, tile_cz - 400) < 9500      # Beirut
+            or math.hypot(tile_cx + 25800, tile_cz + 8900) < 6000  # Jounieh
+            or math.hypot(tile_cx + 23400, tile_cz + 24400) < 4500 # Byblos
+            or math.hypot(tile_cx + 5100, tile_cz + 59200) < 7000  # Tripoli
+            or math.hypot(tile_cx - 28000, tile_cz + 11700) < 5500 # Baalbek
+            or math.hypot(tile_cx - 180, tile_cz - 6000) < 5500    # Zahle
+            or math.hypot(tile_cx + 48800, tile_cz - 36900) < 5500 # Sidon
+            or math.hypot(tile_cx + 65000, tile_cz - 70000) < 5500 # Tyre
+        )
+        if kind == 2 and not in_major_city:
+            continue
+
         adj = {}
         segs = []
         for i in range(len(gx1)):
-            if not (X0 + 15 < gx1[i] < X1 - 15 and Z0 + 15 < gz1[i] < Z1 - 15):
-                continue
             segs.append((float(gx1[i]), float(gz1[i]), float(gx2[i]), float(gz2[i])))
-            k1 = (int(round(gx1[i] * 6)), int(round(gz1[i] * 6)))
-            k2 = (int(round(gx2[i] * 6)), int(round(gz2[i] * 6)))
+            k1 = (int(round(gx1[i] * 0.25)), int(round(gz1[i] * 0.25)))
+            k2 = (int(round(gx2[i] * 0.25)), int(round(gz2[i] * 0.25)))
             adj.setdefault(k1, []).append((len(segs) - 1, 0))
             adj.setdefault(k2, []).append((len(segs) - 1, 1))
 
         used = [False] * len(segs)
-        # Walk chains and emit clean 10..42 game-unit (1km..4.2km) road deck spans
-        step_target = 16.0 if kind == 0 else 22.0
-        road_w = 11.5 if kind == 0 else 8.8
+        step_target = 160.0 if kind == 0 else (200.0 if kind == 1 else 130.0)
+        road_w = 18.0 if kind == 0 else (13.0 if kind == 1 else 9.5)
         for si in range(len(segs)):
             if used[si]:
                 continue
             used[si] = True
             sx0, sz0, sx1, sz1 = segs[si]
             chain = [(sx0, sz0), (sx1, sz1)]
-            # Extend forward
             for _walk in range(180):
                 ex, ez = chain[-1]
-                ke = (int(round(ex * 6)), int(round(ez * 6)))
+                ke = (int(round(ex * 0.25)), int(round(ez * 0.25)))
                 nxt = None
                 for nsi, end_id in adj.get(ke, ()):
                     if not used[nsi]:
@@ -422,42 +360,34 @@ def main():
                     break
                 chain.append(nxt)
 
-            # Subsample chain by distance
             ax, az = chain[0]
             for bx, bz in chain[1:]:
                 dist = math.hypot(bx - ax, bz - az)
-                if dist >= step_target or (bx == chain[-1][0] and bz == chain[-1][1] and dist >= 6.5):
+                if dist >= step_target or (bx == chain[-1][0] and bz == chain[-1][1] and dist >= 45.0):
                     mx, mz = 0.5 * (ax + bx), 0.5 * (az + bz)
-                    # Grid dedup so we don't stack parallel divided-highway lanes on top of each other
-                    bsize = 11.0 if kind == 0 else 16.0
-                    # Extra density in Beirut / Jounieh / Byblos / Tripoli / Baalbek
-                    near_beirut = math.hypot(mx + 80.0, mz - 32.0) < 95.0
-                    if near_beirut:
-                        bsize = 7.5
-                    bk = (int(math.floor(mx / bsize)), int(math.floor(mz / bsize)))
-                    if sample_land(mx, mz) > 1.2 and cell_seen.get(bk, 0) < (2 if near_beirut else 1):
-                        cell_seen[bk] = cell_seen.get(bk, 0) + 1
-                        prio = (3 if kind == 0 else 1) + (2 if near_beirut else 0)
+                    bsize = 140.0 if kind == 0 else (220.0 if kind == 1 else 150.0)
+                    bk = (int(math.floor(mx / bsize)), int(math.floor(mz / bsize)), kind)
+                    if sample_sdf_m(mx, mz) > 8.0 and cell_seen.get(bk, 0) < 1:
+                        cell_seen[bk] = 1
+                        prio = (4 if kind == 0 else (2 if kind == 1 else 1)) + (1 if in_major_city else 0)
                         cand_roads.append((prio, dist, ax, az, bx, bz, road_w))
                     ax, az = bx, bz
 
     cand_roads.sort(key=lambda r: (-r[0], -r[1]))
-    MAX_ROADS = 560
+    MAX_ROADS = 8000
     roads = [(r[2], r[3], r[4], r[5], r[6]) for r in cand_roads[:MAX_ROADS]]
-    print(f"  Selected {len(roads)} real Lebanese highway/arterial segments (from {len(cand_roads)} chained candidates)")
+    print(f"  Selected {len(roads)} real 1:1 road segments across ALL of Lebanon (from {len(cand_roads)} chained candidates)")
 
-    print("=== 5. Extracting real urban buildings from pois.json & far.bin urban mask ===")
+    print("=== 5. Extracting 4,000 real Lebanese urban buildings from pois.json (60,728 POIs) ===")
     pois_data = json.loads(unseal_ps1e(WIP_DIR / "data/data/pois.json"))
     pois_list = pois_data["p"]
-    # Bin 60,728 real Lebanese POIs into urban cells (~10 unit = 1km cells, finer 6u in Beirut)
     poi_bins = {}
     for item in pois_list:
-        wx, wz = float(item[0]), float(item[1])
-        gx, gz = wip_to_game(wx, wz)
-        if not (X0 + 20 < gx < X1 - 20 and Z0 + 20 < gz < Z1 - 20):
+        gx, gz = wip_to_game(float(item[0]), float(item[1]))
+        if not (X0 + 500 < gx < X1 - 500 and Z0 + 500 < gz < Z1 - 500):
             continue
-        near_beirut = math.hypot(gx + 72.0, gz - 34.0) < 110.0
-        cell = 8.5 if near_beirut else 18.0
+        near_beirut = math.hypot(gx + 38000, gz - 400) < 8500
+        cell = 110.0 if near_beirut else 240.0
         key = (int(math.floor(gx / cell)), int(math.floor(gz / cell)), near_beirut)
         cur = poi_bins.get(key)
         if cur is None:
@@ -468,92 +398,122 @@ def main():
             cur[2] += gz
 
     bldg_cands = []
-    for (kx_, kz_, near_b), (cnt, sx_, sz_) in poi_bins.items():
-        if cnt < (4 if near_b else 12):
+    for (_kx, _kz, near_b), (cnt, sx_, sz_) in poi_bins.items():
+        if cnt < (2 if near_b else 3):
             continue
         bx = sx_ / cnt
         bz = sz_ / cnt
-        if sample_land(bx, bz) < 4.5:
+        if sample_sdf_m(bx, bz) < 40.0:
             continue
-        # Sample real elevation to pick Mediterranean villa vs Beirut tower vs glass tower
-        cix = int(np.clip(round((bx - X0) / (X1 - X0) * (GW - 1)), 0, GW - 1))
-        ciz = int(np.clip(round((bz - Z0) / (Z1 - Z0) * (GH - 1)), 0, GH - 1))
-        em = float(elev_m[ciz, cix])
-        if em > 520.0:
-            kind = 2  # Lebanese red-roof mountain villa
-            bw, bh, bd = 14.5 + (cnt % 5), 11.5 + (cnt % 4), 13.5 + (cnt % 4)
-        elif near_b and cnt > 38:
-            kind = 1  # Beirut waterfront glass skyscraper
-            bw, bh, bd = 18.0 + (cnt % 6), 34.0 + min(cnt * 0.32, 32.0), 16.0 + (cnt % 5)
+        cix = int(np.clip(round((bx - X0) / W_METERS * (GW - 1)), 0, GW - 1))
+        ciz = int(np.clip(round((bz - Z0) / H_METERS * (GH - 1)), 0, GH - 1))
+        em = float(elev_clean[ciz, cix])
+        if em > 550.0:
+            kind = 2
+            bw, bh, bd = 16.0 + (cnt % 7) * 1.4, 11.0 + (cnt % 5) * 1.2, 14.0 + (cnt % 6) * 1.3
+        elif near_b and cnt > 12:
+            kind = 1
+            bw, bh, bd = 20.0 + (cnt % 8) * 1.5, 38.0 + min(cnt * 0.9, 58.0), 18.0 + (cnt % 7) * 1.4
         else:
-            kind = 0  # Beirut limestone apartment block
-            bw, bh, bd = 15.0 + (cnt % 6), 19.0 + min(cnt * 0.22, 22.0), 14.0 + (cnt % 5)
+            kind = 0
+            bw, bh, bd = 17.0 + (cnt % 8) * 1.5, 20.0 + min(cnt * 0.55, 32.0), 16.0 + (cnt % 6) * 1.3
         bldg_cands.append((cnt, bx, bz, bw, bh, bd, float(kind)))
 
     bldg_cands.sort(key=lambda b: -b[0])
-    MAX_BLDGS = 165
+    MAX_BLDGS = 4000
     buildings = [(b[1], b[2], b[3], b[4], b[5], b[6]) for b in bldg_cands[:MAX_BLDGS]]
-    print(f"  Selected {len(buildings)} real urban building clusters from {len(pois_list)} POIs")
+    print(f"  Selected {len(buildings)} real 1:1 buildings across all of Lebanon")
 
-    print("=== 6. Writing LBM1 binary pack (lebanon_map.bin) ===")
+    print("=== 6. Writing LBM2 binary pack (lebanon_map.bin) ===")
     lbm = bytearray()
-    lbm.extend(struct.pack("<4sIIffffHH", b"LBM1", GW, GH, X0, X1, Z0, Z1, len(roads), len(buildings)))
-    lbm.extend(game_h.astype("<f4").tobytes())
+    lbm.extend(struct.pack("<4sIIffffII", b"LBM2", GW, GH, X0, X1, Z0, Z1, len(roads), len(buildings)))
+    lbm.extend(elev_q4.astype("<i2").tobytes())
     lbm.extend(coast_u8.tobytes())
-    lbm.extend(elev_u8.tobytes())
     for rx1, rz1, rx2, rz2, rw in roads:
         lbm.extend(struct.pack("<5f", rx1, rz1, rx2, rz2, rw))
     for bx, bz, bw, bh, bd, bk in buildings:
         lbm.extend(struct.pack("<6f", bx, bz, bw, bh, bd, bk))
     out_bin = OUT_ASSETS / "lebanon_map.bin"
     out_bin.write_bytes(bytes(lbm))
-    print(f"  Saved {out_bin.name}: {len(lbm) // 1024} KB")
+    print(f"  Saved {out_bin.name}: {len(lbm) // 1024} KB (512x512 1:1 DEM + {len(roads)} roads + {len(buildings)} buildings)")
 
-    print("=== 7. Converting 9 real 3D Lebanese landmarks (lmfaces_*.bin -> Pure Blood BM3D) ===")
+    print("=== 7. Exporting 12 real 1:1 meter 3D Lebanese landmarks -> Pure Blood BM3D ===")
     lm_stats = []
-    for src_name, dst_name, tint, sc in LANDMARK_EXPORTS:
+    for src_name, dst_name, tint, sc, max_t in LANDMARK_EXPORTS:
         vc, tc, szb, dims = export_lmfaces_to_bmesh(
             WIP_DIR / "export_made" / src_name,
             OUT_MESHES / dst_name,
             tint,
             sc,
+            max_t,
         )
-        print(f"  {dst_name:22s}: {vc:5d} verts, {tc:5d} tris, {szb//1024:4d} KB, half-extents=({dims[0]:.1f},{dims[1]:.1f},{dims[2]:.1f})")
+        print(f"  {dst_name:22s}: {vc:5d} verts, {tc:5d} tris, {szb//1024:4d} KB, half-extents=({dims[0]:.1f}m,{dims[1]:.1f}m,{dims[2]:.1f}m)")
         lm_stats.append({"file": dst_name, "source": src_name, "verts": vc, "tris": tc, "bytes": szb})
 
-    # Print exact landmark game coordinates for engine3d.blood placement verification
-    print("\n=== Exact Landmark Coordinates (from wip-lebanon-fully-mapped/landmarks.gdc) ===")
+    # Export key regions & top 220 real Lebanese places for real-time GPS town display!
+    places_out = []
+    seen_p = set()
+    for pl in sorted(wj["places"], key=lambda p: (-p.get("pop", 0), p["name"])):
+        name = pl["name"]
+        if name in seen_p:
+            continue
+        seen_p.add(name)
+        gx, gz = wip_to_game(float(pl["x"]), float(pl["z"]))
+        places_out.append({"n": name, "ar": pl.get("ar", ""), "x": round(gx), "z": round(gz), "t": pl.get("type", "")})
+        if len(places_out) >= 260:
+            break
+
+    print("\n=== Exact 1:1 Meter Coordinates for Cities & 12 Real Landmarks ===")
     landmarks_ll = [
+        ("Raouche",             35.4712,    33.8897),
         ("Manara Lighthouse",   35.4698382, 33.9000392),
         ("Beirut Terraces",     35.4995,    33.9012),
         ("AUB College Hall",    35.482358,  33.899988),
         ("Al-Amin Mosque",      35.506003,  33.89522),
+        ("Martyrs Square",      35.507153,  33.896381),
+        ("Beirut Souks",        35.503677,  33.899386),
+        ("Jounieh",             35.6199,    33.9808),
         ("St Paul Harissa",     35.65005,   33.979317),
         ("Casino du Liban",     35.639946,  34.01485),
-        ("Baalbek Venus",       36.206249,  34.006011),
+        ("Byblos",              35.646,     34.1205),
+        ("Batroun",             35.658,     34.255),
+        ("Tripoli",             35.8445,    34.4335),
         ("Tripoli Clock Tower", 35.838456,  34.436918),
+        ("Akkar / Halba",       36.0778,    34.5450),
+        ("Hermel",              36.3845,    34.3941),
+        ("Bsharri / Cedars",    36.049,     34.244),
+        ("Zahle",               35.902,     33.846),
+        ("Baalbek Venus",       36.206249,  34.006011),
+        ("Masnaa",              35.950,     33.702),
+        ("Sidon Castle",        35.370976,  33.567106),
         ("Sidon Hariri Mosque", 35.385717,  33.578589),
+        ("Tyre Al-Mina",        35.195868,  33.268759),
+        ("Naqoura",             35.1370,    33.1180),
     ]
     lm_coords = {}
     for name, lon, lat in landmarks_ll:
         gx, gz = lonlat_to_game(lon, lat)
-        cix = int(np.clip(round((gx - X0) / (X1 - X0) * (GW - 1)), 0, GW - 1))
-        ciz = int(np.clip(round((gz - Z0) / (Z1 - Z0) * (GH - 1)), 0, GH - 1))
-        print(f"  {name:22s}: game=({gx:+7.1f}, {gz:+7.1f})  game_h={game_h[ciz,cix]:5.1f}  real_elev={elev_m[ciz,cix]:5.0f}m")
-        lm_coords[name] = [round(gx, 1), round(gz, 1)]
+        cix = int(np.clip(round((gx - X0) / W_METERS * (GW - 1)), 0, GW - 1))
+        ciz = int(np.clip(round((gz - Z0) / H_METERS * (GH - 1)), 0, GH - 1))
+        mx_uv = (gx - X0) / W_METERS
+        my_uv = (gz - Z0) / H_METERS
+        print(f"  {name:22s}: ({gx:+8.1f}, {gz:+8.1f})  elev={elev_clean[ciz,cix]:6.1f}m  uv=({mx_uv:.3f}, {my_uv:.3f})")
+        lm_coords[name] = [round(gx, 1), round(gz, 1), round(mx_uv, 4), round(my_uv, 4)]
 
     meta = {
         "source": str(WIP_DIR),
-        "format": "LBM1",
+        "format": "LBM2",
+        "scale": "1:1 (1 game unit = 1 meter, 100% uncropped Lebanon)",
         "grid": [GW, GH],
         "bounds": {"x0": X0, "x1": X1, "z0": Z0, "z1": Z1},
         "roads": len(roads),
         "buildings": len(buildings),
         "landmarks": lm_stats,
         "landmark_coords": lm_coords,
+        "places": places_out,
     }
-    (OUT_ASSETS / "lebanon_meta.json").write_text(json.dumps(meta, indent=2))
-    print("\nDONE! 100% imported from /home/opc/Games/wip-lebanon-fully-mapped/")
+    (OUT_ASSETS / "lebanon_meta.json").write_text(json.dumps(meta))
+    print("\nDONE! 100% UNCROPPED TRUE 1:1 LEBANON (194 km x 211 km) READY!")
 
 
 if __name__ == "__main__":

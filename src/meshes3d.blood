@@ -43,7 +43,10 @@ pub const MESH_LM_CASINO: u32    = 28u32
 pub const MESH_LM_BAALBEK: u32   = 29u32
 pub const MESH_LM_TRIPOLI: u32   = 30u32
 pub const MESH_LM_SIDON: u32     = 31u32
-pub const NUM_MESHES: u64        = 23u64
+pub const MESH_LM_MARTYRS: u32   = 32u32
+pub const MESH_LM_SOUKS: u32     = 33u32
+pub const MESH_LM_TYRE: u32      = 34u32
+pub const NUM_MESHES: u64        = 35u64
 
 const PI_M: f32 = 3.14159265
 const TAU_M: f32 = 6.28318530

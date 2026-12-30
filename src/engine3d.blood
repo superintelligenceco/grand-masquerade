@@ -74,19 +74,19 @@ pub struct Car3D {
 
 fn car_max_speed(kind: u32) -> f32 {
     match kind {
-        0u32 => 64.0,
-        1u32 => 68.0,
-        2u32 => 84.0,
-        3u32 => 56.0,
-        _    => 58.0,
+        0u32 => 82.0,
+        1u32 => 88.0,
+        2u32 => 118.0,
+        3u32 => 72.0,
+        _    => 76.0,
     }
 }
 
 fn car_accel(kind: u32) -> f32 {
     match kind {
-        2u32 => 54.0,
-        1u32 => 44.0,
-        _    => 38.0,
+        2u32 => 74.0,
+        1u32 => 56.0,
+        _    => 48.0,
     }
 }
 
@@ -191,19 +191,19 @@ pub struct Region3D {
 }
 
 pub fn region3d_info(id: u32) -> Region3D {
-    // True North-Up Real Lebanon Projection (1 unit = 100m, wip-lebanon-fully-mapped 1:1 Lebanon DEM & Roads!)
+    // 100% Uncropped True 1:1 Real-World Lebanon (1 unit = 1 meter, 194,048m x 210,816m from wip-lebanon-fully-mapped!)
     match id {
-        0u32  => Region3D { x: -91.1,  z: 30.8,   flat_h: 4.0,  unlock_w: 2u32, respect_bonus: 160u32 }, // Beirut (Raouche / Corniche)
-        1u32  => Region3D { x: 30.8,   z: -66.1,  flat_h: 2.1,  unlock_w: 3u32, respect_bonus: 180u32 }, // Jounieh Bay & Harissa
-        2u32  => Region3D { x: 61.3,   z: -223.9, flat_h: 3.1,  unlock_w: 4u32, respect_bonus: 200u32 }, // Byblos Crusader Citadel
-        3u32  => Region3D { x: 232.3,  z: -571.8, flat_h: 3.0,  unlock_w: 5u32, respect_bonus: 240u32 }, // Tripoli Port & St-Gilles
-        4u32  => Region3D { x: 293.3,  z: 82.8,   flat_h: 49.5, unlock_w: 6u32, respect_bonus: 260u32 }, // Zahle (Mount Lebanon Pass)
-        5u32  => Region3D { x: 572.3,  z: -93.9,  flat_h: 58.3, unlock_w: 7u32, respect_bonus: 300u32 }, // Baalbek Roman Temples
-        6u32  => Region3D { x: 402.3,  z: -785.2, flat_h: 2.0,  unlock_w: 8u32, respect_bonus: 340u32 }, // Northern Border (Akkar)
-        7u32  => Region3D { x: 354.3,  z: 243.9,  flat_h: 69.5, unlock_w: 8u32, respect_bonus: 340u32 }, // Eastern Border (Masnaa)
-        8u32  => Region3D { x: -197.4, z: 398.4,  flat_h: 2.0,  unlock_w: 9u32, respect_bonus: 380u32 }, // Sidon Offshore Sea Castle
-        9u32  => Region3D { x: -359.1, z: 722.9,  flat_h: 2.0,  unlock_w: 9u32, respect_bonus: 420u32 }, // Tyre & Southern Border
-        _     => Region3D { x: -58.0,  z: 28.0,   flat_h: 3.1,  unlock_w: 9u32, respect_bonus: 600u32 }, // Eliya Citadel (Beirut Waterfront)
+        0u32  => Region3D { x: -39180.0, z: 1137.0,   flat_h: 42.2,   unlock_w: 2u32, respect_bonus: 160u32 }, // Beirut (Raouche / Corniche)
+        1u32  => Region3D { x: -25888.0, z: -8970.0,  flat_h: 10.0,   unlock_w: 3u32, respect_bonus: 180u32 }, // Jounieh Bay & Harissa
+        2u32  => Region3D { x: -23180.0, z: -24470.0, flat_h: 21.0,   unlock_w: 4u32, respect_bonus: 200u32 }, // Byblos Crusader Citadel
+        3u32  => Region3D { x: -5135.0,  z: -59197.0, flat_h: 19.5,   unlock_w: 5u32, respect_bonus: 240u32 }, // Tripoli Port & St-Gilles
+        4u32  => Region3D { x: 178.0,    z: 5986.0,   flat_h: 999.2,  unlock_w: 6u32, respect_bonus: 260u32 }, // Zahle (Mount Lebanon Pass)
+        5u32  => Region3D { x: 28289.0,  z: -11767.0, flat_h: 1125.5, unlock_w: 7u32, respect_bonus: 300u32 }, // Baalbek Roman Temples
+        6u32  => Region3D { x: 16421.0,  z: -71568.0, flat_h: 92.8,   unlock_w: 8u32, respect_bonus: 340u32 }, // Northern Border (Akkar)
+        7u32  => Region3D { x: 4613.0,   z: 21963.0,  flat_h: 1294.2, unlock_w: 8u32, respect_bonus: 340u32 }, // Eastern Border (Masnaa)
+        8u32  => Region3D { x: -47960.0, z: 36929.0,  flat_h: 6.5,    unlock_w: 9u32, respect_bonus: 380u32 }, // Sidon Offshore Sea Castle
+        9u32  => Region3D { x: -65067.0, z: 70031.0,  flat_h: 1.5,    unlock_w: 9u32, respect_bonus: 420u32 }, // Tyre & Southern Border
+        _     => Region3D { x: -37250.0, z: 80.0,     flat_h: 21.8,   unlock_w: 9u32, respect_bonus: 600u32 }, // Eliya Citadel (Beirut Waterfront)
     }
 }
 
@@ -325,7 +325,7 @@ pub struct World3D {
     pub cine_shot: u32
     pub stage_enemies_spawned: bool
 
-    // Real wip-lebanon-fully-mapped 1:1 Lebanon DEM & Roads Coastline SDF (loaded via gm3d_load_lebanon_map!)
+    // 100% Uncropped True 1:1 Real-World Lebanon DEM + Coastline SDF + Streamable Roads & Buildings (LBM2!)
     pub dem_loaded: bool
     pub dem_w: u32
     pub dem_h_dim: u32
@@ -335,7 +335,15 @@ pub struct World3D {
     pub dem_z1: f32
     pub dem_heights: Vec<f32>
     pub dem_coast: Vec<u8>
-    pub dem_elev: Vec<u8>
+    pub map_road_cnt: u32
+    pub map_roads: Vec<f32>      // 5 floats/road: x1, z1, x2, z2, width_m (8,000 real Lebanese roads!)
+    pub map_bldg_cnt: u32
+    pub map_bldgs: Vec<f32>      // 6 floats/bldg: x, z, w, h, d, kind (4,000 real urban buildings!)
+    pub stream_cx: f32
+    pub stream_cz: f32
+    pub terrain_cx: f32
+    pub terrain_cz: f32
+    pub terrain_dirty: bool
 
     // Solid OBB Physics Colliders & Crash Telemetry
     pub collider_count: u32
@@ -365,8 +373,8 @@ pub struct World3D {
     pub inst_count: u32
     pub inst_buf: Vec<f32>       // MAX_TOTAL_INST * 12 floats (4096 * 12)
     pub inst_order: Vec<u32>     // MAX_TOTAL_INST bucketed index order by mesh_id
-    pub mesh_offsets: [u32; 23]
-    pub mesh_counts: [u32; 23]
+    pub mesh_offsets: [u32; 35]
+    pub mesh_counts: [u32; 35]
     pub uniform_buf: [f32; 224]
 }
 
@@ -430,38 +438,12 @@ pub fn coast_sdf_w(w: World3D, x: f32, z: f32) -> f32 {
     let b = c01 * (1.0 - fx) + c11 * fx
     let val = a * (1.0 - fz) + b * fz
     let extra_west = if x < w.dem_x0 { x - w.dem_x0 } else { 0.0 }
-    ((val - 127.5) / 127.5) * 60.0 + extra_west
+    ((val - 127.5) / 127.5) * 600.0 + extra_west
 }
 
 pub fn real_elev_m_w(w: World3D, x: f32, z: f32) -> f32 {
-    if !w.dem_loaded || w.dem_w < 2u32 || w.dem_h_dim < 2u32 {
-        let h = terrain_h_3d(x, z)
-        return if h > 0.0 { h * 45.0 } else { 0.0 }
-    }
-    let gw = w.dem_w
-    let gh = w.dem_h_dim
-    let u0 = (x - w.dem_x0) / (w.dem_x1 - w.dem_x0)
-    let v0 = (z - w.dem_z0) / (w.dem_z1 - w.dem_z0)
-    let uc = if u0 < 0.0 { 0.0 } else if u0 > 1.0 { 1.0 } else { u0 }
-    let vc = if v0 < 0.0 { 0.0 } else if v0 > 1.0 { 1.0 } else { v0 }
-    let gx = uc * (gw - 1u32).to_f32()
-    let gz = vc * (gh - 1u32).to_f32()
-    let ix0 = gx.to_u32()
-    let iz0 = gz.to_u32()
-    let ix = if ix0 >= gw - 1u32 { gw - 2u32 } else { ix0 }
-    let iz = if iz0 >= gh - 1u32 { gh - 2u32 } else { iz0 }
-    let fx = gx - ix.to_f32()
-    let fz = gz - iz.to_f32()
-    let row0 = (iz * gw).to_u64()
-    let row1 = ((iz + 1u32) * gw).to_u64()
-    let ixu = ix.to_u64()
-    let e00 = w.dem_elev[row0 + ixu].to_f32()
-    let e10 = w.dem_elev[row0 + ixu + 1u64].to_f32()
-    let e01 = w.dem_elev[row1 + ixu].to_f32()
-    let e11 = w.dem_elev[row1 + ixu + 1u64].to_f32()
-    let a = e00 * (1.0 - fx) + e10 * fx
-    let b = e01 * (1.0 - fx) + e11 * fx
-    (a * (1.0 - fz) + b * fz) * 12.2
+    let h = terrain_h_w(w, x, z)
+    if h > 0.0 { h } else { 0.0 }
 }
 
 /// Finds exact western Mediterranean coastline X at latitude Z from loaded real OSM SDF!
@@ -569,7 +551,7 @@ fn push_static_m(mut w: World3D, mesh_id: u32, x: f32, y: f32, z: f32, rot_y: f3
     let is_solid_mesh = mesh_id == MESH_BEIRUT_BLDG || mesh_id == MESH_GLASS_TOWER
         || mesh_id == MESH_LEBANON_VILLA || mesh_id == MESH_ROMAN_TEMPLE
         || mesh_id == MESH_ROCK || mesh_id == MESH_ROAD_BARRIER
-        || (mesh_id >= MESH_LM_MANARA && mesh_id <= MESH_LM_SIDON)
+        || false
         || (mesh_id == MESH_COLUMN && sx >= 1.5)
         || (mesh_id == MESH_BEVEL_BOX && sy > 4.5 && sx > 1.5 && sz > 1.5 && mat != MAT_EMISSIVE)
     if is_solid_mesh && w.collider_count.to_u64() < MAX_COLLIDERS {
@@ -702,13 +684,18 @@ fn add_osm_road_segment(mut w: World3D, x1: f32, z1: f32, x2: f32, z2: f32, widt
     let dx = x2 - x1
     let dz = z2 - z1
     let dist = std.f32.sqrt(dx * dx + dz * dz)
-    if dist < 2.0 { return }
+    if dist < 4.0 { return }
     let rot_y = std.f32.atan2(dx, dz)
-    let mx = (x1 + x2) * 0.5
-    let mz = (z1 + z2) * 0.5
-    if coast_sdf_w(w, mx, mz) < -2.0 { return }
-    let my = terrain_h_w(w, mx, mz) + 0.16
-    push_static_m(mut w, MESH_ROAD_DECK, mx, my, mz, rot_y, width + 3.2, 0.52, dist + 2.0, MAT_ROAD, 0.14, 0.15, 0.18, 0.0)
+    let segs: u32 = if dist > 520.0 { 4u32 } else if dist > 240.0 { 2u32 } else { 1u32 }
+    let seg_len = dist / segs.to_f32() + 3.5
+    for s in 0u32..segs {
+        let t = (s.to_f32() + 0.5) / segs.to_f32()
+        let mx = x1 + dx * t
+        let mz = z1 + dz * t
+        if coast_sdf_w(w, mx, mz) < -8.0 { continue }
+        let my = terrain_h_w(w, mx, mz) + 0.35
+        push_static_m(mut w, MESH_ROAD_DECK, mx, my, mz, rot_y, width + 3.8, 0.65, seg_len, MAT_ROAD, 0.14, 0.15, 0.18, 0.0)
+    }
 }
 
 fn add_road_segment(mut w: World3D, x1: f32, z1: f32, x2: f32, z2: f32, width: f32) {
@@ -793,168 +780,239 @@ fn add_roman_temple(mut w: World3D, x: f32, z: f32, bw: f32, bh: f32, bd: f32, r
     push_static_m(mut w, MESH_ROMAN_TEMPLE, x, y + bh * 0.5 + 0.2, z, rot, bw, bh, bd, MAT_ROMAN, 0.88, 0.70, 0.50, 0.0)
 }
 
-fn build_lebanon_static_world(mut w: World3D) {
-    // ── 1. Iconic Beirut Corniche Promenade Boulevard (Real Raouche -> Ramlet el-Baida!) ──
-    add_road_segment(mut w, -96.0, 120.0, -92.0, 22.0, 13.0)
-    add_road_segment(mut w, -92.0, 22.0, -58.0, 28.0, 12.0)
-    add_road_segment(mut w, -92.0, 44.0, -48.0, 56.0, 11.0)
+fn add_real_landmark(mut w: World3D, mesh_id: u32, lx: f32, lz: f32, mat: f32, y_override: f32) {
+    let gy = terrain_h_w(w, lx, lz)
+    let ly = if y_override > -900.0 { y_override } else { (if gy > 0.5 { gy } else { 0.5 }) - 0.35 }
+    push_static_m(mut w, mesh_id, lx, ly, lz, 0.0, 1.0, 1.0, 1.0, mat, 1.0, 1.0, 1.0, 0.0)
+}
 
-    // ── 2. RAOUCHE PIGEON ROCKS (Exact Real Offshore Position (-148, 36)!) ──
-    let rx = -148.0
-    let rz = 36.0
-    push_static_m(mut w, MESH_ROCK, rx, 13.5, rz - 14.0, 0.25, 28.0, 38.0, 22.0, MAT_CASTLE, 0.80, 0.72, 0.60, 0.0)
-    push_static_m(mut w, MESH_ROCK, rx + 2.0, 12.5, rz + 14.0, -0.35, 24.0, 36.0, 20.0, MAT_CASTLE, 0.78, 0.70, 0.58, 0.0)
-    push_static_m(mut w, MESH_ARCH, rx + 1.0, 16.0, rz, 1.57, 34.0, 34.0, 18.0, MAT_CASTLE, 0.82, 0.74, 0.62, 0.0)
-    push_static_m(mut w, MESH_ROCK, rx + 1.0, 30.5, rz, 0.65, 24.0, 14.0, 34.0, MAT_CASTLE, 0.80, 0.72, 0.60, 0.0)
-    push_static_m(mut w, MESH_ROCK, rx - 14.0, 14.0, rz + 26.0, 0.8, 20.0, 38.0, 20.0, MAT_CASTLE, 0.76, 0.68, 0.56, 0.0)
+/// Zero-allocation dynamic streamer for 100% Uncropped 1:1 Real-World Lebanon (194km x 211km)!
+/// Always mounts all 12 real 1:1 meter 3D landmarks + nearby setpieces, roads & urban clusters around (cx, cz).
+fn stream_local_world(mut w: World3D, cx: f32, cz: f32) {
+    w.static_count = 0u32
+    w.collider_count = 0u32
+    w.stream_cx = cx
+    w.stream_cz = cz
 
-    // ── 3. BEIRUT CORNICHE PALMS, LAMPS, SEAWALL & CAFE AL-MANARA ───────────
-    for i in 0u32..10u32 {
-        let pz = 22.0 + i.to_f32() * 11.5
-        let cx = coast_x_w(w, pz) + 8.0
-        if (i % 3u32) == 1u32 {
-            add_coastal_tree_static(mut w, cx + 1.5, pz, 0.92 + ((i * 5u32) % 3u32).to_f32() * 0.10)
+    // ── 0. ALL 12 REAL 1:1 METER 3D LEBANESE LANDMARKS (from wip-lebanon-fully-mapped!) ──
+    add_real_landmark(mut w, MESH_LM_MANARA,   -39752.8, -9.8,     MAT_BEIRUT,  -999.0)
+    add_real_landmark(mut w, MESH_LM_TERRACES, -37012.2, -138.6,   MAT_CITADEL, -999.0)
+    add_real_landmark(mut w, MESH_LM_AUB,      -38596.0, -4.2,     MAT_BEIRUT,  -999.0)
+    add_real_landmark(mut w, MESH_LM_ALAMIN,   -36411.3, 524.8,    MAT_ROMAN,   -999.0)
+    add_real_landmark(mut w, MESH_LM_HARISSA,  -23101.8, -8805.7,  MAT_ROMAN,   -999.0)
+    add_real_landmark(mut w, MESH_LM_CASINO,   -24035.4, -12748.1, MAT_CITADEL, -999.0)
+    add_real_landmark(mut w, MESH_LM_BAALBEK,   28289.3, -11767.4, MAT_ROMAN,   -999.0)
+    add_real_landmark(mut w, MESH_LM_TRIPOLI,   -5693.7, -59576.6, MAT_CASTLE,  -999.0)
+    add_real_landmark(mut w, MESH_LM_SIDON,    -48240.0, 36929.1,  MAT_CASTLE,  0.25)
+    add_real_landmark(mut w, MESH_LM_MARTYRS,  -36305.1, 396.0,    MAT_ROMAN,   -999.0)
+    add_real_landmark(mut w, MESH_LM_SOUKS,    -36626.2, 62.6,     MAT_BEIRUT,  -999.0)
+    add_real_landmark(mut w, MESH_LM_TYRE,     -65066.8, 70030.7,  MAT_ROMAN,   -999.0)
+
+    // ── 1. BEIRUT CORNICHE, RAOUCHE ROCKS, CAFE AL-MANARA, COURTHOUSE & ELIYA CITADEL ──
+    if std.f32.abs(cx + 38200.0) < 7500.0 && std.f32.abs(cz - 900.0) < 7500.0 {
+        // Raouche Corniche Promenade Boulevard
+        add_road_segment(mut w, -39180.0, 1280.0, -39180.0, 960.0, 13.0)
+        add_road_segment(mut w, -39180.0, 1137.0, -39040.0, 1137.0, 12.0)
+
+        // Raouche Pigeon Rocks offshore (-39627, +1137)
+        let rx = -39627.0
+        let rz = 1137.0
+        push_static_m(mut w, MESH_ROCK, rx, 15.0, rz - 16.0, 0.25, 30.0, 42.0, 24.0, MAT_CASTLE, 0.80, 0.72, 0.60, 0.0)
+        push_static_m(mut w, MESH_ROCK, rx + 2.0, 14.0, rz + 16.0, -0.35, 26.0, 38.0, 22.0, MAT_CASTLE, 0.78, 0.70, 0.58, 0.0)
+        push_static_m(mut w, MESH_ARCH, rx + 1.0, 17.5, rz, 1.57, 36.0, 36.0, 20.0, MAT_CASTLE, 0.82, 0.74, 0.62, 0.0)
+        push_static_m(mut w, MESH_ROCK, rx + 1.0, 32.0, rz, 0.65, 26.0, 15.0, 36.0, MAT_CASTLE, 0.80, 0.72, 0.60, 0.0)
+        push_static_m(mut w, MESH_ROCK, rx - 16.0, 15.5, rz + 28.0, 0.8, 22.0, 40.0, 22.0, MAT_CASTLE, 0.76, 0.68, 0.56, 0.0)
+
+        // Corniche Palms, Lamps, Seawall & Benches along Raouche Cliff
+        for i in 0u32..10u32 {
+            let pz = 1070.0 + i.to_f32() * 14.0
+            let px0 = -39192.0
+            if (i % 3u32) == 1u32 {
+                add_coastal_tree_static(mut w, px0 + 2.0, pz, 0.95)
+            } else {
+                add_palm_static(mut w, px0, pz, 1.05)
+            }
+            add_lamp_static(mut w, px0 + 8.0, pz + 3.5)
+            let wy = terrain_h_w(w, px0 - 3.0, pz)
+            push_static_m(mut w, MESH_BEVEL_BOX, px0 - 3.5, wy + 0.65, pz, 0.0, 1.15, 1.15, 13.6, MAT_ROMAN, 0.86, 0.82, 0.74, 0.0)
+            push_static_m(mut w, MESH_BEVEL_BOX, px0 - 3.5, wy + 1.30, pz, 0.0, 1.42, 0.22, 13.8, MAT_ROMAN, 0.92, 0.88, 0.80, 0.0)
+            if (i % 2u32) == 1u32 {
+                add_bench_static(mut w, px0 - 1.2, pz, -1.5708)
+            }
+        }
+
+        // Ahwet El Oumara / Cafe Al-Manara perched on Raouche Cliff (-39210, 1137)
+        let cy = terrain_h_w(w, -39210.0, 1137.0)
+        push_static_m(mut w, MESH_BEVEL_BOX, -39210.0, cy + 0.6, 1137.0, 0.0, 22.0, 1.4, 28.0, MAT_ROMAN, 0.90, 0.86, 0.78, 0.0)
+        push_static_m(mut w, MESH_BEVEL_BOX, -39205.0, cy + 4.8, 1137.0, 0.0, 11.0, 7.6, 20.0, MAT_BEIRUT, 0.88, 0.78, 0.64, 0.9)
+        push_static_m(mut w, MESH_ARCH, -39211.5, cy + 4.6, 1130.0, 1.57, 6.8, 7.2, 1.4, MAT_ROMAN, 0.92, 0.85, 0.72, 0.0)
+        push_static_m(mut w, MESH_ARCH, -39211.5, cy + 4.6, 1137.0, 1.57, 6.8, 7.2, 1.4, MAT_ROMAN, 0.92, 0.85, 0.72, 0.0)
+        push_static_m(mut w, MESH_ARCH, -39211.5, cy + 4.6, 1144.0, 1.57, 6.8, 7.2, 1.4, MAT_ROMAN, 0.92, 0.85, 0.72, 0.0)
+        push_static_m(mut w, MESH_BEVEL_BOX, -39211.5, cy + 9.2, 1137.0, 0.0, 0.6, 1.6, 14.0, MAT_EMISSIVE, 1.0, 0.72, 0.16, 3.8)
+        for ui in 0u32..3u32 {
+            let uz = 1130.0 + ui.to_f32() * 7.0
+            push_static_m(mut w, MESH_CAFE_SET, -39216.0, cy + 1.95, uz, ui.to_f32() * 0.6, 3.0, 1.45, 3.0, MAT_MATTE, 0.88, 0.84, 0.78, 0.0)
+            push_static_m(mut w, MESH_COLUMN, -39216.0, cy + 3.1, uz, 0.0, 0.22, 3.6, 0.22, MAT_CAR, 0.25, 0.26, 0.28, 0.0)
+            push_static_m(mut w, MESH_PALM_CANOPY, -39216.0, cy + 5.0, uz, 0.0, 5.2, 1.4, 5.2, MAT_CAR, 0.78, 0.12, 0.16, 0.0)
+        }
+
+        // Raouche Cliffside Beirut Skyline Towers
+        add_beirut_tower(mut w, -39148.0, 1122.0, 18.0, 32.0, 16.0, 1.0, 0.72, 0.22)
+        add_glass_tower(mut w, -39146.0, 1162.0, 20.0, 46.0, 18.0, 0.22, 0.78, 1.0)
+        add_lebanon_villa(mut w, -39144.0, 1086.0, 17.5, 13.5, 15.5, -1.57)
+
+        // Beirut Palace of Justice (Courthouse -35400, 1800)
+        let jy = terrain_h_w(w, -35400.0, 1800.0)
+        push_static_m(mut w, MESH_BEVEL_BOX, -35400.0, jy + 1.1, 1800.0, 0.0, 36.0, 2.2, 26.0, MAT_ROMAN, 0.90, 0.86, 0.78, 0.0)
+        push_static_m(mut w, MESH_BEVEL_BOX, -35400.0, jy + 11.0, 1802.0, 0.0, 28.0, 18.0, 18.0, MAT_ROMAN, 0.88, 0.83, 0.74, 0.0)
+        for ci in 0u32..6u32 {
+            let col_x = -35411.0 + ci.to_f32() * 4.4
+            push_static_m(mut w, MESH_COLUMN, col_x, jy + 10.2, 1790.5, 0.0, 2.0, 16.4, 2.0, MAT_ROMAN, 0.94, 0.90, 0.82, 0.0)
+        }
+        push_static(mut w, -35400.0, jy + 19.8, 1790.5, 0.0, 30.0, 2.8, 4.0, MAT_MATTE, 0.92, 0.88, 0.80, 0.0)
+        push_static(mut w, -35400.0, jy + 20.0, 1788.2, 0.0, 18.0, 1.4, 0.4, MAT_EMISSIVE, 0.25, 0.76, 1.0, 2.6)
+
+        // ELIYA CITADEL (135m Obsidian-Gold Beirut Waterfront Tower at -37250, 80)
+        let ey = terrain_h_w(w, -37250.0, 80.0)
+        push_static(mut w, -37250.0, ey + 43.0, 80.0, 0.0, 30.0, 86.0, 30.0, MAT_CITADEL, 0.10, 0.14, 0.22, 1.0)
+        push_static(mut w, -37250.0, ey + 108.0, 80.0, 0.0, 20.0, 46.0, 20.0, MAT_CITADEL, 0.10, 0.14, 0.22, 1.1)
+        push_static(mut w, -37250.0, ey + 132.0, 80.0, 0.0, 23.0, 2.4, 23.0, MAT_EMISSIVE, 1.0, 0.74, 0.16, 2.2)
+        push_static(mut w, -37250.0, ey + 144.0, 80.0, 0.0, 1.6, 24.0, 1.6, MAT_CAR, 0.96, 0.72, 0.18, 0.0)
+        push_static(mut w, -37250.0, ey + 157.0, 80.0, 0.0, 3.8, 3.8, 3.8, MAT_EMISSIVE, 1.0, 0.14, 0.28, 4.0)
+        push_static(mut w, -37250.0, ey + 24.0, 95.4, 0.0, 22.0, 2.4, 0.5, MAT_EMISSIVE, 1.0, 0.14, 0.28, 3.2)
+    }
+
+    // ── 2. ANTELIAS CHECKPOINT & JOUNIEH BAY (-25888, -8970) ──
+    if std.f32.abs(cx + 26500.0) < 7500.0 && std.f32.abs(cz + 6500.0) < 7500.0 {
+        for bi in 0u32..4u32 {
+            add_barrier_static(mut w, -28606.0 + bi.to_f32() * 3.6, -3200.0, 0.2)
+        }
+        add_glass_tower(mut w, -25852.0, -8990.0, 18.0, 34.0, 16.0, 0.22, 0.78, 1.0)
+        add_lebanon_villa(mut w, -25848.0, -8946.0, 17.0, 14.0, 15.0, -1.57)
+        for k in 0u32..5u32 { add_palm_static(mut w, -25902.0, -8995.0 + k.to_f32() * 12.0, 1.05) }
+    }
+
+    // ── 3. BYBLOS CRUSADER CITADEL (-23180, -24470) ──
+    if std.f32.abs(cx + 23180.0) < 6000.0 && std.f32.abs(cz + 24470.0) < 6000.0 {
+        let byy = terrain_h_w(w, -23155.0, -24470.0)
+        push_static(mut w, -23155.0, byy + 11.0, -24470.0, 0.0, 24.0, 22.0, 24.0, MAT_CASTLE, 0.66, 0.60, 0.50, 0.0)
+        push_static(mut w, -23167.0, byy + 13.0, -24482.0, 0.0, 7.0, 26.0, 7.0, MAT_CASTLE, 0.68, 0.62, 0.52, 0.0)
+        push_static(mut w, -23143.0, byy + 13.0, -24482.0, 0.0, 7.0, 26.0, 7.0, MAT_CASTLE, 0.68, 0.62, 0.52, 0.0)
+        push_static(mut w, -23167.0, byy + 13.0, -24458.0, 0.0, 7.0, 26.0, 7.0, MAT_CASTLE, 0.68, 0.62, 0.52, 0.0)
+        push_static(mut w, -23143.0, byy + 13.0, -24458.0, 0.0, 7.0, 26.0, 7.0, MAT_CASTLE, 0.68, 0.62, 0.52, 0.0)
+        add_lebanon_villa(mut w, -23145.0, -24436.0, 15.0, 12.5, 14.0, -1.57)
+    }
+
+    // ── 4. TRIPOLI PORT (-5135, -59197) ──
+    if std.f32.abs(cx + 5135.0) < 6000.0 && std.f32.abs(cz + 59197.0) < 6000.0 {
+        let py0 = terrain_h_w(w, -5135.0, -59197.0)
+        push_static(mut w, -5150.0, py0 + 2.6, -59210.0, 0.0, 14.0, 5.2, 5.2, MAT_CAR, 0.78, 0.16, 0.18, 0.0)
+        push_static(mut w, -5144.0, py0 + 2.6, -59198.0, 0.0, 14.0, 5.2, 5.2, MAT_CAR, 0.16, 0.36, 0.78, 0.0)
+        push_static(mut w, -5150.0, py0 + 2.6, -59186.0, 0.0, 14.0, 5.2, 5.2, MAT_CAR, 0.84, 0.54, 0.12, 0.0)
+    }
+
+    // ── 5. ZAHLE (178, 5986) & BAALBEK BEACON (28289, -11767) ──
+    if std.f32.abs(cx - 178.0) < 6000.0 && std.f32.abs(cz - 5986.0) < 6000.0 {
+        add_lebanon_villa(mut w, 152.0, 5972.0, 18.0, 13.5, 15.0, 0.25)
+        add_lebanon_villa(mut w, 204.0, 5972.0, 18.5, 14.0, 15.5, -0.35)
+        add_lebanon_villa(mut w, 204.0, 6010.0, 17.5, 13.5, 15.0, 2.80)
+    }
+    if std.f32.abs(cx - 28289.0) < 6000.0 && std.f32.abs(cz + 11767.0) < 6000.0 {
+        let bky = terrain_h_w(w, 28289.0, -11767.0)
+        push_static(mut w, 28289.0, bky + 16.0, -11815.0, 0.0, 20.0, 2.2, 0.6, MAT_EMISSIVE, 1.0, 0.52, 0.14, 3.0)
+    }
+
+    // ── 6. NORTHERN BORDER (AKKAR 16421, -71568) & EASTERN BORDER (MASNAA 4613, 21963) ──
+    if std.f32.abs(cx - 16421.0) < 6000.0 && std.f32.abs(cz + 71568.0) < 6000.0 {
+        let nby = terrain_h_w(w, 16421.0, -71568.0)
+        push_static(mut w, 16405.0, nby + 7.0, -71568.0, 0.0, 5.0, 14.0, 6.0, MAT_CASTLE, 0.55, 0.52, 0.46, 0.0)
+        push_static(mut w, 16437.0, nby + 7.0, -71568.0, 0.0, 5.0, 14.0, 6.0, MAT_CASTLE, 0.55, 0.52, 0.46, 0.0)
+        push_static(mut w, 16421.0, nby + 15.5, -71568.0, 0.0, 38.0, 3.6, 7.0, MAT_CAR, 0.16, 0.18, 0.22, 0.0)
+        push_static(mut w, 16421.0, nby + 15.5, -71564.2, 0.0, 24.0, 1.8, 0.5, MAT_EMISSIVE, 1.0, 0.22, 0.22, 3.0)
+    }
+    if std.f32.abs(cx - 4613.0) < 6000.0 && std.f32.abs(cz - 21963.0) < 6000.0 {
+        let eby = terrain_h_w(w, 4613.0, 21963.0)
+        push_static(mut w, 4597.0, eby + 7.0, 21963.0, 0.0, 5.0, 14.0, 6.0, MAT_CASTLE, 0.60, 0.55, 0.44, 0.0)
+        push_static(mut w, 4629.0, eby + 7.0, 21963.0, 0.0, 5.0, 14.0, 6.0, MAT_CASTLE, 0.60, 0.55, 0.44, 0.0)
+        push_static(mut w, 4613.0, eby + 15.5, 21963.0, 0.0, 38.0, 3.6, 7.0, MAT_CAR, 0.18, 0.20, 0.24, 0.0)
+        push_static(mut w, 4613.0, eby + 15.5, 21966.8, 0.0, 24.0, 1.8, 0.5, MAT_EMISSIVE, 1.0, 0.82, 0.18, 3.0)
+    }
+
+    // ── 7. SIDON OFFSHORE SEA CASTLE CAUSEWAY (-47960..-48240, 36929) ──
+    if std.f32.abs(cx + 48100.0) < 6000.0 && std.f32.abs(cz - 36929.0) < 6000.0 {
+        push_static(mut w, -48100.0, 2.2, 36929.0, 0.0, 280.0, 3.2, 10.0, MAT_CASTLE, 0.68, 0.62, 0.52, 0.0)
+        push_static(mut w, -47972.0, 12.0, 36929.0, 0.0, 0.6, 2.0, 16.0, MAT_EMISSIVE, 0.35, 0.68, 1.0, 2.8)
+    }
+
+    // ── 8. TYRE AL-MINA ARCH & PALMS (-65067, 70031) ──
+    if std.f32.abs(cx + 65067.0) < 6000.0 && std.f32.abs(cz - 70031.0) < 6000.0 {
+        let tyy = terrain_h_w(w, -65025.0, 70031.0)
+        push_static_m(mut w, MESH_ARCH, -65025.0, tyy + 11.0, 70031.0, 0.0, 26.0, 22.0, 6.6, MAT_ROMAN, 0.86, 0.70, 0.52, 0.0)
+        push_static(mut w, -65025.0, tyy + 21.8, 70031.0, 0.0, 18.0, 1.8, 0.6, MAT_EMISSIVE, 1.0, 0.32, 0.44, 2.8)
+        for k in 0u32..4u32 { add_palm_static(mut w, -65018.0, 70005.0 + k.to_f32() * 18.0, 1.12) }
+    }
+
+    // ── 9. LOCAL PROCEDURAL LEBANESE CEDARS & COASTAL FLORA AROUND PLAYER ──
+    let cur_em = real_elev_m_w(w, cx, cz)
+    if cur_em > 820.0 && cur_em < 2350.0 {
+        for ci in 0u32..24u32 {
+            let ang = ci.to_f32() * 2.39996
+            let rad = 55.0 + ci.to_f32() * 18.0
+            let tx = cx + std.f32.cos(ang) * rad
+            let tz = cz + std.f32.sin(ang) * rad
+            let em = real_elev_m_w(w, tx, tz)
+            if em > 800.0 && em < 2350.0 {
+                add_cedar_static(mut w, tx, tz, 0.95 + (ci % 4u32).to_f32() * 0.14)
+            }
+        }
+    }
+
+    // ── 10. DYNAMIC ZERO-ALLOC STREAMING OF REAL LEBANESE ROADS (from 8,000 map_roads.bin!) ──
+    let r_cnt = w.map_road_cnt.to_u64()
+    let r_emitted = 0u32
+    for ri in 0u64..r_cnt {
+        if r_emitted >= 1150u32 || w.static_count.to_u64() >= MAX_STATIC_INST - 960u64 { break }
+        let ro = ri * 5u64
+        let rx1 = w.map_roads[ro + 0u64]
+        let rz1 = w.map_roads[ro + 1u64]
+        let rx2 = w.map_roads[ro + 2u64]
+        let rz2 = w.map_roads[ro + 3u64]
+        let mx = (rx1 + rx2) * 0.5
+        let mz = (rz1 + rz2) * 0.5
+        if std.f32.abs(mx - cx) > 4800.0 || std.f32.abs(mz - cz) > 4800.0 { continue }
+        let rw = w.map_roads[ro + 4u64]
+        add_osm_road_segment(mut w, rx1, rz1, rx2, rz2, rw)
+        r_emitted += 1u32
+    }
+
+    // ── 11. DYNAMIC ZERO-ALLOC STREAMING OF REAL URBAN BUILDINGS (from 4,000 pois.json!) ──
+    let b_cnt = w.map_bldg_cnt.to_u64()
+    for bi in 0u64..b_cnt {
+        if w.static_count.to_u64() >= MAX_STATIC_INST - 16u64 { break }
+        let bo = bi * 6u64
+        let bx = w.map_bldgs[bo + 0u64]
+        let bz = w.map_bldgs[bo + 1u64]
+        if std.f32.abs(bx - cx) > 5200.0 || std.f32.abs(bz - cz) > 5200.0 { continue }
+        if std.f32.abs(bx + 39210.0) < 34.0 && std.f32.abs(bz - 1137.0) < 34.0 { continue }
+        if std.f32.abs(bx + 35400.0) < 34.0 && std.f32.abs(bz - 1800.0) < 34.0 { continue }
+        if std.f32.abs(bx + 37250.0) < 42.0 && std.f32.abs(bz - 80.0) < 42.0 { continue }
+        if std.f32.abs(bx - 28289.0) < 95.0 && std.f32.abs(bz + 11767.0) < 95.0 { continue }
+        if coast_sdf_w(w, bx, bz) < 8.0 { continue }
+        let bw = w.map_bldgs[bo + 2u64]
+        let bh = w.map_bldgs[bo + 3u64]
+        let bd = w.map_bldgs[bo + 4u64]
+        let bk = w.map_bldgs[bo + 5u64].to_u32()
+        if bk == 1u32 {
+            add_glass_tower(mut w, bx, bz, bw, bh, bd, 0.22, 0.78, 1.0)
+        } else if bk == 2u32 {
+            add_lebanon_villa(mut w, bx, bz, bw, bh, bd, (bi % 4u64).to_f32() * 1.57)
         } else {
-            add_palm_static(mut w, cx, pz, 1.05)
-        }
-        add_lamp_static(mut w, cx + 7.5, pz + 3.5)
-        if (i % 2u32) == 0u32 {
-            add_lamp_static(mut w, cx + 22.5, pz + 5.0)
-        }
-        let wy = terrain_h_w(w, cx - 3.0, pz)
-        push_static_m(mut w, MESH_BEVEL_BOX, cx - 3.5, wy + 0.65, pz, 0.0, 1.15, 1.15, 11.4, MAT_ROMAN, 0.86, 0.82, 0.74, 0.0)
-        push_static_m(mut w, MESH_BEVEL_BOX, cx - 3.5, wy + 1.30, pz, 0.0, 1.42, 0.22, 11.6, MAT_ROMAN, 0.92, 0.88, 0.80, 0.0)
-        if (i % 2u32) == 1u32 {
-            add_bench_static(mut w, cx - 1.2, pz, -1.5708)
+            let nr = if (bi % 5u64) == 0u64 { 1.0 } else { 0.0 }
+            let ng = if (bi % 5u64) == 0u64 { 0.72 } else { 0.0 }
+            let nb = if (bi % 5u64) == 0u64 { 0.22 } else { 0.0 }
+            add_beirut_tower(mut w, bx, bz, bw, bh, bd, nr, ng, nb)
         }
     }
-    for bi in 0u32..3u32 {
-        let bf = bi.to_f32()
-        add_barrier_static(mut w, -56.0 + bf * 3.4, 54.0, 0.0)
-        add_barrier_static(mut w, 12.0 + bf * 3.4, -36.0, 0.25)
-    }
-    add_coastal_tree_static(mut w, -84.0, 62.0, 1.02)
-    add_coastal_tree_static(mut w, -84.0, 24.0, 0.96)
-    add_coastal_tree_static(mut w, -62.0, 56.0, 0.94)
-    add_coastal_tree_static(mut w, -34.0, 56.0, 1.00)
-
-    // Ahwet El Oumara / Cafe Al-Manara perched on Raouche Cliff (-98, 42) overlooking Pigeon Rocks!
-    let cy = terrain_h_w(w, -98.0, 42.0)
-    push_static_m(mut w, MESH_BEVEL_BOX, -98.0, cy + 0.6, 42.0, 0.0, 22.0, 1.4, 28.0, MAT_ROMAN, 0.90, 0.86, 0.78, 0.0)
-    push_static_m(mut w, MESH_BEVEL_BOX, -93.0, cy + 4.8, 42.0, 0.0, 11.0, 7.6, 20.0, MAT_BEIRUT, 0.88, 0.78, 0.64, 0.9)
-    push_static_m(mut w, MESH_ARCH, -99.5, cy + 4.6, 35.0, 1.57, 6.8, 7.2, 1.4, MAT_ROMAN, 0.92, 0.85, 0.72, 0.0)
-    push_static_m(mut w, MESH_ARCH, -99.5, cy + 4.6, 42.0, 1.57, 6.8, 7.2, 1.4, MAT_ROMAN, 0.92, 0.85, 0.72, 0.0)
-    push_static_m(mut w, MESH_ARCH, -99.5, cy + 4.6, 49.0, 1.57, 6.8, 7.2, 1.4, MAT_ROMAN, 0.92, 0.85, 0.72, 0.0)
-    push_static_m(mut w, MESH_BEVEL_BOX, -99.5, cy + 9.2, 42.0, 0.0, 0.6, 1.6, 14.0, MAT_EMISSIVE, 1.0, 0.72, 0.16, 3.8)
-    for ui in 0u32..3u32 {
-        let uz = 35.0 + ui.to_f32() * 7.0
-        push_static_m(mut w, MESH_CAFE_SET, -104.0, cy + 1.95, uz, ui.to_f32() * 0.6, 3.0, 1.45, 3.0, MAT_MATTE, 0.88, 0.84, 0.78, 0.0)
-        push_static_m(mut w, MESH_COLUMN, -104.0, cy + 3.1, uz, 0.0, 0.22, 3.6, 0.22, MAT_CAR, 0.25, 0.26, 0.28, 0.0)
-        push_static_m(mut w, MESH_PALM_CANOPY, -104.0, cy + 5.0, uz, 0.0, 5.2, 1.4, 5.2, MAT_CAR, 0.78, 0.12, 0.16, 0.0)
-    }
-
-    // Beirut Palace of Justice (Courthouse — Act I Prologue!) at (-48, 72)
-    let jy = terrain_h_w(w, -48.0, 72.0)
-    push_static_m(mut w, MESH_BEVEL_BOX, -48.0, jy + 1.1, 72.0, 0.0, 36.0, 2.2, 26.0, MAT_ROMAN, 0.90, 0.86, 0.78, 0.0)
-    push_static_m(mut w, MESH_BEVEL_BOX, -48.0, jy + 11.0, 74.0, 0.0, 28.0, 18.0, 18.0, MAT_ROMAN, 0.88, 0.83, 0.74, 0.0)
-    for ci in 0u32..6u32 {
-        let col_x = -59.0 + ci.to_f32() * 4.4
-        push_static_m(mut w, MESH_COLUMN, col_x, jy + 10.2, 62.5, 0.0, 2.0, 16.4, 2.0, MAT_ROMAN, 0.94, 0.90, 0.82, 0.0)
-    }
-    push_static(mut w, -48.0, jy + 19.8, 62.5, 0.0, 30.0, 2.8, 4.0, MAT_MATTE, 0.92, 0.88, 0.80, 0.0)
-    push_static(mut w, -48.0, jy + 20.0, 60.2, 0.0, 18.0, 1.4, 0.4, MAT_EMISSIVE, 0.25, 0.76, 1.0, 2.6)
-
-    // Handcrafted Hero Beirut Skyline (Hamra, Achrafieh, Zaitunay Bay)
-    add_beirut_tower(mut w, -74.0, 52.0, 18.0, 28.0, 16.0, 1.0, 0.72, 0.22)
-    add_glass_tower(mut w, -76.0, 18.0, 20.0, 44.0, 18.0, 0.22, 0.78, 1.0)
-    add_lebanon_villa(mut w, -66.0, 92.0, 17.5, 13.5, 15.5, -1.57)
-    add_beirut_tower(mut w, -32.0, 36.0, 20.0, 34.0, 18.0, 0.0, 0.0, 0.0)
-    add_glass_tower(mut w, -26.0, 62.0, 22.0, 50.0, 18.0, 1.0, 0.72, 0.22)
-    add_lebanon_villa(mut w, -80.0, 88.0, 16.5, 13.0, 15.0, 1.57)
-
-    // ── 4. ELIYA CITADEL (135m Obsidian-Gold Beirut Waterfront Penthouse!) at (-58, 28) ──
-    let ey = terrain_h_w(w, -58.0, 28.0)
-    push_static(mut w, -58.0, ey + 43.0, 28.0, 0.0, 30.0, 86.0, 30.0, MAT_CITADEL, 0.10, 0.14, 0.22, 1.0)
-    push_static(mut w, -58.0, ey + 108.0, 28.0, 0.0, 20.0, 46.0, 20.0, MAT_CITADEL, 0.10, 0.14, 0.22, 1.1)
-    push_static(mut w, -58.0, ey + 132.0, 28.0, 0.0, 23.0, 2.4, 23.0, MAT_EMISSIVE, 1.0, 0.74, 0.16, 2.2)
-    push_static(mut w, -58.0, ey + 144.0, 28.0, 0.0, 1.6, 24.0, 1.6, MAT_CAR, 0.96, 0.72, 0.18, 0.0)
-    push_static(mut w, -58.0, ey + 157.0, 28.0, 0.0, 3.8, 3.8, 3.8, MAT_EMISSIVE, 1.0, 0.14, 0.28, 4.0)
-    push_static(mut w, -58.0, ey + 24.0, 43.4, 0.0, 22.0, 2.4, 0.5, MAT_EMISSIVE, 1.0, 0.14, 0.28, 3.2)
-
-    // ── 5. JOUNIEH BAY (34, -66) & HARISSA MOUNTAIN TELEFERIQUE (38,-66 -> 72,-62) ──
-    add_glass_tower(mut w, 46.0, -76.0, 18.0, 32.0, 16.0, 0.22, 0.78, 1.0)
-    add_lebanon_villa(mut w, 48.0, -52.0, 17.0, 14.0, 15.0, -1.57)
-    add_lebanon_villa(mut w, 66.0, -70.0, 17.0, 13.5, 15.0, -1.57)
-    let jp1 = terrain_h_w(w, 38.0, -66.0)
-    let jp2 = terrain_h_w(w, 72.0, -62.0)
-    push_static(mut w, 38.0, jp1 + 12.0, -66.0, 0.0, 2.2, 24.0, 2.2, MAT_CAR, 0.22, 0.25, 0.30, 0.0)
-    push_static(mut w, 72.0, jp2 + 14.0, -62.0, 0.0, 2.4, 28.0, 2.4, MAT_CAR, 0.22, 0.25, 0.30, 0.0)
-    push_static_m(mut w, MESH_COLUMN, 76.0, jp2 + 14.0, -62.0, 0.0, 6.0, 28.0, 6.0, MAT_ROMAN, 0.96, 0.94, 0.90, 0.0)
-    push_static(mut w, 76.0, jp2 + 29.0, -62.0, 0.0, 2.6, 2.6, 2.6, MAT_EMISSIVE, 1.0, 0.92, 0.72, 3.0)
-    for k in 0u32..4u32 { add_palm_static(mut w, 30.0, -76.0 + k.to_f32() * 9.0, 1.0) }
-
-    // ── 6. BYBLOS CRUSADER CITADEL (64, -224) ────────────────────────────────
-    let byy = terrain_h_w(w, 68.0, -224.0)
-    push_static(mut w, 68.0, byy + 11.0, -224.0, 0.0, 24.0, 22.0, 24.0, MAT_CASTLE, 0.66, 0.60, 0.50, 0.0)
-    push_static(mut w, 56.0, byy + 13.0, -236.0, 0.0, 7.0, 26.0, 7.0, MAT_CASTLE, 0.68, 0.62, 0.52, 0.0)
-    push_static(mut w, 80.0, byy + 13.0, -236.0, 0.0, 7.0, 26.0, 7.0, MAT_CASTLE, 0.68, 0.62, 0.52, 0.0)
-    push_static(mut w, 56.0, byy + 13.0, -212.0, 0.0, 7.0, 26.0, 7.0, MAT_CASTLE, 0.68, 0.62, 0.52, 0.0)
-    push_static(mut w, 80.0, byy + 13.0, -212.0, 0.0, 7.0, 26.0, 7.0, MAT_CASTLE, 0.68, 0.62, 0.52, 0.0)
-    add_lebanon_villa(mut w, 78.0, -200.0, 15.0, 12.5, 14.0, -1.57)
-
-    // ── 7. TRIPOLI PORT & CITADEL OF ST-GILLES (232, -572) ───────────────────
-    let try_y = terrain_h_w(w, 250.0, -572.0)
-    push_static(mut w, 250.0, try_y + 12.0, -572.0, 0.0, 38.0, 24.0, 30.0, MAT_CASTLE, 0.64, 0.58, 0.48, 0.0)
-    let py0 = terrain_h_w(w, 218.0, -584.0)
-    push_static(mut w, 218.0, py0 + 2.6, -584.0, 0.0, 14.0, 5.2, 5.2, MAT_CAR, 0.78, 0.16, 0.18, 0.0)
-    push_static(mut w, 224.0, py0 + 2.6, -572.0, 0.0, 14.0, 5.2, 5.2, MAT_CAR, 0.16, 0.36, 0.78, 0.0)
-    push_static(mut w, 218.0, py0 + 2.6, -560.0, 0.0, 14.0, 5.2, 5.2, MAT_CAR, 0.84, 0.54, 0.12, 0.0)
-
-    // ── 8. ZAHLE (293, 83) & REAL MOUNT LEBANON CEDAR FOREST ─────────────────
-    add_lebanon_villa(mut w, 272.0, 68.0, 18.0, 13.5, 15.0, 0.25)
-    add_lebanon_villa(mut w, 314.0, 68.0, 18.5, 14.0, 15.5, -0.35)
-    add_lebanon_villa(mut w, 314.0, 102.0, 17.5, 13.5, 15.0, 2.80)
-    for ci in 0u32..48u32 {
-        let cx = 135.0 + ((ci * 53u32) % 240u32).to_f32()
-        let cz = -460.0 + ((ci * 89u32) % 680u32).to_f32()
-        let em = real_elev_m_w(w, cx, cz)
-        if em > 900.0 && em < 2200.0 && std.f32.abs(cx - 293.0) + std.f32.abs(cz - 83.0) > 36.0 {
-            let sc = 0.90 + ((ci * 17u32) % 5u32).to_f32() * 0.14
-            add_cedar_static(mut w, cx, cz, sc)
-        }
-    }
-
-    // ── 9. BAALBEK — MONUMENTAL ROMAN TEMPLE OF JUPITER & BACCHUS (572, -94) ─
-    let bky = terrain_h_w(w, 572.0, -94.0)
-    add_roman_temple(mut w, 572.0, -94.0, 56.0, 42.0, 44.0, 0.0)
-    add_roman_temple(mut w, 624.0, -72.0, 32.0, 24.0, 26.0, -0.35)
-    push_static(mut w, 572.0, bky + 14.0, -120.0, 0.0, 20.0, 2.2, 0.6, MAT_EMISSIVE, 1.0, 0.52, 0.14, 3.0)
-
-    // ── 10. NORTHERN BORDER (AKKAR 402, -785) & EASTERN BORDER (MASNAA 354, 244) ─
-    let nby = terrain_h_w(w, 402.0, -785.0)
-    push_static(mut w, 386.0, nby + 7.0, -785.0, 0.0, 5.0, 14.0, 6.0, MAT_CASTLE, 0.55, 0.52, 0.46, 0.0)
-    push_static(mut w, 418.0, nby + 7.0, -785.0, 0.0, 5.0, 14.0, 6.0, MAT_CASTLE, 0.55, 0.52, 0.46, 0.0)
-    push_static(mut w, 402.0, nby + 15.5, -785.0, 0.0, 38.0, 3.6, 7.0, MAT_CAR, 0.16, 0.18, 0.22, 0.0)
-    push_static(mut w, 402.0, nby + 15.5, -781.2, 0.0, 24.0, 1.8, 0.5, MAT_EMISSIVE, 1.0, 0.22, 0.22, 3.0)
-
-    let eby = terrain_h_w(w, 354.0, 244.0)
-    push_static(mut w, 338.0, eby + 7.0, 244.0, 0.0, 5.0, 14.0, 6.0, MAT_CASTLE, 0.60, 0.55, 0.44, 0.0)
-    push_static(mut w, 370.0, eby + 7.0, 244.0, 0.0, 5.0, 14.0, 6.0, MAT_CASTLE, 0.60, 0.55, 0.44, 0.0)
-    push_static(mut w, 354.0, eby + 15.5, 244.0, 0.0, 38.0, 3.6, 7.0, MAT_CAR, 0.18, 0.20, 0.24, 0.0)
-    push_static(mut w, 354.0, eby + 15.5, 247.8, 0.0, 24.0, 1.8, 0.5, MAT_EMISSIVE, 1.0, 0.82, 0.18, 3.0)
-
-    // ── 11. SIDON OFFSHORE SEA CASTLE (-242, 398) + CRUSADER CAUSEWAY ────────
-    push_static(mut w, -216.0, 2.2, 398.0, 0.0, 52.0, 3.2, 9.0, MAT_CASTLE, 0.68, 0.62, 0.52, 0.0)
-    push_static(mut w, -242.0, 1.0, 398.0, 0.0, 48.0, 4.0, 48.0, MAT_CASTLE, 0.56, 0.52, 0.46, 0.0)
-    push_static(mut w, -242.0, 11.5, 398.0, 0.0, 26.0, 18.0, 22.0, MAT_CASTLE, 0.72, 0.66, 0.55, 0.0)
-    push_static(mut w, -252.0, 14.5, 390.0, 0.0, 11.0, 26.0, 11.0, MAT_CASTLE, 0.74, 0.68, 0.57, 0.0)
-    push_static(mut w, -190.0, 12.0, 398.0, 0.0, 0.6, 2.0, 16.0, MAT_EMISSIVE, 0.35, 0.68, 1.0, 2.8)
-
-    // ── 12. TYRE ROMAN TRIUMPHAL ARCH & SOUTHERN BORDER (-354, 723) ──────────
-    let tyy = terrain_h_w(w, -354.0, 723.0)
-    push_static_m(mut w, MESH_ARCH, -354.0, tyy + 11.0, 723.0, 0.0, 26.0, 22.0, 6.6, MAT_ROMAN, 0.86, 0.70, 0.52, 0.0)
-    push_static(mut w, -354.0, tyy + 21.8, 723.0, 0.0, 18.0, 1.8, 0.6, MAT_EMISSIVE, 1.0, 0.32, 0.44, 2.8)
-    for k in 0u32..4u32 { add_palm_static(mut w, -356.0, 698.0 + k.to_f32() * 18.0, 1.12) }
 }
 
 fn spawn_car(mut w: World3D, idx: u64, kind: u32, x: f32, z: f32, heading: f32) {
@@ -965,29 +1023,29 @@ fn spawn_car(mut w: World3D, idx: u64, kind: u32, x: f32, z: f32, heading: f32) 
 }
 
 fn populate_vehicles_and_enemies(mut w: World3D) {
-    spawn_car(mut w, 0u64, 0u32, -82.0, 38.0, 0.2)
-    spawn_car(mut w, 1u64, 1u32, -56.0, 56.0, -0.45)
-    spawn_car(mut w, 2u64, 1u32, -40.0, 54.0, 0.35)
-    spawn_car(mut w, 3u64, 2u32, -91.0, 32.0, 0.0)
-    spawn_car(mut w, 4u64, 4u32, -89.0, 68.0, 0.1)
-    spawn_car(mut w, 5u64, 2u32, 36.0, -64.0, 0.0)
-    spawn_car(mut w, 6u64, 0u32, 66.0, -216.0, 0.1)
-    spawn_car(mut w, 7u64, 3u32, 232.0, -562.0, 0.2)
-    spawn_car(mut w, 8u64, 0u32, 290.0, 92.0, -1.2)
-    spawn_car(mut w, 9u64, 3u32, 570.0, -128.0, 0.4)
-    spawn_car(mut w, 10u64, 3u32, 400.0, -772.0, 0.0)
-    spawn_car(mut w, 11u64, 3u32, 350.0, 256.0, -1.4)
-    spawn_car(mut w, 12u64, 1u32, -194.0, 392.0, 0.2)
-    spawn_car(mut w, 13u64, 2u32, -352.0, 712.0, 0.0)
-    spawn_car(mut w, 14u64, 0u32, -56.0, 48.0, 0.6)
+    spawn_car(mut w, 0u64, 0u32, -39172.0, 1134.0, 0.0)     // G-Class at Raouche Corniche
+    spawn_car(mut w, 1u64, 1u32, -35412.0, 1784.0, -0.45)   // Darak at Palace of Justice
+    spawn_car(mut w, 2u64, 1u32, -28592.0, -3206.0, 0.35)   // Darak at Antelias Checkpoint
+    spawn_car(mut w, 3u64, 2u32, -39184.0, 1146.0, 0.0)     // Ferrari 458 Crimson GT at Raouche!
+    spawn_car(mut w, 4u64, 4u32, -39176.0, 1170.0, 0.1)     // Beirut Taxi at Corniche
+    spawn_car(mut w, 5u64, 2u32, -25880.0, -8962.0, 0.0)    // Jounieh Bay
+    spawn_car(mut w, 6u64, 0u32, -23172.0, -24462.0, 0.1)   // Byblos Citadel
+    spawn_car(mut w, 7u64, 3u32, -5128.0,  -59188.0, 0.2)   // Tripoli Port
+    spawn_car(mut w, 8u64, 0u32, 185.0,    5994.0, -1.2)    // Zahle
+    spawn_car(mut w, 9u64, 3u32, 28282.0,  -11805.0, 0.4)   // Baalbek Temples
+    spawn_car(mut w, 10u64, 3u32, 16415.0, -71555.0, 0.0)   // Northern Border (Akkar)
+    spawn_car(mut w, 11u64, 3u32, 4606.0,  21975.0, -1.4)   // Eastern Border (Masnaa)
+    spawn_car(mut w, 12u64, 1u32, -47952.0, 36922.0, 0.2)   // Sidon Shore
+    spawn_car(mut w, 13u64, 2u32, -65055.0, 70020.0, 0.0)   // Tyre Al-Mina
+    spawn_car(mut w, 14u64, 0u32, -37242.0, 110.0, 0.6)     // Eliya Citadel (Beirut Waterfront)
 
     for rid in 0u32..11u32 {
         let reg = region3d_info(rid)
         for j in 0u32..5u32 {
             let idx = (rid * 5u32 + j).to_u64()
             let ang = j.to_f32() * 1.2566 + rid.to_f32() * 0.7
-            let dist = if rid == 0u32 { 26.0 + j.to_f32() * 5.0 } else { 18.0 + (j % 3u32).to_f32() * 8.0 }
-            let ex0 = reg.x + 8.0 + std.f32.cos(ang) * dist
+            let dist = if rid == 0u32 { 34.0 + j.to_f32() * 6.0 } else { 20.0 + (j % 3u32).to_f32() * 9.0 }
+            let ex0 = reg.x + 10.0 + std.f32.cos(ang) * dist
             let ez0 = reg.z + std.f32.sin(ang) * dist
             let (ex, ez) = clamp_world_pos_w(w, ex0, ez0)
             let is_boss = rid == 10u32 && j == 0u32
@@ -1003,12 +1061,12 @@ fn populate_vehicles_and_enemies(mut w: World3D) {
     }
 }
 
-/// Loads REAL wip-lebanon-fully-mapped 1:1 Lebanon DEM & Roads Coastline SDF + 560 Real wip-lebanon-fully-mapped Roads
-/// + 165 Real POI Urban Clusters + 9 Real 3D Landmarks directly inside Pure Blood WASM (`LBM1` binary pack)!
+/// Loads 100% Uncropped True 1:1 Meter Real-World Lebanon (`LBM2` binary pack from wip-lebanon-fully-mapped!)
+/// Contains: 512x512 real meters DEM (i16 * 0.25m), 512x512 coastline SDF, 8,000 real Lebanese roads, 4,000 real buildings!
 pub fn load_lebanon_map_3d(mut w: World3D, raw: [u8]) -> u32 {
     let rlen = raw.len()
-    if rlen < 32u64 { return 0u32 }
-    if raw[0u64] != 76u8 || raw[1u64] != 66u8 || raw[2u64] != 77u8 || raw[3u64] != 49u8 {
+    if rlen < 36u64 { return 0u32 }
+    if raw[0u64] != 76u8 || raw[1u64] != 66u8 || raw[2u64] != 77u8 || raw[3u64] != 50u8 {
         return 0u32
     }
     let gw = read_u32_le(raw, 4u64)
@@ -1017,14 +1075,13 @@ pub fn load_lebanon_map_3d(mut w: World3D, raw: [u8]) -> u32 {
     let x1 = read_f32_le(raw, 16u64)
     let z0 = read_f32_le(raw, 20u64)
     let z1 = read_f32_le(raw, 24u64)
-    let road_cnt = read_u16_le(raw, 28u64)
-    let bldg_cnt = read_u16_le(raw, 30u64)
+    let road_cnt = read_u32_le(raw, 28u64)
+    let bldg_cnt = read_u32_le(raw, 32u64)
 
     let grid_n = gw.to_u64() * gh.to_u64()
-    let off_h = 32u64
-    let off_c = off_h + grid_n * 4u64
-    let off_e = off_c + grid_n
-    let off_r = off_e + grid_n
+    let off_h = 36u64
+    let off_c = off_h + grid_n * 2u64
+    let off_r = off_c + grid_n
     let off_b = off_r + road_cnt.to_u64() * 20u64
     if off_b + bldg_cnt.to_u64() * 24u64 > rlen {
         return 0u32
@@ -1039,68 +1096,101 @@ pub fn load_lebanon_map_3d(mut w: World3D, raw: [u8]) -> u32 {
 
     let heights: Vec<f32> = []
     for i in 0u64..grid_n {
-        heights.push(read_f32_le(raw, off_h + i * 4u64))
+        heights.push(read_i16_le(raw, off_h + i * 2u64).to_f32() * 0.25)
     }
     let coast: Vec<u8> = []
     for i in 0u64..grid_n {
         coast.push(raw[off_c + i])
     }
-    let elev: Vec<u8> = []
-    for i in 0u64..grid_n {
-        elev.push(raw[off_e + i])
+    let roads: Vec<f32> = []
+    for ri in 0u64..road_cnt.to_u64() {
+        let ro = off_r + ri * 20u64
+        roads.push(read_f32_le(raw, ro + 0u64))
+        roads.push(read_f32_le(raw, ro + 4u64))
+        roads.push(read_f32_le(raw, ro + 8u64))
+        roads.push(read_f32_le(raw, ro + 12u64))
+        roads.push(read_f32_le(raw, ro + 16u64))
     }
+    let bldgs: Vec<f32> = []
+    for bi in 0u64..bldg_cnt.to_u64() {
+        let bo = off_b + bi * 24u64
+        bldgs.push(read_f32_le(raw, bo + 0u64))
+        bldgs.push(read_f32_le(raw, bo + 4u64))
+        bldgs.push(read_f32_le(raw, bo + 8u64))
+        bldgs.push(read_f32_le(raw, bo + 12u64))
+        bldgs.push(read_f32_le(raw, bo + 16u64))
+        bldgs.push(read_f32_le(raw, bo + 20u64))
+    }
+
     w.dem_heights = move heights
     w.dem_coast = move coast
-    w.dem_elev = move elev
+    w.map_road_cnt = road_cnt
+    w.map_roads = move roads
+    w.map_bldg_cnt = bldg_cnt
+    w.map_bldgs = move bldgs
     w.dem_loaded = true
 
-    w.static_count = 0u32
-    w.collider_count = 0u32
-    build_lebanon_static_world(mut w)
-
-    for ri in 0u32..road_cnt {
-        let ro = off_r + ri.to_u64() * 20u64
-        let rx1 = read_f32_le(raw, ro + 0u64)
-        let rz1 = read_f32_le(raw, ro + 4u64)
-        let rx2 = read_f32_le(raw, ro + 8u64)
-        let rz2 = read_f32_le(raw, ro + 12u64)
-        let rw  = read_f32_le(raw, ro + 16u64)
-        add_osm_road_segment(mut w, rx1, rz1, rx2, rz2, rw)
-    }
-
-    for bi in 0u32..bldg_cnt {
-        let bo = off_b + bi.to_u64() * 24u64
-        let bx = read_f32_le(raw, bo + 0u64)
-        let bz = read_f32_le(raw, bo + 4u64)
-        let bw = read_f32_le(raw, bo + 8u64)
-        let bh = read_f32_le(raw, bo + 12u64)
-        let bd = read_f32_le(raw, bo + 16u64)
-        let bk = read_f32_le(raw, bo + 20u64).to_u32()
-        if std.f32.abs(bx + 98.0) < 22.0 && std.f32.abs(bz - 42.0) < 24.0 { continue }
-        if std.f32.abs(bx + 48.0) < 24.0 && std.f32.abs(bz - 72.0) < 22.0 { continue }
-        if std.f32.abs(bx + 58.0) < 24.0 && std.f32.abs(bz - 28.0) < 26.0 { continue }
-        if std.f32.abs(bx - 572.0) < 42.0 && std.f32.abs(bz + 94.0) < 42.0 { continue }
-        if coast_sdf_w(w, bx, bz) < 4.5 { continue }
-        if bk == 1u32 {
-            add_glass_tower(mut w, bx, bz, bw, bh, bd, 0.22, 0.78, 1.0)
-        } else if bk == 2u32 {
-            add_lebanon_villa(mut w, bx, bz, bw, bh, bd, (bi % 4u32).to_f32() * 1.57)
-        } else {
-            let nr = if (bi % 5u32) == 0u32 { 1.0 } else { 0.0 }
-            let ng = if (bi % 5u32) == 0u32 { 0.72 } else { 0.0 }
-            let nb = if (bi % 5u32) == 0u32 { 0.22 } else { 0.0 }
-            add_beirut_tower(mut w, bx, bz, bw, bh, bd, nr, ng, nb)
-        }
-    }
-
-    w.px = -88.0
-    w.pz = 42.0
+    w.px = -39180.0
+    w.pz = 1137.0
     w.py = surface_h_w(w, w.px, w.pz)
-    w.wx = -83.0
-    w.wz = 46.0
+    w.wx = -39175.0
+    w.wz = 1141.0
     w.wy = surface_h_w(w, w.wx, w.wz)
+    w.cam_x = -39260.0
+    w.cam_y = w.py + 42.0
+    w.cam_z = 1190.0
+    w.terrain_dirty = true
+    stream_local_world(mut w, w.px, w.pz)
     populate_vehicles_and_enemies(mut w)
     w.static_count
+}
+
+/// Instant Click-Anywhere-in-Lebanon Teleport (all 194km x 211km!) with safe coastal clamping + dynamic streaming + terrain rebuild!
+pub fn teleport_world_3d(mut w: World3D, x: f32, z: f32) -> i32 {
+    let (cx0, cz0) = clamp_world_pos_w(w, x, z)
+    stream_local_world(mut w, cx0, cz0)
+    let (tx, tz, _nx, _nz, _p) = resolve_circle_obb(w, cx0, cz0, 2.0)
+    let ty = surface_h_w(w, tx, tz)
+    w.px = tx
+    w.py = ty
+    w.pz = tz
+    w.wx = tx + 4.0
+    w.wz = tz + 3.5
+    w.wy = surface_h_w(w, w.wx, w.wz)
+    if w.active_car >= 0 {
+        let ci = w.active_car.to_u64()
+        w.cars[ci].x = tx
+        w.cars[ci].y = ty
+        w.cars[ci].z = tz
+        w.cars[ci].vx = 0.0
+        w.cars[ci].vz = 0.0
+        w.cars[ci].speed = 0.0
+        w.cars[ci].ang_vel = 0.0
+    } else {
+        // Bring Ferrari 458 Crimson GT nearby so you can drive immediately anywhere in Lebanon!
+        let (fx, fz, _fnx, _fnz, _fp) = resolve_circle_obb(w, tx + 6.5, tz + 4.0, 2.4)
+        w.cars[3u64].x = fx
+        w.cars[3u64].z = fz
+        w.cars[3u64].y = terrain_h_w(w, fx, fz)
+        w.cars[3u64].vx = 0.0
+        w.cars[3u64].vz = 0.0
+        w.cars[3u64].speed = 0.0
+    }
+    w.cam_x = tx + std.f32.sin(w.cam_yaw) * 14.0
+    w.cam_y = ty + 6.0
+    w.cam_z = tz + std.f32.cos(w.cam_yaw) * 14.0
+    w.terrain_dirty = true
+    let best_r = w.region_id
+    let best_d = 1.0e14
+    for rid in 0u32..11u32 {
+        let rm = region3d_info(rid)
+        let dx = tx - rm.x
+        let dz = tz - rm.z
+        let d = dx * dx + dz * dz
+        if d < best_d { best_d = d; best_r = rid }
+    }
+    w.region_id = best_r
+    1
 }
 
 pub fn World3D.new() -> World3D {
@@ -1110,18 +1200,18 @@ pub fn World3D.new() -> World3D {
     for _i in 0u64..(MAX_TOTAL_INST * INST_FLOATS) { ib.push(0.0) }
     let io: Vec<u32> = []
     for _i in 0u64..MAX_TOTAL_INST { io.push(0u32) }
-    let start_y = 4.2
+    let start_y = 42.2
     let w = World3D {
         core: Game.new(),
         mode: MODE_TITLE,
         time_s: 0.0,
         time_preset: 0u32,
         cam_mode: 0u32,
-        px: -88.0, py: start_y, pz: 42.0, pyaw: 3.14159, walk_speed: 0.0,
-        wx: -83.0, wy: start_y, wz: 46.0, wyaw: 3.14159, w_fire_cd: 0.5,
-        cam_x: -140.0, cam_y: 38.0, cam_z: 80.0, cam_yaw: 3.14159, cam_pitch: 0.24, shake: 0.0,
+        px: -39180.0, py: start_y, pz: 1137.0, pyaw: 3.14159, walk_speed: 0.0,
+        wx: -39175.0, wy: start_y, wz: 1141.0, wyaw: 3.14159, w_fire_cd: 0.5,
+        cam_x: -39260.0, cam_y: 84.0, cam_z: 1190.0, cam_yaw: 3.14159, cam_pitch: 0.24, shake: 0.0,
         cam_arm: 1.0, cam_fov: 60.0, ads_blend: 0.0, recoil_t: 0.0, hit_t: 0.0,
-        obj_x: -101.0, obj_z: 42.0,
+        obj_x: -39210.0, obj_z: 1137.0,
         cash: 1200u32, wanted: 1u32, wanted_t: 0.0, active_car: -1, region_id: 0u32,
         weapon_id: 1u32, fire_cd: 0.0, muzzle_t: 0.0, muzzle_x: 0.0, muzzle_y: 0.0, muzzle_z: 0.0,
         cs_index: 0u32, cs_t: 0.0,
@@ -1130,10 +1220,18 @@ pub fn World3D.new() -> World3D {
         interact_prompt: 0u32, cine_scene_id: 0u32, cine_shot: 0u32, stage_enemies_spawned: false,
         dem_loaded: false,
         dem_w: 0u32, dem_h_dim: 0u32,
-        dem_x0: -480.0, dem_x1: 820.0, dem_z0: -960.0, dem_z1: 880.0,
+        dem_x0: -97024.0, dem_x1: 97024.0, dem_z0: -105408.0, dem_z1: 105408.0,
         dem_heights: [],
         dem_coast: [],
-        dem_elev: [],
+        map_road_cnt: 0u32,
+        map_roads: [],
+        map_bldg_cnt: 0u32,
+        map_bldgs: [],
+        stream_cx: -39180.0,
+        stream_cz: 1137.0,
+        terrain_cx: -39180.0,
+        terrain_cz: 1137.0,
+        terrain_dirty: true,
         collider_count: 0u32, colliders: [empty_collider(); 512], crash_count: 0u32,
         sfx_bits: 0u32, banner_code: 0u32, banner_arg: 0u32,
         cars: [empty_car(); 15],
@@ -1151,11 +1249,11 @@ pub fn World3D.new() -> World3D {
         inst_count: 0u32,
         inst_buf: move ib,
         inst_order: move io,
-        mesh_offsets: [0u32; 23],
-        mesh_counts: [0u32; 23],
+        mesh_offsets: [0u32; 35],
+        mesh_counts: [0u32; 35],
         uniform_buf: [0.0; 224],
     }
-    build_lebanon_static_world(mut w)
+    stream_local_world(mut w, w.px, w.pz)
     populate_vehicles_and_enemies(mut w)
     w
 }
@@ -1190,8 +1288,8 @@ fn write_camera_matrices(mut w: World3D, cx: f32, cy: f32, cz: f32, tx: f32, ty:
     let sn_f = std.f32.sin(fov_rad)
     let cs_f = std.f32.cos(fov_rad)
     let f_tan = cs_f / (if sn_f > 0.05 { sn_f } else { 0.05 })
-    let near_p = 0.5
-    let far_p = 2800.0
+    let near_p = 0.85
+    let far_p = 120000.0
     let a = f_tan / (if aspect > 0.2 { aspect } else { 1.0 })
     let b = f_tan
     let c = far_p / (near_p - far_p)
@@ -1343,7 +1441,7 @@ fn resolve_cam_spring_arm(w: World3D, ax: f32, ay: f32, az: f32, dx: f32, dy: f3
 }
 
 fn write_shadow_matrix_at(
-    mut w: World3D, base: u64, focus_x: f32, focus_z: f32,
+    mut w: World3D, base: u64, focus_x: f32, focus_y: f32, focus_z: f32,
     sdx: f32, sdy: f32, sdz: f32, half_ext: f32,
 ) {
     // Ensure light is never too horizontal so long shadows stay crisp without grazing artifacts
@@ -1369,16 +1467,16 @@ fn write_shadow_matrix_at(
     let texel = (half_ext * 2.0) / 2048.0
     // Snap focus point in light space to texel boundaries (eliminates shadow swimming!)
     let snap_r = std.f32.floor((focus_x * rx + focus_z * rz) / texel) * texel
-    let snap_u = std.f32.floor((focus_x * ux + focus_z * uz) / texel) * texel
-    let snap_f = focus_x * fx + focus_z * fz
+    let snap_u = std.f32.floor((focus_x * ux + focus_y * uy + focus_z * uz) / texel) * texel
+    let snap_f = focus_x * fx + focus_y * fy + focus_z * fz
 
-    let ex = rx * snap_r + ux * snap_u + fx * (snap_f - 260.0)
-    let ey = uy * snap_u + fy * (snap_f - 260.0) + 18.0
-    let ez = rz * snap_r + uz * snap_u + fz * (snap_f - 260.0)
+    let ex = rx * snap_r + ux * snap_u + fx * (snap_f - 320.0)
+    let ey = uy * snap_u + fy * (snap_f - 320.0)
+    let ez = rz * snap_r + uz * snap_u + fz * (snap_f - 320.0)
 
     let inv_h = 1.0 / half_ext
     let near_l = 10.0
-    let far_l = 560.0
+    let far_l = 760.0
     let inv_d = 1.0 / (far_l - near_l)
 
     let tx = -(rx * ex + rz * ez) * inv_h
@@ -1579,18 +1677,18 @@ fn fire_weapon_3d(mut w: World3D, ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, d
 pub fn surface_h_w(w: World3D, x: f32, z: f32) -> f32 {
     let th = terrain_h_w(w, x, z)
     let h = th
-    if x >= -109.0 && x <= -87.0 && z >= 28.0 && z <= 56.0 {
-        let ch = terrain_h_w(w, -98.0, 42.0) + 1.28
+    if x >= -39221.0 && x <= -39199.0 && z >= 1123.0 && z <= 1151.0 {
+        let ch = terrain_h_w(w, -39210.0, 1137.0) + 1.28
         if ch > h { h = ch }
     }
-    if x >= -66.0 && x <= -30.0 && z >= 59.0 && z <= 85.0 {
-        let jh = terrain_h_w(w, -48.0, 72.0) + 2.15
+    if x >= -35418.0 && x <= -35382.0 && z >= 1787.0 && z <= 1813.0 {
+        let jh = terrain_h_w(w, -35400.0, 1800.0) + 2.15
         if jh > h { h = jh }
     }
-    if x >= -242.0 && x <= -190.0 && z >= 393.0 && z <= 403.0 {
+    if x >= -48245.0 && x <= -47955.0 && z >= 36922.0 && z <= 36936.0 {
         if 3.80 > h { h = 3.80 }
     }
-    if x >= -266.0 && x <= -218.0 && z >= 374.0 && z <= 422.0 {
+    if x >= -48280.0 && x <= -48200.0 && z >= 36895.0 && z <= 36965.0 {
         if 3.00 > h { h = 3.00 }
     }
     h
@@ -1601,13 +1699,17 @@ pub fn surface_h_3d(x: f32, z: f32) -> f32 {
 }
 
 fn clamp_world_pos_w(w: World3D, x: f32, z: f32) -> (f32, f32) {
-    let cz = if z < -945.0 { -945.0 } else if z > 865.0 { 865.0 } else { z }
-    let cx = if x < -468.0 { -468.0 } else if x > 808.0 { 808.0 } else { x }
-    let on_sidon_bridge = cz >= 372.0 && cz <= 424.0 && cx >= -265.0 && cx <= -185.0
+    let min_x = w.dem_x0 + 180.0
+    let max_x = w.dem_x1 - 180.0
+    let min_z = w.dem_z0 + 180.0
+    let max_z = w.dem_z1 - 180.0
+    let cz = if z < min_z { min_z } else if z > max_z { max_z } else { z }
+    let cx = if x < min_x { min_x } else if x > max_x { max_x } else { x }
+    let on_sidon_bridge = cz >= 36895.0 && cz <= 36965.0 && cx >= -48280.0 && cx <= -47950.0
     if !on_sidon_bridge {
         let sdf = coast_sdf_w(w, cx, cz)
-        if sdf < -1.5 {
-            let shore_x = coast_x_w(w, cz) + 2.0
+        if sdf < -2.0 {
+            let shore_x = coast_x_w(w, cz) + 18.0
             if cx < shore_x { cx = shore_x }
         }
     }
@@ -1808,21 +1910,23 @@ fn start_story_mission(mut w: World3D, mission: u32, play_cine: bool) {
     w.story_active = true
     w.wanted = 1u32
     w.core.hp = w.core.max_hp
-    // Place Sami cleanly on open ground near mission start with a ready car!
+    // Place Sami cleanly on open ground near mission start with a ready car (1:1 meters!)
     let (sx, sz, syaw, car_x, car_z): (f32, f32, f32, f32, f32) = match mission {
-        0u32 => (-102.5, 42.0,  1.57, -84.0,  38.0),
-        1u32 => (-88.0,  42.0,  1.57, -82.0,  38.0),
-        2u32 => (-84.0,  34.0,  1.20, -78.0,  30.0),
-        3u32 => (32.0,  -66.0,  1.57,  38.0, -60.0),
-        4u32 => (36.0,  -70.0,  3.14,  42.0, -64.0),
-        5u32 => (290.0,  86.0,  1.20, 286.0,  94.0),
-        6u32 => (568.0, -134.0, 3.14, 562.0, -140.0),
-        7u32 => (-194.0, 392.0, -1.57,-188.0, 388.0),
-        8u32 => (-206.0, 398.0, -1.57,-194.0, 398.0),
-        _    => (-58.0,  56.0,  3.14, -50.0,  54.0),
+        0u32 => (-39214.0, 1137.0,   1.57, -39178.0, 1134.0),
+        1u32 => (-39180.0, 1137.0,   1.57, -39172.0, 1134.0),
+        2u32 => (-39174.0, 1125.0,   1.20, -39166.0, 1120.0),
+        3u32 => (-25888.0, -8970.0,  1.57, -25880.0, -8962.0),
+        4u32 => (-25884.0, -8974.0,  3.14, -25876.0, -8968.0),
+        5u32 => (178.0,    5986.0,   1.20, 184.0,    5994.0),
+        6u32 => (28282.0,  -11805.0, 3.14, 28276.0,  -11812.0),
+        7u32 => (-47960.0, 36929.0, -1.57, -47952.0, 36922.0),
+        8u32 => (-48010.0, 36929.0, -1.57, -47960.0, 36929.0),
+        _    => (-37250.0, 112.0,    3.14, -37242.0, 110.0),
     }
     if mission == 0u32 || play_cine {
         w.active_car = -1
+        stream_local_world(mut w, sx, sz)
+        w.terrain_dirty = true
         let (rsx, rsz, _snx, _snz, _sp) = resolve_circle_obb(w, sx, sz, 0.85)
         w.px = rsx
         w.pz = rsz
@@ -1912,13 +2016,13 @@ fn advance_story_stage(mut w: World3D) {
 fn cutscene_pose(idx: u32, t: f32) -> (f32, f32, f32, f32, f32, f32, u32) {
     let s = t * t * (3.0 - 2.0 * t)
     match idx {
-        0u32 => (-88.0 + 34.0 * s, 15.0 - 4.0 * s, 36.0 + 18.0 * s, -48.0, 9.0, 72.0, 0u32),
-        1u32 => (-72.0 + 18.0 * s, 7.5 + 2.0 * s, 54.0 - 8.0 * s, -58.0, 4.5, 56.0, 0u32),
-        2u32 => (-148.0 + 32.0 * s, 22.0 - 9.0 * s, 16.0 + 42.0 * s, -98.0, 7.0, 42.0, 0u32),
-        3u32 => (510.0 + 72.0 * s, 84.0 - 14.0 * s, -155.0 + 12.0 * s, 572.0, 68.0, -94.0, 0u32),
-        4u32 => (352.0 + 70.0 * s, 24.0 - 4.0 * s, -735.0 - 5.0 * s, 402.0, 14.0, -785.0, 1u32),
-        5u32 => (-192.0 - 34.0 * s, 22.0 - 6.0 * s, 336.0 + 100.0 * s, -242.0, 11.0, 398.0, 2u32),
-        _    => (-112.0 + 24.0 * s, 24.0 + 70.0 * s, 88.0 - 10.0 * s, -58.0, 88.0, 28.0, 1u32),
+        0u32 => (-35440.0 + 34.0 * s, 18.0 - 4.0 * s, 1764.0 + 18.0 * s, -35400.0, 10.0, 1800.0, 0u32),
+        1u32 => (-39218.0 + 18.0 * s, 10.0 + 2.0 * s, 1148.0 - 8.0 * s,  -39180.0, 5.0,  1137.0, 0u32),
+        2u32 => (-39268.0 + 34.0 * s, 22.0 - 9.0 * s, 1110.0 + 42.0 * s, -39210.0, 7.0,  1137.0, 0u32),
+        3u32 => (28220.0 + 72.0 * s,  48.0 - 14.0 * s, -11828.0 + 12.0 * s, 28289.0, 24.0, -11767.0, 0u32),
+        4u32 => (16371.0 + 70.0 * s,  24.0 - 4.0 * s, -71518.0 - 5.0 * s, 16421.0, 14.0, -71568.0, 1u32),
+        5u32 => (-47990.0 - 60.0 * s, 22.0 - 6.0 * s, 36868.0 + 100.0 * s, -48240.0, 11.0, 36929.0, 2u32),
+        _    => (-37304.0 + 24.0 * s, 24.0 + 70.0 * s, 140.0 - 10.0 * s,  -37250.0, 88.0, 80.0, 1u32),
     }
 }
 
@@ -1953,13 +2057,14 @@ pub fn step_world3d(
     let look_z = w.pz
 
     if w.mode == MODE_TITLE {
-        let ang = w.time_s * 0.15 + 2.4
-        w.cam_x = -128.0 + std.f32.cos(ang) * 72.0
-        w.cam_y = 38.0 + std.f32.sin(w.time_s * 0.35) * 7.0
-        w.cam_z = 38.0 + std.f32.sin(ang) * 72.0
-        look_x = -62.0
-        look_y = 20.0
-        look_z = 36.0
+        let ang = w.time_s * 0.14 + 2.55
+        let base_gy = terrain_h_w(w, -39180.0, 1137.0)
+        w.cam_x = -39240.0 + std.f32.cos(ang) * 95.0
+        w.cam_y = base_gy + 46.0 + std.f32.sin(w.time_s * 0.35) * 8.0
+        w.cam_z = 1137.0 + std.f32.sin(ang) * 95.0
+        look_x = -39180.0
+        look_y = base_gy + 12.0
+        look_z = 1137.0
     } else if w.mode == MODE_CUTSCENE {
         if w.story_active {
             w.cs_t += dt / 11.0
@@ -1977,22 +2082,26 @@ pub fn step_world3d(
                 }
             }
             let (cx, cy, cz, lx, ly, lz, preset) = cine_camera_pose(w.cine_scene_id, w.cine_shot, w.cs_t)
+            let cgy = terrain_h_w(w, cx, cz)
+            let lgy = terrain_h_w(w, lx, lz)
             w.cam_x = cx
-            w.cam_y = cy
+            w.cam_y = (if cgy > 0.0 { cgy } else { 0.0 }) + cy
             w.cam_z = cz
             look_x = lx
-            look_y = ly
+            look_y = (if lgy > 0.0 { lgy } else { 0.0 }) + ly
             look_z = lz
             w.time_preset = preset
         } else {
             w.cs_t += dt / 7.5
             if w.cs_t > 1.0 { w.cs_t = 1.0 }
             let (cx, cy, cz, lx, ly, lz, preset) = cutscene_pose(w.cs_index, w.cs_t)
+            let cgy = terrain_h_w(w, cx, cz)
+            let lgy = terrain_h_w(w, lx, lz)
             w.cam_x = cx
-            w.cam_y = cy
+            w.cam_y = (if cgy > 0.0 { cgy } else { 0.0 }) + cy
             w.cam_z = cz
             look_x = lx
-            look_y = ly
+            look_y = (if lgy > 0.0 { lgy } else { 0.0 }) + ly
             look_z = lz
             w.time_preset = preset
         }
@@ -2481,9 +2590,10 @@ pub fn step_world3d(
                         apply_death_respect_loss(mut w.core)
                         w.core.hp = w.core.max_hp
                         w.active_car = -1
-                        w.px = -88.0
-                        w.pz = 42.0
-                        w.py = surface_h_w(w, -88.0, 42.0)
+                        w.px = -39180.0
+                        w.pz = 1137.0
+                        w.py = surface_h_w(w, -39180.0, 1137.0)
+                        w.terrain_dirty = true
                         w.sfx_bits |= 1024u32
                         w.banner_code = 4u32 // WASTED
                     }
@@ -2558,7 +2668,7 @@ pub fn step_world3d(
 
         // Detect seamless Lebanese Region Transitions
         let best_r = w.region_id
-        let best_d = 999999.0
+        let best_d = 1.0e14
         for rid in 0u32..11u32 {
             let rm = region3d_info(rid)
             let dx = w.px - rm.x
@@ -2573,6 +2683,16 @@ pub fn step_world3d(
         }
     }
 
+    // Dynamic Zero-Alloc Streaming & Player-Centered Warped Terrain Trigger across all 194km x 211km of Lebanon!
+    let focus_x = if w.mode == MODE_PLAY { w.px } else { look_x }
+    let focus_z = if w.mode == MODE_PLAY { w.pz } else { look_z }
+    if std.f32.abs(focus_x - w.stream_cx) + std.f32.abs(focus_z - w.stream_cz) > 480.0 {
+        stream_local_world(mut w, focus_x, focus_z)
+    }
+    if std.f32.abs(focus_x - w.terrain_cx) + std.f32.abs(focus_z - w.terrain_cz) > 240.0 {
+        w.terrain_dirty = true
+    }
+
     // Update Explosions
     for i in 0u64..MAX_BLASTS_3D {
         if !w.blasts[i].active { continue }
@@ -2585,19 +2705,16 @@ pub fn step_world3d(
     let shy = if w.shake > 0.01 { std.f32.cos(w.time_s * 54.0) * w.shake } else { 0.0 }
     write_camera_matrices(mut w, w.cam_x + shx, w.cam_y + shy, w.cam_z, look_x, look_y, look_z, aspect)
 
-    // Autonomous Beirut Corniche Traffic (Cars 3 & 4 cruise along Real Raouche Corniche!)
-    for tc in 3u64..5u64 {
-        if w.active_car != tc.to_i32() {
-            let dir = if tc == 3u64 { -1.0 } else { 1.0 }
-            w.cars[tc].speed = 11.5 * dir
-            w.cars[tc].z += w.cars[tc].speed * dt
-            if w.cars[tc].z < 24.0 { w.cars[tc].z = 118.0 }
-            if w.cars[tc].z > 118.0 { w.cars[tc].z = 24.0 }
-            w.cars[tc].x = coast_x_w(w, w.cars[tc].z) + (if tc == 3u64 { 14.0 } else { 19.5 })
-            w.cars[tc].y = terrain_h_w(w, w.cars[tc].x, w.cars[tc].z)
-            w.cars[tc].heading = if dir < 0.0 { 3.1415926 } else { 0.0 }
-            w.cars[tc].wheel_rot += w.cars[tc].speed * dt * 2.4
-        }
+    // Autonomous Beirut Corniche Traffic (Car 4 cruises along Real Raouche Corniche!)
+    if w.active_car != 4 {
+        w.cars[4u64].speed = 12.5
+        w.cars[4u64].z += w.cars[4u64].speed * dt
+        if w.cars[4u64].z < 1020.0 { w.cars[4u64].z = 1260.0 }
+        if w.cars[4u64].z > 1260.0 { w.cars[4u64].z = 1020.0 }
+        w.cars[4u64].x = -39176.0
+        w.cars[4u64].y = terrain_h_w(w, w.cars[4u64].x, w.cars[4u64].z)
+        w.cars[4u64].heading = 0.0
+        w.cars[4u64].wheel_rot += w.cars[4u64].speed * dt * 2.4
     }
 
     // Sun Direction & Time-of-Day Preset
@@ -2611,8 +2728,8 @@ pub fn step_world3d(
     // Compute Dual-Cascade CSM Shadow Matrices IN PURE BLOOD:
     //   Cascade 1 (Far ±165m skyline)   -> uniform_buf[32..48]
     //   Cascade 0 (Near ±30m ultra-crisp) -> uniform_buf[80..96]
-    write_shadow_matrix_at(mut w, 32u64, look_x, look_z, sdx, sdy, sdz, 165.0)
-    write_shadow_matrix_at(mut w, 80u64, look_x, look_z, sdx, sdy, sdz, 30.0)
+    write_shadow_matrix_at(mut w, 32u64, look_x, look_y, look_z, sdx, sdy, sdz, 185.0)
+    write_shadow_matrix_at(mut w, 80u64, look_x, look_y, look_z, sdx, sdy, sdz, 34.0)
 
     // Sun Direction & Time Preset -> uniform_buf[48..52]
     w.uniform_buf[48u64] = sdx
@@ -2656,8 +2773,8 @@ pub fn step_world3d(
     w.uniform_buf[67u64] = wetness
 
     // Viewport / Shadow / Exposure Params -> uniform_buf[68..72]
-    w.uniform_buf[68u64] = 0.5
-    w.uniform_buf[69u64] = 2800.0
+    w.uniform_buf[68u64] = 0.85
+    w.uniform_buf[69u64] = 120000.0
     w.uniform_buf[70u64] = 2048.0
     w.uniform_buf[71u64] = if w.time_preset == 1u32 { 0.96 } else { 1.12 }
 
@@ -2732,33 +2849,33 @@ pub fn step_world3d(
         set_local_light(mut w, 9u64 + ei, lx, ly, lz, 31.0, lg * 1.0, lg * 0.70, lg * 0.32, 1.3)
     }
 
-    if look_x > 420.0 {
-        let by0 = terrain_h_w(w, 572.0, -94.0) + 5.5
+    if std.f32.abs(look_x - 28289.0) < 2500.0 && std.f32.abs(look_z + 11767.0) < 2500.0 {
+        let by0 = terrain_h_w(w, 28289.0, -11767.0) + 6.0
         let bg = 6.2 * (if is_night { 1.15 } else { 0.25 })
-        set_local_light(mut w, 11u64, 554.0, by0, -80.0, 44.0, bg * 1.0, bg * 0.68, bg * 0.28, 1.0)
-        set_local_light(mut w, 12u64, 590.0, by0, -80.0, 44.0, bg * 1.0, bg * 0.68, bg * 0.28, 1.0)
-        set_local_light(mut w, 13u64, 572.0, by0 + 6.0, -112.0, 48.0, bg * 1.0, bg * 0.58, bg * 0.22, 1.0)
-        set_local_light(mut w, 14u64, 624.0, terrain_h_w(w, 624.0, -72.0) + 5.0, -72.0, 38.0, bg * 0.95, bg * 0.62, bg * 0.26, 1.0)
-    } else if look_z > 280.0 {
+        set_local_light(mut w, 11u64, 28270.0, by0, -11750.0, 52.0, bg * 1.0, bg * 0.68, bg * 0.28, 1.0)
+        set_local_light(mut w, 12u64, 28308.0, by0, -11750.0, 52.0, bg * 1.0, bg * 0.68, bg * 0.28, 1.0)
+        set_local_light(mut w, 13u64, 28289.0, by0 + 8.0, -11790.0, 56.0, bg * 1.0, bg * 0.58, bg * 0.22, 1.0)
+        set_local_light(mut w, 14u64, 28325.0, by0 + 4.0, -11740.0, 44.0, bg * 0.95, bg * 0.62, bg * 0.26, 1.0)
+    } else if std.f32.abs(look_x + 48100.0) < 2500.0 && std.f32.abs(look_z - 36929.0) < 2500.0 {
         let sg = 5.4 * night_m
-        set_local_light(mut w, 11u64, -236.0, 8.5, 392.0, 42.0, sg * 1.0, sg * 0.60, sg * 0.20, 1.2)
-        set_local_light(mut w, 12u64, -248.0, 10.0, 406.0, 42.0, sg * 1.0, sg * 0.64, sg * 0.24, 1.2)
-        set_local_light(mut w, 13u64, -214.0, 6.5, 398.0, 36.0, sg * 0.40, sg * 0.78, sg * 1.0, 1.2)
-        set_local_light(mut w, 14u64, -196.0, 7.0, 384.0, 36.0, sg * 1.0, sg * 0.68, sg * 0.28, 1.2)
-    } else if look_z < -20.0 {
-        let jg = 5.4 * night_m
-        let jz = look_z
-        let jx = coast_x_w(w, jz) + 18.0
-        set_local_light(mut w, 11u64, jx, terrain_h_w(w, jx, jz - 14.0) + 7.0, jz - 14.0, 36.0, jg * 0.22, jg * 0.85, jg * 1.0, 1.4)
-        set_local_light(mut w, 12u64, jx, terrain_h_w(w, jx, jz + 14.0) + 7.0, jz + 14.0, 36.0, jg * 1.0, jg * 0.22, jg * 0.62, 1.4)
-        set_local_light(mut w, 13u64, jx + 18.0, terrain_h_w(w, jx + 18.0, jz) + 11.0, jz, 40.0, jg * 1.0, jg * 0.72, jg * 0.24, 1.3)
-        set_local_light(mut w, 14u64, jx - 6.0, terrain_h_w(w, jx - 6.0, jz) + 5.5, jz, 32.0, jg * 0.35, jg * 0.90, jg * 0.85, 1.3)
-    } else {
+        set_local_light(mut w, 11u64, -48230.0, 8.5, 36924.0, 48.0, sg * 1.0, sg * 0.60, sg * 0.20, 1.2)
+        set_local_light(mut w, 12u64, -48248.0, 10.0, 36936.0, 48.0, sg * 1.0, sg * 0.64, sg * 0.24, 1.2)
+        set_local_light(mut w, 13u64, -48100.0, 6.5, 36929.0, 42.0, sg * 0.40, sg * 0.78, sg * 1.0, 1.2)
+        set_local_light(mut w, 14u64, -47965.0, 7.0, 36929.0, 42.0, sg * 1.0, sg * 0.68, sg * 0.28, 1.2)
+    } else if std.f32.abs(look_x + 39180.0) < 2500.0 && std.f32.abs(look_z - 1137.0) < 2500.0 {
         let ng = 5.2 * night_m
-        set_local_light(mut w, 11u64, -98.0, terrain_h_w(w, -98.0, 42.0) + 6.5, 42.0, 38.0, ng * 1.0, ng * 0.58, ng * 0.18, 1.3)
-        set_local_light(mut w, 12u64, -74.0, terrain_h_w(w, -74.0, 52.0) + 8.5, 52.0, 38.0, ng * 1.0, ng * 0.20, ng * 0.48, 1.4)
-        set_local_light(mut w, 13u64, -76.0, terrain_h_w(w, -76.0, 18.0) + 12.0, 18.0, 44.0, ng * 0.22, ng * 0.78, ng * 1.0, 1.3)
-        set_local_light(mut w, 14u64, -58.0, terrain_h_w(w, -58.0, 28.0) + 22.0, 28.0, 54.0, ng * 1.15, ng * 0.18, ng * 0.28, 1.3)
+        set_local_light(mut w, 11u64, -39210.0, terrain_h_w(w, -39210.0, 1137.0) + 6.5, 1137.0, 42.0, ng * 1.0, ng * 0.58, ng * 0.18, 1.3)
+        set_local_light(mut w, 12u64, -39148.0, terrain_h_w(w, -39148.0, 1122.0) + 8.5, 1122.0, 42.0, ng * 1.0, ng * 0.20, ng * 0.48, 1.4)
+        set_local_light(mut w, 13u64, -39146.0, terrain_h_w(w, -39146.0, 1162.0) + 12.0, 1162.0, 48.0, ng * 0.22, ng * 0.78, ng * 1.0, 1.3)
+        set_local_light(mut w, 14u64, -37250.0, terrain_h_w(w, -37250.0, 80.0) + 24.0, 80.0, 62.0, ng * 1.15, ng * 0.18, ng * 0.28, 1.3)
+    } else {
+        let jg = 5.0 * night_m
+        let jx = look_x
+        let jz = look_z
+        set_local_light(mut w, 11u64, jx - 14.0, terrain_h_w(w, jx - 14.0, jz - 14.0) + 7.0, jz - 14.0, 40.0, jg * 0.22, jg * 0.85, jg * 1.0, 1.4)
+        set_local_light(mut w, 12u64, jx + 14.0, terrain_h_w(w, jx + 14.0, jz + 14.0) + 7.0, jz + 14.0, 40.0, jg * 1.0, jg * 0.22, jg * 0.62, 1.4)
+        set_local_light(mut w, 13u64, jx + 18.0, terrain_h_w(w, jx + 18.0, jz) + 11.0, jz, 44.0, jg * 1.0, jg * 0.72, jg * 0.24, 1.3)
+        set_local_light(mut w, 14u64, jx - 12.0, terrain_h_w(w, jx - 12.0, jz) + 6.5, jz, 36.0, jg * 0.35, jg * 0.90, jg * 0.85, 1.3)
     }
 
     // Light 15: Secondary Nearby Vehicle Headlight / Ferrari Accent Glow
@@ -2797,20 +2914,23 @@ pub fn step_world3d(
         let dz = iz - w.cam_z
         let d2 = dx * dx + dy * dy + dz * dz
 
-        let max_d = if mid == MESH_BENCH || mid == MESH_ROAD_BARRIER || mid == MESH_CAFE_SET || mid == MESH_STREET_LAMP {
-            340.0
+        let is_lm = mid >= MESH_LM_MANARA && mid <= MESH_LM_TYRE
+        let max_d = if is_lm {
+            18000.0
+        } else if mid == MESH_BENCH || mid == MESH_ROAD_BARRIER || mid == MESH_CAFE_SET || mid == MESH_STREET_LAMP {
+            420.0
         } else if mid == MESH_COASTAL_TREE || mid == MESH_CEDAR_TREE || mid == MESH_PALM_CANOPY {
-            580.0
+            1200.0
         } else if mid == MESH_ROAD_DECK {
-            780.0
+            4200.0
         } else {
-            1450.0
+            4800.0
         }
         if d2 > max_d * max_d { continue }
 
         let mxy = if sx > sy { sx } else { sy }
         let mxyz = if mxy > sz { mxy } else { sz }
-        let rad = mxyz * 0.85 + 10.0
+        let rad = if is_lm { 240.0 } else { mxyz * 0.85 + 12.0 }
         let near_r = 68.0 + rad
         if d2 > near_r * near_r {
             let fwd = dx * cfx + dy * cfy + dz * cfz
@@ -2830,14 +2950,18 @@ pub fn step_world3d(
     }
     w.inst_count = vis_count.to_u32()
 
-    let u_cab = (std.f32.sin(w.time_s * 0.38) + 1.0) * 0.5
-    let cab_x = 38.0 + 34.0 * u_cab
-    let cab_z = -66.0 + 4.0 * u_cab
-    let cab_y = terrain_h_w(w, cab_x, cab_z) + 14.0 + u_cab * 6.0
-    push_dyn(mut w, cab_x, cab_y, cab_z, 0.0, 4.4, 3.2, 3.2, MAT_EMISSIVE, 1.0, 0.20, 0.30, 3.0)
+    if std.f32.abs(w.cam_x + 24500.0) < 4000.0 && std.f32.abs(w.cam_z + 8900.0) < 4000.0 {
+        let u_cab = (std.f32.sin(w.time_s * 0.18) + 1.0) * 0.5
+        let cab_x = -25888.0 + 2786.0 * u_cab
+        let cab_z = -8970.0 + 164.0 * u_cab
+        let cab_y = terrain_h_w(w, cab_x, cab_z) + 22.0 + u_cab * 12.0
+        push_dyn(mut w, cab_x, cab_y, cab_z, 0.0, 4.4, 3.2, 3.2, MAT_EMISSIVE, 1.0, 0.20, 0.30, 3.0)
+    }
 
-    let ey = terrain_h_w(w, -58.0, 28.0)
-    push_dyn(mut w, -58.0, ey + 145.0, 28.0, w.time_s * 0.85, 6.0, 4.0, 75.0, MAT_EMISSIVE, 1.0, 0.14, 0.30, 2.2)
+    if std.f32.abs(w.cam_x + 37250.0) < 6000.0 && std.f32.abs(w.cam_z - 80.0) < 6000.0 {
+        let ey = terrain_h_w(w, -37250.0, 80.0)
+        push_dyn(mut w, -37250.0, ey + 145.0, 80.0, w.time_s * 0.85, 6.0, 4.0, 75.0, MAT_EMISSIVE, 1.0, 0.14, 0.30, 2.2)
+    }
 
     // All 15 Vehicles
     for ci in 0u64..MAX_CARS_3D {
@@ -2862,20 +2986,30 @@ pub fn step_world3d(
         pack_character_3d(mut w, MESH_LEB_MAN, w.wx, w.wy, w.wz, w.wyaw, w.walk_speed * 0.9, 1.5, if is_tony { 0.28 } else { 0.18 }, if is_tony { 0.34 } else { 0.24 }, 0.24, 1.00, false, in_combat && w_aim > 0.1, w_aim, 0.0)
     }
 
-    let cafe_y = terrain_h_w(w, -98.0, 42.0) + 1.28
-    pack_character_3d(mut w, MESH_LEB_MAN,   -100.5, cafe_y, 40.8, -1.57, 0.0, 0.4, 0.95, 0.94, 0.90, 0.98, false, false, 0.0, 0.0)
-    pack_character_3d(mut w, MESH_LEB_WOMAN, -101.2, cafe_y, 43.6, -1.95, 0.0, 1.2, 0.66, 0.16, 0.26, 0.98, false, false, 0.0, 0.0)
-    if w.story_active && w.story_mission == 0u32 {
-        pack_character_3d(mut w, MESH_LEB_SUIT, -103.0, cafe_y, 38.4, 0.70, 0.0, 2.0, 0.94, 0.88, 0.74, 1.02, false, false, 0.0, 0.0)
+    let cafe_y = terrain_h_w(w, -39210.0, 1137.0) + 1.28
+    if std.f32.abs(w.cam_x + 39210.0) < 250.0 && std.f32.abs(w.cam_z - 1137.0) < 250.0 {
+        pack_character_3d(mut w, MESH_LEB_MAN,   -39212.5, cafe_y, 1135.8, -1.57, 0.0, 0.4, 0.95, 0.94, 0.90, 0.98, false, false, 0.0, 0.0)
+        pack_character_3d(mut w, MESH_LEB_WOMAN, -39213.2, cafe_y, 1138.6, -1.95, 0.0, 1.2, 0.66, 0.16, 0.26, 0.98, false, false, 0.0, 0.0)
+        if w.story_active && w.story_mission == 0u32 {
+            pack_character_3d(mut w, MESH_LEB_SUIT, -39215.0, cafe_y, 1133.4, 0.70, 0.0, 2.0, 0.94, 0.88, 0.74, 1.02, false, false, 0.0, 0.0)
+        }
     }
-    pack_character_3d(mut w, MESH_LEB_MAN,   18.0,  terrain_h_w(w, 18.0, -32.0), -32.0, 0.0, 0.0, 0.8, 0.14, 0.24, 0.42, 1.02, false, false, 0.0, 0.0)
-    pack_character_3d(mut w, MESH_LEB_SUIT,  34.0,  terrain_h_w(w, 34.0, -66.0), -66.0, -1.57, 0.0, 1.6, 0.14, 0.20, 0.36, 1.00, false, false, 0.0, 0.0)
-    pack_character_3d(mut w, MESH_LEB_WOMAN, 293.0, terrain_h_w(w, 293.0, 83.0),  83.0, -1.57, 0.0, 0.9, 0.66, 0.16, 0.26, 0.98, false, false, 0.0, 0.0)
-    pack_character_3d(mut w, MESH_LEB_MAN,  -205.5, 3.8, 397.2, 1.57, 0.0, 0.5, 0.95, 0.94, 0.90, 0.98, false, false, 0.0, 0.0)
-    pack_character_3d(mut w, MESH_LEB_MAN,  -207.0, 3.8, 399.4, 1.40, 0.0, 1.1, 0.14, 0.24, 0.42, 1.02, false, false, 0.0, 0.0)
-    pack_character_3d(mut w, MESH_LEB_SUIT, -232.0, 3.8, 398.0, 1.57, 0.0, 2.2, 0.14, 0.20, 0.36, 1.00, false, false, 0.0, 0.0)
+    if std.f32.abs(w.cam_x + 28600.0) < 250.0 && std.f32.abs(w.cam_z + 3200.0) < 250.0 {
+        pack_character_3d(mut w, MESH_LEB_MAN, -28600.0, terrain_h_w(w, -28600.0, -3200.0), -3200.0, 0.0, 0.0, 0.8, 0.14, 0.24, 0.42, 1.02, false, false, 0.0, 0.0)
+    }
+    if std.f32.abs(w.cam_x + 25888.0) < 250.0 && std.f32.abs(w.cam_z + 8970.0) < 250.0 {
+        pack_character_3d(mut w, MESH_LEB_SUIT, -25888.0, terrain_h_w(w, -25888.0, -8970.0), -8970.0, -1.57, 0.0, 1.6, 0.14, 0.20, 0.36, 1.00, false, false, 0.0, 0.0)
+    }
+    if std.f32.abs(w.cam_x - 178.0) < 250.0 && std.f32.abs(w.cam_z - 5986.0) < 250.0 {
+        pack_character_3d(mut w, MESH_LEB_WOMAN, 178.0, terrain_h_w(w, 178.0, 5986.0), 5986.0, -1.57, 0.0, 0.9, 0.66, 0.16, 0.26, 0.98, false, false, 0.0, 0.0)
+    }
+    if std.f32.abs(w.cam_x + 48100.0) < 350.0 && std.f32.abs(w.cam_z - 36929.0) < 350.0 {
+        pack_character_3d(mut w, MESH_LEB_MAN,  -48009.5, 3.8, 36928.2, 1.57, 0.0, 0.5, 0.95, 0.94, 0.90, 0.98, false, false, 0.0, 0.0)
+        pack_character_3d(mut w, MESH_LEB_MAN,  -48011.0, 3.8, 36930.4, 1.40, 0.0, 1.1, 0.14, 0.24, 0.42, 1.02, false, false, 0.0, 0.0)
+        pack_character_3d(mut w, MESH_LEB_SUIT, -48215.0, 3.8, 36929.0, 1.57, 0.0, 2.2, 0.14, 0.20, 0.36, 1.00, false, false, 0.0, 0.0)
+    }
     if w.story_active && w.story_mission == 9u32 && w.story_stage == 0u32 {
-        pack_character_3d(mut w, MESH_LEB_SUIT, -58.0, terrain_h_w(w, -58.0, 47.5), 47.5, 0.0, 0.0, 0.0, 0.97, 0.95, 0.91, 1.05, false, false, 0.0, 0.0)
+        pack_character_3d(mut w, MESH_LEB_SUIT, -37250.0, terrain_h_w(w, -37250.0, 108.0), 108.0, 0.0, 0.0, 0.0, 0.97, 0.95, 0.91, 1.05, false, false, 0.0, 0.0)
     }
 
     for ci in 0u32..18u32 {
@@ -2995,10 +3129,10 @@ pub fn step_world3d(
     for pi in 0u32..16u32 {
         let pf = pi.to_f32()
         let dir = if (pi % 2u32) == 0u32 { 1.0 } else { -1.0 }
-        let raw_z = 22.0 + pf * 6.0 + w.time_s * 1.9 * dir
-        let span = 96.0
-        let cz = 22.0 + (raw_z - 22.0) - std.f32.floor((raw_z - 22.0) / span) * span
-        let cx = coast_x_w(w, cz) + 9.5 + ((pi * 3u32) % 5u32).to_f32() * 1.2
+        let raw_z = 1070.0 + pf * 8.0 + w.time_s * 1.9 * dir
+        let span = 128.0
+        let cz = 1070.0 + (raw_z - 1070.0) - std.f32.floor((raw_z - 1070.0) / span) * span
+        let cx = -39188.0 + ((pi * 3u32) % 5u32).to_f32() * 1.2
         let ddx = cx - w.cam_x
         let ddz = cz - w.cam_z
         if ddx * ddx + ddz * ddz < 155.0 * 155.0 {
@@ -3036,7 +3170,7 @@ pub fn step_world3d(
         w.mesh_counts[clamped] += 1u32
     }
     let acc = 0u32
-    let cursors: [u32; 23] = [0u32; 23]
+    let cursors: [u32; 35] = [0u32; 35]
     for m in 0u64..NUM_MESHES {
         w.mesh_offsets[m] = acc
         cursors[m] = acc
@@ -3057,34 +3191,32 @@ pub fn step_world3d(
 fn civilian_pos_3d(w: World3D, idx: u32, t: f32) -> (f32, f32, f32, f32, u32) {
     let idf = idx.to_f32()
     if idx < 10u32 {
-        let base_z = 26.0 + idf * 8.8
+        let base_z = 1075.0 + idf * 12.0
         let amp = 8.0 + (idx % 3u32).to_f32() * 3.0
         let phase = t * (0.20 + (idx % 4u32).to_f32() * 0.03) + idf * 1.37
         let cz = base_z + std.f32.sin(phase) * amp
         let vz = std.f32.cos(phase) * amp * (0.20 + (idx % 4u32).to_f32() * 0.03)
-        let lane: f32 = if (idx % 2u32) == 0u32 { 11.0 } else { 15.5 }
-        let cx = coast_x_w(w, cz) + lane
+        let lane: f32 = if (idx % 2u32) == 0u32 { -39190.0 } else { -39185.0 }
         let yaw: f32 = if vz >= 0.0 { 0.0 } else { 3.14159 }
         let mesh = if (idx % 3u32) == 1u32 { MESH_LEB_WOMAN } else if (idx % 5u32) == 0u32 { MESH_LEB_SUIT } else { MESH_LEB_MAN }
-        (cx, cz, yaw, std.f32.abs(vz) + 0.8, mesh)
+        (lane, cz, yaw, std.f32.abs(vz) + 0.8, mesh)
     } else if idx < 14u32 {
         let j = (idx - 10u32).to_f32()
-        let base_z = -74.0 + j * 8.0
+        let base_z = -8990.0 + j * 12.0
         let phase = t * 0.24 + j * 1.7
         let cz = base_z + std.f32.sin(phase) * 7.0
         let vz = std.f32.cos(phase) * 1.7
-        let cx = coast_x_w(w, cz) + 9.5 + (idx % 2u32).to_f32() * 3.5
+        let cx = -25894.0 + (idx % 2u32).to_f32() * 3.5
         let yaw: f32 = if vz >= 0.0 { 0.0 } else { 3.14159 }
         let mesh = if (idx % 2u32) == 0u32 { MESH_LEB_WOMAN } else { MESH_LEB_SUIT }
         (cx, cz, yaw, std.f32.abs(vz) + 0.7, mesh)
     } else {
         let s = (idx - 14u32).to_f32()
-        let base_z: f32 = if idx < 16u32 { 386.0 + s * 14.0 } else { 32.0 + (s - 2.0) * 18.0 }
+        let base_z: f32 = if idx < 16u32 { 36915.0 + s * 14.0 } else { 1120.0 + (s - 2.0) * 18.0 }
         let phase = t * 0.22 + s * 2.1
         let cz = base_z + std.f32.sin(phase) * 8.0
         let vz = std.f32.cos(phase) * 1.8
-        let off_x: f32 = if idx < 16u32 { 13.0 } else { 32.0 }
-        let cx = coast_x_w(w, cz) + off_x
+        let cx: f32 = if idx < 16u32 { -47965.0 } else { -39162.0 }
         let yaw: f32 = if vz >= 0.0 { 0.0 } else { 3.14159 }
         let mesh = if (idx % 2u32) == 0u32 { MESH_LEB_MAN } else { MESH_LEB_WOMAN }
         (cx, cz, yaw, std.f32.abs(vz) + 0.6, mesh)
@@ -3095,29 +3227,29 @@ fn find_nearby_talk_npc(w: World3D) -> i32 {
     if w.active_car >= 0 { return 0 }
     let best_id: i32 = 0
     let best_d2: f32 = 90.25
-    let df1 = (w.px + 100.5) * (w.px + 100.5) + (w.pz - 40.8) * (w.pz - 40.8)
+    let df1 = (w.px + 39212.5) * (w.px + 39212.5) + (w.pz - 1135.8) * (w.pz - 1135.8)
     if df1 < best_d2 { best_d2 = df1; best_id = 1 }
-    let df2 = (w.px + 205.5) * (w.px + 205.5) + (w.pz - 397.2) * (w.pz - 397.2)
+    let df2 = (w.px + 48009.5) * (w.px + 48009.5) + (w.pz - 36928.2) * (w.pz - 36928.2)
     if df2 < best_d2 { best_d2 = df2; best_id = 1 }
-    let dn1 = (w.px + 101.2) * (w.px + 101.2) + (w.pz - 43.6) * (w.pz - 43.6)
+    let dn1 = (w.px + 39213.2) * (w.px + 39213.2) + (w.pz - 1138.6) * (w.pz - 1138.6)
     if dn1 < best_d2 { best_d2 = dn1; best_id = 2 }
-    let dn2 = (w.px - 293.0) * (w.px - 293.0) + (w.pz - 83.0) * (w.pz - 83.0)
+    let dn2 = (w.px - 178.0) * (w.px - 178.0) + (w.pz - 5986.0) * (w.pz - 5986.0)
     if dn2 < best_d2 { best_d2 = dn2; best_id = 2 }
     if w.story_active && w.story_mission == 0u32 {
-        let dg1 = (w.px + 103.0) * (w.px + 103.0) + (w.pz - 38.4) * (w.pz - 38.4)
+        let dg1 = (w.px + 39215.0) * (w.px + 39215.0) + (w.pz - 1133.4) * (w.pz - 1133.4)
         if dg1 < best_d2 { best_d2 = dg1; best_id = 3 }
     }
     if w.story_active && w.story_mission == 9u32 && w.story_stage == 0u32 {
-        let dg2 = (w.px + 58.0) * (w.px + 58.0) + (w.pz - 47.5) * (w.pz - 47.5)
+        let dg2 = (w.px + 37250.0) * (w.px + 37250.0) + (w.pz - 108.0) * (w.pz - 108.0)
         if dg2 < best_d2 { best_d2 = dg2; best_id = 3 }
     }
-    let dt1 = (w.px - 18.0) * (w.px - 18.0) + (w.pz + 32.0) * (w.pz + 32.0)
+    let dt1 = (w.px + 28600.0) * (w.px + 28600.0) + (w.pz + 3200.0) * (w.pz + 3200.0)
     if dt1 < best_d2 { best_d2 = dt1; best_id = 4 }
-    let dt2 = (w.px + 207.0) * (w.px + 207.0) + (w.pz - 399.4) * (w.pz - 399.4)
+    let dt2 = (w.px + 48011.0) * (w.px + 48011.0) + (w.pz - 36930.4) * (w.pz - 36930.4)
     if dt2 < best_d2 { best_d2 = dt2; best_id = 4 }
-    let dk1 = (w.px - 34.0) * (w.px - 34.0) + (w.pz + 66.0) * (w.pz + 66.0)
+    let dk1 = (w.px + 25888.0) * (w.px + 25888.0) + (w.pz + 8970.0) * (w.pz + 8970.0)
     if dk1 < best_d2 { best_d2 = dk1; best_id = 5 }
-    let dk2 = (w.px + 232.0) * (w.px + 232.0) + (w.pz - 398.0) * (w.pz - 398.0)
+    let dk2 = (w.px + 48215.0) * (w.px + 48215.0) + (w.pz - 36929.0) * (w.pz - 36929.0)
     if dk2 < best_d2 { best_d2 = dk2; best_id = 5 }
     if best_id > 0 { return best_id }
 
@@ -3130,33 +3262,55 @@ fn find_nearby_talk_npc(w: World3D) -> i32 {
     best_id
 }
 
-/// Generates high-res 144x192 REAL NASA SRTM 30m Lebanon Terrain Mesh (x,y,z, nx,ny,nz, r,g,b = 9 floats/vert)
-pub fn build_terrain_mesh_w(w: World3D, mut out: [f32]) -> u32 {
+fn warp_axis(center: f32, u: f32, min_v: f32, max_v: f32) -> f32 {
+    // Non-linear cubic player-centered warp: ~33m detail near player expanding smoothly out to +-95km mountains!
+    let v = center + 2400.0 * u + 92600.0 * u * u * u
+    if v < min_v { min_v } else if v > max_v { max_v } else { v }
+}
+
+/// Generates dynamic 144x144 player-centered non-linear warped 1:1 Lebanon Terrain Mesh
+/// spanning ALL 194km x 211km of Lebanon with ~33m detail near player and 3,025m Mount Lebanon horizon!
+pub fn build_terrain_mesh_w(mut w: World3D, mut out: [f32]) -> u32 {
     let gx: u32 = 144u32
-    let gz: u32 = 192u32
+    let gz: u32 = 144u32
+    let cx = if w.mode == MODE_PLAY { w.px } else { w.cam_x }
+    let cz = if w.mode == MODE_PLAY { w.pz } else { w.cam_z }
+    w.terrain_cx = cx
+    w.terrain_cz = cz
+    w.terrain_dirty = false
+
     let x0 = w.dem_x0
     let x1 = w.dem_x1
     let z0 = w.dem_z0
     let z1 = w.dem_z1
-    let dx = (x1 - x0) / gx.to_f32()
-    let dz = (z1 - z0) / gz.to_f32()
+    let inv_gx = 2.0 / gx.to_f32()
+    let inv_gz = 2.0 / gz.to_f32()
 
     let cursor = 0u64
     let max_f = out.len()
     for iz in 0u32..gz {
+        let vz0 = -1.0 + iz.to_f32() * inv_gz
+        let vz1 = -1.0 + (iz + 1u32).to_f32() * inv_gz
+        let az = warp_axis(cz, vz0, z0, z1)
+        let bz = warp_axis(cz, vz1, z0, z1)
+        let dz = bz - az
+        if dz < 0.5 { continue }
+
         for ix in 0u32..gx {
             if cursor + 54u64 > max_f { return (cursor / 9u64).to_u32() }
-            let ax = x0 + ix.to_f32() * dx
-            let az = z0 + iz.to_f32() * dz
-            let bx = ax + dx
-            let bz = az + dz
+            let ux0 = -1.0 + ix.to_f32() * inv_gx
+            let ux1 = -1.0 + (ix + 1u32).to_f32() * inv_gx
+            let ax = warp_axis(cx, ux0, x0, x1)
+            let bx = warp_axis(cx, ux1, x0, x1)
+            let dx = bx - ax
+            if dx < 0.5 { continue }
 
             let h00 = terrain_h_w(w, ax, az)
             let h10 = terrain_h_w(w, bx, az)
             let h01 = terrain_h_w(w, ax, bz)
             let h11 = terrain_h_w(w, bx, bz)
 
-            if h00 < -0.55 && h10 < -0.55 && h01 < -0.55 && h11 < -0.55 { continue }
+            if h00 < -2.5 && h10 < -2.5 && h01 < -2.5 && h11 < -2.5 { continue }
 
             let mx = (ax + bx) * 0.5
             let mz = (az + bz) * 0.5
@@ -3169,8 +3323,8 @@ pub fn build_terrain_mesh_w(w: World3D, mut out: [f32]) -> u32 {
 
             let sdf = coast_sdf_w(w, mx, mz)
             let em = real_elev_m_w(w, mx, mz)
-            let in_bekaa = mx > 250.0 && mx < 640.0 && em < 1320.0 && em > 720.0
-            let (cr, cg, cb): (f32, f32, f32) = if sdf < 6.0 && em < 45.0 {
+            let in_bekaa = mx > -5000.0 && mx < 45000.0 && em < 1320.0 && em > 720.0
+            let (cr, cg, cb): (f32, f32, f32) = if sdf < 45.0 && em < 45.0 {
                 (0.78, 0.67, 0.50)
             } else if em > 2250.0 {
                 (0.90, 0.93, 0.97)
@@ -3180,7 +3334,7 @@ pub fn build_terrain_mesh_w(w: World3D, mut out: [f32]) -> u32 {
                 (0.58, 0.41, 0.27)
             } else if em > 950.0 {
                 (0.18, 0.32, 0.20)
-            } else if sdf < 38.0 && em < 220.0 {
+            } else if sdf < 400.0 && em < 220.0 {
                 (0.36, 0.35, 0.36)
             } else {
                 (0.28, 0.37, 0.23)
@@ -3208,7 +3362,7 @@ pub fn build_terrain_mesh_w(w: World3D, mut out: [f32]) -> u32 {
 
 pub fn build_terrain_mesh_3d(mut out: [f32]) -> u32 {
     let dummy = World3D.new()
-    build_terrain_mesh_w(dummy, mut out)
+    build_terrain_mesh_w(mut dummy, mut out)
 }
 
 /// Handles discrete UI / gameplay commands from the thin WebGPU host.
@@ -3287,22 +3441,7 @@ pub fn apply_world3d_action(mut w: World3D, cmd: u32, arg: i32) -> i32 {
         5u32 => {
             let rid = if arg >= 0 && arg < 11 { arg.to_u32() } else { 0u32 }
             let rm = region3d_info(rid)
-            let (cx0, cz0) = clamp_world_pos_w(w, rm.x + 8.0, rm.z + 10.0)
-            let (tx, tz, _nx, _nz, _p) = resolve_circle_obb(w, cx0, cz0, 1.5)
-            let ty = surface_h_w(w, tx, tz)
-            w.px = tx
-            w.py = ty
-            w.pz = tz
-            w.wx = tx + 4.0
-            w.wz = tz + 3.5
-            w.wy = surface_h_w(w, w.wx, w.wz)
-            if w.active_car >= 0 {
-                let ci = w.active_car.to_u64()
-                w.cars[ci].x = tx
-                w.cars[ci].y = ty
-                w.cars[ci].z = tz
-                w.cars[ci].speed = 0.0
-            }
+            let _ = teleport_world_3d(mut w, rm.x + 8.0, rm.z + 10.0)
             w.region_id = rid
             w.obj_x = rm.x
             w.obj_z = rm.z
@@ -3390,23 +3529,7 @@ pub fn apply_world3d_action(mut w: World3D, cmd: u32, arg: i32) -> i32 {
         15u32 => {
             if w.story_active && w.story_mission < 10u32 {
                 let sp = story_stage_spec(w.story_mission, w.story_stage)
-                let (tx, tz, _nx, _nz, _p) = resolve_circle_obb(w, sp.x - 1.5, sp.z + 2.0, 1.5)
-                let ty = surface_h_w(w, tx, tz)
-                w.px = tx
-                w.py = ty
-                w.pz = tz
-                w.wx = tx - 2.2
-                w.wz = tz + 1.8
-                w.wy = surface_h_w(w, w.wx, w.wz)
-                if w.active_car >= 0 {
-                    let ci = w.active_car.to_u64()
-                    w.cars[ci].x = tx
-                    w.cars[ci].y = terrain_h_w(w, tx, tz)
-                    w.cars[ci].z = tz
-                    w.cars[ci].vx = 0.0
-                    w.cars[ci].vz = 0.0
-                    w.cars[ci].speed = 0.0
-                }
+                let _ = teleport_world_3d(mut w, sp.x - 1.5, sp.z + 2.0)
                 if sp.kind == OBJ_TALK || sp.kind == OBJ_INVESTIGATE {
                     w.interact_prompt = if sp.prompt_kind > 0u32 { sp.prompt_kind } else { 1u32 }
                 }
@@ -3459,7 +3582,7 @@ pub fn read_world3d_stat(mut w: World3D, field: u32) -> i32 {
         8u32  => w.mode.to_i32(),
         9u32  => if w.active_car >= 0 { 1 } else { 0 },
         10u32 => if w.active_car >= 0 { w.cars[w.active_car.to_u64()].kind.to_i32() } else { -1 },
-        11u32 => if w.active_car >= 0 { (std.f32.abs(w.cars[w.active_car.to_u64()].speed) * 3.2).to_i32() } else { 0 },
+        11u32 => if w.active_car >= 0 { (std.f32.abs(w.cars[w.active_car.to_u64()].speed) * 3.6).to_i32() } else { 0 },
         12u32 => match w.core.operator { .Tony => 0, .Ali => 1 },
         13u32 => w.time_preset.to_i32(),
         14u32 => w.cs_index.to_i32(),
@@ -3510,6 +3633,7 @@ pub fn read_world3d_stat(mut w: World3D, field: u32) -> i32 {
         42u32 => w.collider_count.to_i32(),
         43u32 => w.crash_count.to_i32(),
         44u32 => find_nearby_talk_npc(w),
+        45u32 => real_elev_m_w(w, w.px, w.pz).to_i32(),
         _     => 0,
     }
 }

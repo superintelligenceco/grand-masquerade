@@ -37,8 +37,8 @@ fn post_vs(@builtin(vertex_index) vid: u32) -> PostOut {
 }
 
 fn linearize_depth(d: f32) -> f32 {
-  let near_p = 0.5;
-  let far_p = 2800.0;
+  let near_p = 0.85;
+  let far_p = 120000.0;
   return (near_p * far_p) / max(far_p - d * (far_p - near_p), 0.0001);
 }
 
@@ -53,7 +53,7 @@ fn ao_extract_fs(in: PostOut) -> @location(0) vec4f {
   let dims = vec2f(textureDimensions(depth_tex));
   let px = clamp(vec2i(in.uv * dims), vec2i(0), vec2i(dims) - vec2i(1));
   let d0 = textureLoad(depth_tex, px, 0);
-  if (d0 >= 0.9993) {
+  if (d0 >= 0.99998) {
     return vec4f(1.0, 1.0, 1.0, 1.0);
   }
   let z0 = linearize_depth(d0);
