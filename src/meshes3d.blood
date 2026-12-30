@@ -34,6 +34,15 @@ pub const MESH_LEBANON_VILLA: u32 = 19u32
 pub const MESH_ROMAN_TEMPLE: u32 = 20u32
 pub const MESH_LEB_WOMAN: u32    = 21u32
 pub const MESH_LEB_SUIT: u32     = 22u32
+pub const MESH_LM_MANARA: u32    = 23u32
+pub const MESH_LM_TERRACES: u32  = 24u32
+pub const MESH_LM_AUB: u32       = 25u32
+pub const MESH_LM_ALAMIN: u32    = 26u32
+pub const MESH_LM_HARISSA: u32   = 27u32
+pub const MESH_LM_CASINO: u32    = 28u32
+pub const MESH_LM_BAALBEK: u32   = 29u32
+pub const MESH_LM_TRIPOLI: u32   = 30u32
+pub const MESH_LM_SIDON: u32     = 31u32
 pub const NUM_MESHES: u64        = 23u64
 
 const PI_M: f32 = 3.14159265

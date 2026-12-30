@@ -1,0 +1,119 @@
+{
+  "source": "/home/opc/Games/wip-lebanon-fully-mapped",
+  "format": "LBM1",
+  "grid": [
+    256,
+    256
+  ],
+  "bounds": {
+    "x0": -480.0,
+    "x1": 820.0,
+    "z0": -960.0,
+    "z1": 880.0
+  },
+  "roads": 560,
+  "buildings": 165,
+  "landmarks": [
+    {
+      "file": "lm_manara.bmesh",
+      "source": "lmfaces_manara.bin",
+      "verts": 3384,
+      "tris": 1990,
+      "bytes": 66108
+    },
+    {
+      "file": "lm_terraces.bmesh",
+      "source": "lmfaces_beirut_terraces.bin",
+      "verts": 1478,
+      "tris": 842,
+      "bytes": 28724
+    },
+    {
+      "file": "lm_aub.bmesh",
+      "source": "lmfaces_aub_college_hall.bin",
+      "verts": 923,
+      "tris": 500,
+      "bytes": 17792
+    },
+    {
+      "file": "lm_alamin.bmesh",
+      "source": "lmfaces_alamin.bin",
+      "verts": 19730,
+      "tris": 11000,
+      "bytes": 381704
+    },
+    {
+      "file": "lm_harissa.bmesh",
+      "source": "lmfaces_st_paul_harissa.bin",
+      "verts": 8087,
+      "tris": 4760,
+      "bytes": 157976
+    },
+    {
+      "file": "lm_casino.bmesh",
+      "source": "lmfaces_casino_liban.bin",
+      "verts": 8711,
+      "tris": 5058,
+      "bytes": 169748
+    },
+    {
+      "file": "lm_baalbek.bmesh",
+      "source": "lmfaces_baalbek_venus.bin",
+      "verts": 3360,
+      "tris": 1724,
+      "bytes": 64128
+    },
+    {
+      "file": "lm_tripoli.bmesh",
+      "source": "lmfaces_tripoli_clock.bin",
+      "verts": 5932,
+      "tris": 3048,
+      "bytes": 113224
+    },
+    {
+      "file": "lm_sidon.bmesh",
+      "source": "lmfaces_hariri_mosque_sidon.bin",
+      "verts": 11060,
+      "tris": 6386,
+      "bytes": 215300
+    }
+  ],
+  "landmark_coords": {
+    "Manara Lighthouse": [
+      -101.8,
+      22.1
+    ],
+    "Beirut Terraces": [
+      -74.4,
+      20.9
+    ],
+    "AUB College Hall": [
+      -90.2,
+      22.2
+    ],
+    "Al-Amin Mosque": [
+      -68.4,
+      27.5
+    ],
+    "St Paul Harissa": [
+      64.7,
+      -65.8
+    ],
+    "Casino du Liban": [
+      55.4,
+      -105.2
+    ],
+    "Baalbek Venus": [
+      578.6,
+      -95.4
+    ],
+    "Tripoli Clock Tower": [
+      238.8,
+      -573.5
+    ],
+    "Sidon Hariri Mosque": [
+      -179.5,
+      378.8
+    ]
+  }
+}

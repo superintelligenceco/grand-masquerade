@@ -37,6 +37,8 @@ uniform sampler2DArray u_pbr_diff;
 uniform sampler2DArray u_pbr_nor;
 uniform sampler2DArray u_pbr_arm;
 uniform sampler2DArray u_sky_tex;
+uniform sampler2D u_coast_tex;
+uniform sampler2D u_terrain_map;
 
 vec3 aces_tonemap(vec3 x) {
   x *= 0.92;
@@ -82,8 +84,11 @@ vec3 fog_color_hdr() {
   return vec3(0.68, 0.36, 0.24);
 }
 
-float coast_curve(float z) {
-  return -155.0 + z * -0.055 + sin(z * 0.0042) * 34.0 + cos(z * 0.011) * 14.0;
+float lebanon_coast_sdf(vec2 xz) {
+  vec2 uv = clamp(vec2((xz.x + 480.0) / 1300.0, (xz.y + 960.0) / 1840.0), vec2(0.002), vec2(0.998));
+  float raw = texture(u_coast_tex, uv).r;
+  float extra_w = min(xz.x + 480.0, 0.0);
+  return (raw - 0.5) * 120.0 + extra_w;
 }
 
 vec2 sample_cascade_gl(vec3 wp, vec3 N, mat4 lvp, float u_off, float bn, float bd, float rad, float ca, float sa) {
@@ -471,10 +476,10 @@ void main() {
       vec3 R = reflect(rd, wn);
       vec3 refl = sample_hdri_sky_lod(vec3(R.x, max(R.y, 0.015), R.z), clamp(t * 0.0008 + (1.0 - da) * 1.4, 0.0, 2.8));
       float fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 5.0);
-      float shore_d = max(coast_curve(wp.z) - wp.x, 0.0);
-      float r1_d = length(wp.xz - vec2(-225.0, 48.0)) - 17.0;
-      float r2_d = length(wp.xz - vec2(-249.0, 90.0)) - 12.0;
-      float s_d  = length(wp.xz - vec2(-201.0, 375.0)) - 24.0;
+      float shore_d = max(-lebanon_coast_sdf(wp.xz), 0.0);
+      float r1_d = length(wp.xz - vec2(-148.0, 36.0)) - 17.0;
+      float r2_d = length(wp.xz - vec2(-162.0, 62.0)) - 12.0;
+      float s_d  = length(wp.xz - vec2(-242.0, 398.4)) - 24.0;
       float rock_d = min(r1_d, min(r2_d, s_d));
       float eff_shore = max(min(shore_d, rock_d), 0.0);
       float wdepth = clamp(eff_shore * 0.16 + 0.35 + wave_h * 0.35, 0.15, 16.0);
@@ -552,10 +557,16 @@ void main() {
   float wave_y = (w1 + w2) * (0.30 + 0.70 * da);
   if (v_wp.y < wave_y - 0.03) discard;
   vec3 biome_lin = pow(max(v_col, vec3(0.001)), vec3(2.2));
-  vec3 albedo = mix(biome_lin * 1.15, diff_lin * biome_lin * 2.6, 0.72);
+  vec2 map_uv = clamp((v_wp.xz - vec2(-480.0, -960.0)) / vec2(1300.0, 1840.0), vec2(0.001), vec2(0.999));
+  vec3 map_srgb = texture(u_terrain_map, map_uv).rgb;
+  vec3 map_lin = pow(max(map_srgb, vec3(0.002)), vec3(2.2));
+  float dist_cam = length(v_wp - u_cam_pos.xyz);
+  float detail_k = mix(0.60, 0.22, clamp(dist_cam * 0.0022, 0.0, 1.0));
+  vec3 painted_albedo = mix(map_lin * 1.18, map_lin * (0.55 + diff_lin * 1.55), detail_k);
+  vec3 albedo = mix(biome_lin * 1.10, painted_albedo, 0.88);
   vec3 N = normalize(N0 + vec3(nor_ts.x * 0.42, 0.0, nor_ts.y * 0.42));
   float rough = clamp(arm.g * 0.95, 0.35, 0.95);
-  float cgap = abs(v_wp.x - coast_curve(v_wp.z));
+  float cgap = abs(lebanon_coast_sdf(v_wp.xz));
   float above_w = max(v_wp.y - wave_y, 0.0);
   float wzone = smoothstep(2.4, 0.0, above_w) * smoothstep(32.0, 2.0, cgap);
   if (wzone > 0.01) {
@@ -830,7 +841,7 @@ void main() {
 }`,
 };
 
-export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, rawMeshes, onPbrReady, perfOpts = {}) {
+export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, rawMeshes, onPbrReady, perfOpts = {}, coastRgba = null) {
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
   if (!gl) return null;
 
@@ -860,6 +871,8 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
     setU('u_pbr_nor', 2);
     setU('u_pbr_arm', 3);
     setU('u_sky_tex', 4);
+    setU('u_coast_tex', 5);
+    setU('u_terrain_map', 6);
     return p;
   };
 
@@ -928,6 +941,34 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
   const skyTex = makeArr(4, 2048, 1024, 3, gl.REPEAT, gl.CLAMP_TO_EDGE, [
     [0.72, 0.44, 0.28, 1], [0.34, 0.58, 0.86, 1], [0.03, 0.05, 0.11, 1],
   ]);
+  const coastTex = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE5);
+  gl.bindTexture(gl.TEXTURE_2D, coastTex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const cData = coastRgba || new Uint8Array(256 * 256 * 4).fill(128);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, 256, 0, gl.RGBA, gl.UNSIGNED_BYTE, cData);
+  const terrainMapTex = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE6);
+  gl.bindTexture(gl.TEXTURE_2D, terrainMapTex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([148, 138, 114, 255]));
+  fetch('./assets/lebanon_terrain.webp?v=39')
+    .then((r) => r.blob())
+    .then((b) => createImageBitmap(b))
+    .then((bmp) => {
+      gl.activeTexture(gl.TEXTURE6);
+      gl.bindTexture(gl.TEXTURE_2D, terrainMapTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, bmp.width, bmp.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      bmp.close();
+    })
+    .catch(() => {});
 
   const uploadLayer = (url, unit, tex, layer, w, h) =>
     fetch(url)
@@ -979,7 +1020,7 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
 
   const instBuf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
-  gl.bufferData(gl.ARRAY_BUFFER, 2048 * 48, gl.DYNAMIC_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, 4096 * 48, gl.DYNAMIC_DRAW);
 
   const buildMeshVao = (m) => {
     const vao = gl.createVertexArray();

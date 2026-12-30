@@ -241,6 +241,21 @@ pub fn gm3d_mesh_count(handle: u64, mesh_id: u32) -> u32 {
     if m < grand_masquerade.NUM_MESHES { w.mesh_counts[m] } else { 0u32 }
 }
 
+@export("gm3d_load_lebanon_map")
+pub fn gm3d_load_lebanon_map(handle: u64, raw: [u8]) -> u32 {
+    let .Some(w) = std.hot.try_box_take<grand_masquerade.World3D>(handle) else { return 0u32 }
+    defer { std.hot.box_put<grand_masquerade.World3D>(handle, move w) }
+    grand_masquerade.load_lebanon_map_3d(mut w, raw)
+}
+
+@export("gm3d_build_terrain_w")
+pub fn gm3d_build_terrain_w(handle: u64, mut out: [f32]) -> u32 {
+    let .Some(w) = std.hot.try_box_take<grand_masquerade.World3D>(handle) else { return 0u32 }
+    defer { std.hot.box_put<grand_masquerade.World3D>(handle, move w) }
+    let len = out.len()
+    grand_masquerade.build_terrain_mesh_w(w, mut out[0u64..len])
+}
+
 @export("gm3d_build_terrain")
 pub fn gm3d_build_terrain(mut out: [f32]) -> u32 {
     let len = out.len()
