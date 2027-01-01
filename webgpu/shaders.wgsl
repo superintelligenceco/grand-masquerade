@@ -145,9 +145,9 @@ fn sample_shadow_csm(wp: vec3f, N: vec3f, frag_xy: vec2f) -> f32 {
   let ca = cos(ang);
   let sa = sin(ang);
   // Left half of 4096x2048 atlas = Near Cascade (+-30m, 2.9 cm/texel razor sharp!)
-  let near_s = sample_cascade_atlas(wp, N, u.light_vp_near, 0.0, 0.045, 0.00055, 1.55, ca, sa);
+  let near_s = sample_cascade_atlas(wp, N, u.light_vp_near, 0.0, 0.065, 0.00085, 1.55, ca, sa);
   // Right half of 4096x2048 atlas = Far Cascade (+-165m wide Beirut skyline!)
-  let far_s  = sample_cascade_atlas(wp, N, u.light_vp,      0.5, 0.16,  0.0010,  1.85, ca, sa);
+  let far_s  = sample_cascade_atlas(wp, N, u.light_vp,      0.5, 0.24,  0.00165, 1.85, ca, sa);
   let far_v = mix(1.0, far_s.x, far_s.y);
   return mix(far_v, near_s.x, near_s.y);
 }
@@ -712,9 +712,48 @@ fn terrain_vs(v: TerrIn) -> TerrOut {
 @fragment
 fn terrain_fs(in: TerrOut) -> @location(0) vec4f {
   let N0 = normalize(in.nor);
+  let dist_cam = length(in.wp - u.cam_pos.xyz);
+  // Compute ALL screen-space derivatives in uniform control flow BEFORE any branch/return (WGSL uniformity!)
   let uv = in.wp.xz * 0.085;
   let ddx = dpdx(uv);
   let ddy = dpdy(uv);
+  let r_uv = in.wp.xz * 0.18;
+  let r_dx = dpdx(r_uv);
+  let r_dy = dpdy(r_uv);
+
+  // TRUE 3D TERRAIN-CONFORMING LEBANESE ASPHALT ROADS & RETAINING CURBS (encoded via col.r < -0.5)
+  if (in.col.r < -0.5) {
+    let road_fade = smoothstep(320.0, 40.0, dist_cam);
+    if (in.col.r < -1.5) {
+      // Concrete & dressed limestone retaining embankment curb (anchors road cleanly into hills!)
+      let c_tex = pow(max(textureSampleGrad(pbr_diff, pbr_samp, r_uv * 0.7, 1, r_dx * 0.7, r_dy * 0.7).rgb, vec3f(0.001)), vec3f(2.2));
+      let c_arm = textureSampleGrad(pbr_arm, pbr_samp, r_uv * 0.7, 1, r_dx * 0.7, r_dy * 0.7).rgb;
+      let curb_lip = smoothstep(0.75, 0.98, in.col.g);
+      let c_alb = mix(vec3f(0.32, 0.30, 0.27), vec3f(0.46, 0.44, 0.40), curb_lip) * mix(vec3f(1.0), c_tex * 2.1, 0.65 * road_fade);
+      let c_lit = apply_pbr_lighting(in.wp, N0, c_alb, clamp(c_arm.g * 0.92, 0.55, 0.95), 0.0, mix(0.65, 1.0, c_arm.r), vec3f(0.0), 0.0, in.clip.xy);
+      return vec4f(c_lit, 1.0);
+    }
+    // Real Poly Haven PBR Asphalt (Layer 0) + Lebanese Highway Center & Shoulder Markings!
+    let a_tex = pow(max(textureSampleGrad(pbr_diff, pbr_samp, r_uv, 0, r_dx, r_dy).rgb, vec3f(0.001)), vec3f(2.2));
+    let a_nor = textureSampleGrad(pbr_nor, pbr_samp, r_uv, 0, r_dx, r_dy).xyz * 2.0 - 1.0;
+    let a_arm = textureSampleGrad(pbr_arm, pbr_samp, r_uv, 0, r_dx, r_dy).rgb;
+    let u_ac = abs(in.col.g);
+    let along = in.col.b;
+    let tire_wear = smoothstep(0.18, 0.52, u_ac) * smoothstep(0.84, 0.52, u_ac);
+    var r_alb = vec3f(0.055, 0.058, 0.066) * mix(vec3f(1.0), a_tex * 2.3, 0.72 * road_fade) * (1.0 - 0.16 * tire_wear);
+    // Crisp distance-anti-aliased Lebanese dashed yellow centerline + white shoulder edge lines
+    let dash = smoothstep(0.44, 0.50, fract(along * 0.11));
+    let center_line = smoothstep(0.048, 0.024, u_ac) * (1.0 - dash) * road_fade;
+    let edge_line = smoothstep(0.83, 0.87, u_ac) * smoothstep(0.95, 0.91, u_ac) * road_fade;
+    r_alb = mix(r_alb, vec3f(0.82, 0.62, 0.10), center_line * 0.85);
+    r_alb = mix(r_alb, vec3f(0.76, 0.78, 0.80), edge_line * 0.78);
+    let r_N = normalize(N0 + vec3f(a_nor.x * 0.28 * road_fade, 0.0, a_nor.y * 0.28 * road_fade));
+    let r_rough = clamp(mix(a_arm.g * 0.88, 0.42, tire_wear * 0.35), 0.28, 0.92);
+    let r_lit = apply_pbr_lighting(in.wp, r_N, r_alb, r_rough, 0.0, mix(0.72, 1.0, a_arm.r), vec3f(0.0), 0.12 * road_fade, in.clip.xy);
+    return vec4f(r_lit, 1.0);
+  }
+
+
 
   let steep = 1.0 - clamp(N0.y, 0.0, 1.0);
   let layer = select(5, 4, steep > 0.22);
@@ -726,7 +765,6 @@ fn terrain_fs(in: TerrOut) -> @location(0) vec4f {
 
   // Clip underwater seabed triangles below the animated Gerstner sea surface
   // so near-shore Mediterranean turquoise water, caustics & surf foam are NEVER occluded!
-  let dist_cam = length(in.wp - u.cam_pos.xyz);
   let wave_y = gerstner_field(in.wp.xz, u.cam_pos.w, 1.0 / (1.0 + dist_cam * 0.0020)).y;
   if (in.wp.y < wave_y - 0.03) { discard; }
 
@@ -925,14 +963,16 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
     } else if (is_floor) {
       room_col = room_tint * 0.24;
     }
-    let mul_k = clamp(smoothstep(0.045, 0.022, min(uv_c.x, 1.0 - uv_c.x)) + smoothstep(0.050, 0.022, min(uv_c.y, 1.0 - uv_c.y)), 0.0, 1.0);
+    let w_dist = length(u.cam_pos.xyz - in.wp);
+    let w_aa = smoothstep(240.0, 40.0, w_dist);
+    let mul_k = clamp(smoothstep(0.048, 0.020, min(uv_c.x, 1.0 - uv_c.x)) + smoothstep(0.052, 0.020, min(uv_c.y, 1.0 - uv_c.y)), 0.0, 1.0) * w_aa;
     let g_fres = pow(1.0 - max(dot(N, V_w), 0.0), 3.0);
     albedo = mix(vec3f(0.018, 0.032, 0.058), vec3f(0.06, 0.065, 0.075), mul_k);
-    rough = mix(0.035, 0.36, mul_k);
-    metal = mix(0.70, 0.85, mul_k);
-    clearcoat = mix(0.92, 0.15, mul_k);
-    if (h > 0.34 && mul_k < 0.5) {
-      emissive = room_col * (1.0 - g_fres * 0.62) * (0.60 + in.emis * 0.45) * night_k;
+    rough = mix(mix(0.26, 0.045, w_aa), 0.38, mul_k);
+    metal = mix(0.62, 0.82, mul_k);
+    clearcoat = mix(0.35 + 0.55 * w_aa, 0.15, mul_k);
+    if (h > 0.34) {
+      emissive = room_col * (1.0 - mul_k) * (1.0 - g_fres * 0.62) * (0.60 + in.emis * 0.45) * night_k;
     }
   } else if (submat == 9) {
     // Beirut Raised Limestone Flagstone Sidewalk Paving Grid (Real PBR Layer 1 + Bevel Joints!)
@@ -988,10 +1028,11 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
     ao = mix(0.52, 1.0, step_ao) * (0.85 + 0.15 * wave);
   } else if (submat == 13) {
     // M6 Heritage Lebanese Wooden Louvered Shutters & Striped Café Awnings!
+    let s_aa = smoothstep(95.0, 22.0, length(u.cam_pos.xyz - in.wp));
     let slat = fract(in.wp.y * 5.8);
-    let slat_n = (slat - 0.5) * 0.42;
-    let slat_ao = smoothstep(0.0, 0.22, slat) * smoothstep(1.0, 0.86, slat);
-    let stripe = step(0.5, fract((in.wp.x + in.wp.z) * 1.1));
+    let slat_n = (slat - 0.5) * 0.42 * s_aa;
+    let slat_ao = mix(0.88, smoothstep(0.0, 0.22, slat) * smoothstep(1.0, 0.86, slat), s_aa);
+    let stripe = mix(0.5, smoothstep(0.45, 0.55, fract((in.wp.x + in.wp.z) * 1.1)), s_aa);
     let is_awning = abs(N.y) > 0.55;
     N = normalize(N + vec3f(0.0, select(slat_n, 0.0, is_awning), 0.0));
     albedo = select(vcol * mix(0.68, 1.06, slat_ao), mix(vcol, vec3f(0.92, 0.88, 0.80), stripe * 0.72), is_awning);
@@ -1012,16 +1053,17 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
   } else if (mat == 0) {
     // MAT_BEIRUT: Dressed Lebanese Limestone Ashlar + Poly Haven clay_plaster (Layer 3)
     let tex = pow(max(textureSampleGrad(pbr_diff, pbr_samp, w_uv, 3, w_dx, w_dy).rgb, vec3f(0.001)), vec3f(2.2));
-    let na = perturb_normal_grad(N, w_uv, w_dx, w_dy, 3, 0.58);
+    let b_aa = smoothstep(220.0, 40.0, length(u.cam_pos.xyz - in.wp));
+    let na = perturb_normal_grad(N, w_uv, w_dx, w_dy, 3, 0.52 * b_aa);
     N = na[0];
-    rough = clamp(na[1].g * 0.92, 0.35, 0.92);
-    ao = mix(0.60, 1.0, na[1].r);
-    // Ashlar dressed sandstone block courses (staggered Lebanese masonry joints!)
+    rough = clamp(na[1].g * 0.92, 0.42, 0.92);
+    ao = mix(0.64, 1.0, na[1].r);
+    // Ashlar dressed sandstone block courses (distance-anti-aliased for zero shimmer!)
     let row = floor(in.wp.y * 0.95);
     let bx = fract((in.wp.x + in.wp.z) * 0.45 + (row % 2.0) * 0.5);
     let by = fract(in.wp.y * 0.95);
     let mortar = smoothstep(0.035, 0.0, min(bx, 1.0 - bx)) + smoothstep(0.05, 0.0, min(by, 1.0 - by));
-    let mk = clamp(mortar, 0.0, 1.0);
+    let mk = clamp(mortar, 0.0, 1.0) * b_aa;
     let bvar = 0.91 + 0.16 * fract(sin(floor((in.wp.x + in.wp.z) * 0.45 + (row % 2.0) * 0.5) * 19.3 + row * 71.7) * 43758.5);
     albedo = mix(albedo, albedo * tex * 2.3, 0.75) * bvar * mix(1.0, 0.56, mk);
     ao *= mix(1.0, 0.62, mk);

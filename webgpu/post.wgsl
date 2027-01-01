@@ -37,8 +37,8 @@ fn post_vs(@builtin(vertex_index) vid: u32) -> PostOut {
 }
 
 fn linearize_depth(d: f32) -> f32 {
-  let near_p = 0.85;
-  let far_p = 120000.0;
+  let near_p = 1.35;
+  let far_p = 48000.0;
   return (near_p * far_p) / max(far_p - d * (far_p - near_p), 0.0001);
 }
 
@@ -77,7 +77,8 @@ fn ao_extract_fs(in: PostOut) -> @location(0) vec4f {
     let falloff = smoothstep(max_d, 0.06, abs(z0 - zs));
     occ += smoothstep(0.02, 0.42, dz) * falloff;
   }
-  let gtao = clamp(1.0 - (occ / 16.0) * pp.ao_str * 1.28, 0.26, 1.0);
+  let ao_dist = smoothstep(210.0, 55.0, z0);
+  let gtao = clamp(1.0 - (occ / 16.0) * pp.ao_str * 1.28 * ao_dist, 0.26, 1.0);
 
   var micro = 0.0;
   for (var j = 0; j < 6; j = j + 1) {
@@ -87,7 +88,7 @@ fn ao_extract_fs(in: PostOut) -> @location(0) vec4f {
     let dz = z0 - zs - slope_bias * 0.6;
     micro += smoothstep(0.015, 0.18, dz) * smoothstep(1.4, 0.02, abs(z0 - zs));
   }
-  let contact = clamp(1.0 - (micro / 6.0) * 0.55, 0.48, 1.0);
+  let contact = clamp(1.0 - (micro / 6.0) * 0.55 * ao_dist, 0.48, 1.0);
   return vec4f(gtao, contact, 1.0, 1.0);
 }
 
