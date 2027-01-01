@@ -323,6 +323,30 @@ pub fn gm3d_action(handle: u64, cmd: u32, arg: i32) -> i32 {
     grand_masquerade.apply_world3d_action(mut w, cmd, arg)
 }
 
+
+@export("gm3d_set_monument_slot")
+pub fn gm3d_set_monument_slot(
+    handle: u64, slot: u32, active: u32, x: f32, z: f32, yaw: f32, rad: f32, y_off: f32,
+) -> u32 {
+    let .Some(w) = std.hot.try_box_take<grand_masquerade.World3D>(handle) else { return 0u32 }
+    defer { std.hot.box_put<grand_masquerade.World3D>(handle, move w) }
+    grand_masquerade.set_dynamic_monument_3d(mut w, slot, active != 0u32, x, z, yaw, rad, y_off)
+}
+
+@export("gm3d_set_gps_path")
+pub fn gm3d_set_gps_path(handle: u64, pts: [f32], cnt: u32) -> u32 {
+    let .Some(w) = std.hot.try_box_take<grand_masquerade.World3D>(handle) else { return 0u32 }
+    defer { std.hot.box_put<grand_masquerade.World3D>(handle, move w) }
+    grand_masquerade.set_gps_path_3d(mut w, pts, cnt)
+}
+
+@export("gm3d_copy_police")
+pub fn gm3d_copy_police(handle: u64, mut out: [f32]) -> u32 {
+    let .Some(w) = std.hot.try_box_take<grand_masquerade.World3D>(handle) else { return 0u32 }
+    defer { std.hot.box_put<grand_masquerade.World3D>(handle, move w) }
+    grand_masquerade.copy_police_minimap_3d(w, mut out)
+}
+
 @export("gm3d_stat")
 pub fn gm3d_stat(handle: u64, field: u32) -> i32 {
     let .Some(w) = std.hot.try_box_take<grand_masquerade.World3D>(handle) else { return 0 }

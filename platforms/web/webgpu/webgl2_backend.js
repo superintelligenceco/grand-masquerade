@@ -798,14 +798,36 @@ void main() {
     float bvar = 0.91 + 0.16 * fract(sin(floor((v_wp.x + v_wp.z) * 0.45 + mod(row, 2.0) * 0.5) * 19.3 + row * 71.7) * 43758.5);
     albedo = mix(albedo, albedo * tex * 2.3, 0.75) * bvar * mix(1.0, 0.56, mk);
     ao *= mix(1.0, 0.62, mk);
-    if (abs(N.y) < 0.45 && mid == 0) {
-      float wx = fract((v_wp.x + v_wp.z) * 0.22), wy = fract(v_wp.y * 0.25);
-      ao *= mix(0.45, 1.0, smoothstep(0.0, 0.09, wy) * smoothstep(1.0, 0.91, wy));
-      if (step(0.18, wx) * step(wx, 0.82) * step(0.20, wy) * step(wy, 0.78) > 0.5) {
-        float h = fract(sin(floor((v_wp.x + v_wp.z) * 0.22) * 12.98 + floor(v_wp.y * 0.25) * 78.23) * 43758.5);
-        float nk = int(u_sun_dir.w + 0.5) == 1 ? 1.65 : 0.45;
-        if (h > 0.42) emissive = mix(vec3(1.0, 0.68, 0.30), vec3(0.45, 0.82, 1.0), step(0.84, h)) * (0.75 + v_emis * 0.6) * nk;
-        albedo = vec3(0.03, 0.05, 0.09); rough = 0.06; metal = 0.20;
+    if (abs(N.y) < 0.45 && (mid == 0 || mid == 10 || mid == 19)) {
+      float w_aa = smoothstep(340.0, 55.0, length(u_cam_pos.xyz - v_wp));
+      float horiz = abs(N.x) > abs(N.z) ? v_wp.z : v_wp.x;
+      float bay_s = (mid == 19) ? 0.27 : 0.32;
+      float flr_s = (mid == 19) ? 0.28 : 0.30;
+      float wx = fract(horiz * bay_s), wy = fract(v_wp.y * flr_s);
+      float slab = smoothstep(0.0, 0.08, wy) * smoothstep(1.0, 0.92, wy);
+      ao *= mix(1.0, mix(0.62, 1.0, slab), w_aa);
+      float in_win = step(0.24, wx) * step(wx, 0.76) * step(0.24, wy) * step(wy, 0.80);
+      float is_shutter = (mid == 19) ? (step(0.13, wx) * step(wx, 0.24) + step(0.76, wx) * step(wx, 0.87)) * step(0.24, wy) * step(wy, 0.80) : 0.0;
+      float is_sill = step(0.18, wx) * step(wx, 0.82) * step(0.17, wy) * step(wy, 0.24);
+      if (is_sill > 0.5 && w_aa > 0.08) {
+        albedo = mix(albedo, vec3(0.88, 0.84, 0.76), 0.75 * w_aa);
+        rough = 0.58;
+      } else if (is_shutter > 0.5 && w_aa > 0.08) {
+        albedo = mix(albedo, vec3(0.14, 0.27, 0.19), 0.88 * w_aa);
+        rough = 0.62;
+      } else if (in_win > 0.5 && w_aa > 0.04) {
+        float mull = step(abs(wx - 0.50), 0.032) + step(abs(wy - 0.52), 0.028);
+        if (mull > 0.5 && w_aa > 0.22) {
+          albedo = vec3(0.78, 0.75, 0.68); rough = 0.52;
+        } else {
+          float h = fract(sin(floor(horiz * bay_s) * 12.98 + floor(v_wp.y * flr_s) * 78.23) * 43758.5);
+          int tod = int(u_sun_dir.w + 0.5);
+          float nk = (tod == 1) ? 1.85 : ((tod == 3) ? 0.06 : 0.32);
+          if (h > 0.44) emissive = mix(vec3(1.0, 0.72, 0.36), vec3(0.65, 0.86, 1.0), step(0.86, h)) * (0.65 + v_emis * 0.45) * nk * w_aa;
+          albedo = mix(albedo, vec3(0.04, 0.07, 0.12), w_aa);
+          rough = mix(rough, 0.07, w_aa);
+          metal = mix(metal, 0.22, w_aa);
+        }
       }
     }
   } else if (mat == 1) {
@@ -1101,6 +1123,8 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
 
   let dprCap = perfOpts.dprCap || 1.35;
   let resScale = perfOpts.renderScale || 1.0;
+  let shadowRate = perfOpts.shadowRate || 1;
+  let frameSeq = 0;
   const resize = () => {
     const dpr = Math.min(window.devicePixelRatio || 1, dprCap) * resScale;
     const w = Math.max(2, Math.floor(window.innerWidth * dpr));
@@ -1113,6 +1137,7 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
   const setPerf = (opts = {}) => {
     if (typeof opts.dprCap === 'number') dprCap = opts.dprCap;
     if (typeof opts.renderScale === 'number') resScale = opts.renderScale;
+    if (typeof opts.shadowRate === 'number') shadowRate = Math.max(1, opts.shadowRate | 0);
     resize();
   };
   resize();
@@ -1136,6 +1161,8 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
     gl.bindBuffer(gl.UNIFORM_BUFFER, ubo);
     gl.bufferSubData(gl.UNIFORM_BUFFER, 0, uCopy);
 
+    const doShadow = ((frameSeq++ % shadowRate) === 0);
+    if (doShadow) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
     gl.viewport(0, 0, SH_RES * 2, SH_RES);
     gl.enable(gl.DEPTH_TEST);
@@ -1168,6 +1195,7 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
     }
     gl.disable(gl.SCISSOR_TEST);
     gl.disable(gl.POLYGON_OFFSET_FILL);
+    }
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);

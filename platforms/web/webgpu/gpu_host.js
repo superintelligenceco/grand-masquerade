@@ -3,8 +3,8 @@
 // Blood WASM runs 100% of the 3D Open-World Lebanon simulation, parses high-poly BM3D meshes,
 // simulates rigid-body cars, 18 living strolling Beirut locals & 10 story missions, and packs GPU buffers!
 
-import { CinemaAudio } from './audio.js?v=42';
-import { createWebGL2Backend } from './webgl2_backend.js?v=42';
+import { CinemaAudio } from './audio.js?v=43';
+import { createWebGL2Backend } from './webgl2_backend.js?v=43';
 import {
   SPEAKERS,
   CLUES,
@@ -15,20 +15,224 @@ import {
   CRUISE_BANTER,
   NPC_INTERACT_LINES,
   STREET_CIVILIAN_CHATS,
-} from './story_data.js?v=42';
+} from './story_data.js?v=43';
 
-const NUM_MESHES = 43;
+const NUM_MESHES = 64;
+const MON_BASE_MESH = 48;
+const MON_SLOTS = 16;
 const MAP_X0 = -97024.0;
 const MAP_Z0 = -105408.0;
 const MAP_W  = 194048.0;
 const MAP_H  = 210816.0;
 
 const DLSS_PRESETS = [
-  { id: 0, label: 'DLSS-5 QUALITY',    short: 'DLSS-5 Q',   scale: 0.85, sharp: 0.68, ao: true,  dprMobile: 1.25, dprDesk: 1.65 },
-  { id: 1, label: 'DLSS-5 BALANCED',   short: 'DLSS-5 BAL', scale: 0.76, sharp: 0.80, ao: false, dprMobile: 1.15, dprDesk: 1.50 },
-  { id: 2, label: 'DLSS-5 ULTRA PERF', short: 'DLSS-5 MAX', scale: 0.64, sharp: 0.90, ao: false, dprMobile: 1.05, dprDesk: 1.35 },
-  { id: 3, label: 'NATIVE 100%',       short: 'NATIVE',     scale: 1.00, sharp: 0.28, ao: true,  dprMobile: 1.35, dprDesk: 2.00 },
+  { id: 0, label: '120 FPS TURBO',   short: '120 TURBO', scale: 0.72, sharp: 0.80, ao: false, bloom: false, shadowRate: 2, mobileWasm: 1, dprMobile: 1.05, dprDesk: 1.35 },
+  { id: 1, label: 'DLSS-5 BALANCED', short: 'BALANCED',  scale: 0.80, sharp: 0.76, ao: false, bloom: true,  shadowRate: 1, mobileWasm: 0, dprMobile: 1.20, dprDesk: 1.55 },
+  { id: 2, label: 'DLSS-5 QUALITY',  short: 'QUALITY',   scale: 0.88, sharp: 0.68, ao: true,  bloom: true,  shadowRate: 1, mobileWasm: 0, dprMobile: 1.30, dprDesk: 1.75 },
+  { id: 3, label: 'ULTRA NATIVE',    short: 'ULTRA',     scale: 1.00, sharp: 0.30, ao: true,  bloom: true,  shadowRate: 1, mobileWasm: 0, dprMobile: 1.35, dprDesk: 2.00 },
 ];
+
+// ── 100% Connected All-of-Lebanon Road Graph (LBG1: 51,644 nodes, 61,111 edges) + Fast Binary-Heap A* ──
+class LebanonRoadGraph {
+  constructor(buf) {
+    this.ready = false;
+    this.nNodes = 0;
+    this.nEdges = 0;
+    if (!buf || buf.byteLength < 12) return;
+    const dv = new DataView(buf);
+    if (dv.getUint8(0) !== 76 || dv.getUint8(1) !== 66 || dv.getUint8(2) !== 71 || dv.getUint8(3) !== 49) return;
+    const nNodes = dv.getUint32(4, true);
+    const nEdges = dv.getUint32(8, true);
+    this.nNodes = nNodes;
+    this.nEdges = nEdges;
+    const nx = new Float32Array(nNodes);
+    const nz = new Float32Array(nNodes);
+    let off = 12;
+    for (let i = 0; i < nNodes; i++) {
+      nx[i] = dv.getFloat32(off, true);
+      nz[i] = dv.getFloat32(off + 4, true);
+      off += 8;
+    }
+    this.nx = nx;
+    this.nz = nz;
+    const deg = new Uint32Array(nNodes);
+    const eu = new Uint32Array(nEdges);
+    const ev = new Uint32Array(nEdges);
+    const ec = new Float32Array(nEdges);
+    // Road class speed weights: prefer highways (cls 0/1) & arterials (cls 2) over narrow side alleys (cls 4)
+    const clsMult = [0.72, 0.80, 0.90, 1.00, 1.18, 1.30, 1.45, 1.60];
+    for (let i = 0; i < nEdges; i++) {
+      const u = dv.getUint32(off, true);
+      const v = dv.getUint32(off + 4, true);
+      const lm = dv.getUint16(off + 8, true);
+      const cls = dv.getUint8(off + 10);
+      off += 12;
+      eu[i] = u; ev[i] = v;
+      ec[i] = Math.max(1.0, lm) * (clsMult[cls & 7] || 1.0);
+      if (u < nNodes && v < nNodes) { deg[u]++; deg[v]++; }
+    }
+    const head = new Uint32Array(nNodes + 1);
+    for (let i = 0; i < nNodes; i++) head[i + 1] = head[i] + deg[i];
+    const adjTo = new Uint32Array(head[nNodes]);
+    const adjCost = new Float32Array(head[nNodes]);
+    const cur = head.slice(0, nNodes);
+    for (let i = 0; i < nEdges; i++) {
+      const u = eu[i], v = ev[i], c = ec[i];
+      if (u < nNodes && v < nNodes) {
+        const pu = cur[u]++; adjTo[pu] = v; adjCost[pu] = c;
+        const pv = cur[v]++; adjTo[pv] = u; adjCost[pv] = c;
+      }
+    }
+    this.head = head;
+    this.adjTo = adjTo;
+    this.adjCost = adjCost;
+
+    // 1000m Spatial Hash Grid for < 0.05ms nearest-intersection snapping anywhere in Lebanon
+    this.cellSize = 1000.0;
+    this.grid = new Map();
+    for (let i = 0; i < nNodes; i++) {
+      const cx = Math.floor(nx[i] / 1000.0);
+      const cz = Math.floor(nz[i] / 1000.0);
+      const key = (cx + 512) * 1024 + (cz + 512);
+      let arr = this.grid.get(key);
+      if (!arr) { arr = []; this.grid.set(key, arr); }
+      arr.push(i);
+    }
+
+    // Zero-GC pre-allocated A* working buffers
+    this._gScore = new Float32Array(nNodes);
+    this._parent = new Int32Array(nNodes);
+    this._seen   = new Uint32Array(nNodes);
+    this._closed = new Uint32Array(nNodes);
+    this._stamp  = 1;
+    this._heapN  = new Int32Array(nNodes + 16);
+    this._heapF  = new Float32Array(nNodes + 16);
+    this.ready = true;
+  }
+
+  nearestNode(x, z) {
+    if (!this.ready) return -1;
+    const cx0 = Math.floor(x / 1000.0);
+    const cz0 = Math.floor(z / 1000.0);
+    let best = -1, bestD2 = Infinity;
+    for (let r = 0; r <= 12; r++) {
+      for (let dx = -r; dx <= r; dx++) {
+        for (let dz = -r; dz <= r; dz++) {
+          if (r > 0 && Math.abs(dx) < r && Math.abs(dz) < r) continue;
+          const arr = this.grid.get((cx0 + dx + 512) * 1024 + (cz0 + dz + 512));
+          if (!arr) continue;
+          for (let i = 0; i < arr.length; i++) {
+            const idx = arr[i];
+            const ddx = this.nx[idx] - x, ddz = this.nz[idx] - z;
+            const d2 = ddx * ddx + ddz * ddz;
+            if (d2 < bestD2) { bestD2 = d2; best = idx; }
+          }
+        }
+      }
+      if (best >= 0 && bestD2 <= (r * 1000.0 + 1000.0) ** 2) break;
+    }
+    if (best < 0) {
+      for (let i = 0; i < this.nNodes; i++) {
+        const ddx = this.nx[i] - x, ddz = this.nz[i] - z;
+        const d2 = ddx * ddx + ddz * ddz;
+        if (d2 < bestD2) { bestD2 = d2; best = i; }
+      }
+    }
+    return best;
+  }
+
+  findRoute(ax, az, bx, bz) {
+    if (!this.ready) return null;
+    const start = this.nearestNode(ax, az);
+    const goal  = this.nearestNode(bx, bz);
+    if (start < 0 || goal < 0) return null;
+    if (start === goal) {
+      return { pts: new Float32Array([ax, az, bx, bz]), count: 2, totalM: Math.hypot(bx - ax, bz - az) };
+    }
+    const stamp = ++this._stamp;
+    if (stamp >= 0x7ffffff0) { this._seen.fill(0); this._closed.fill(0); this._stamp = 1; }
+    const st = this._stamp;
+    const gScore = this._gScore, parent = this._parent, seen = this._seen, closed = this._closed;
+    const heapN = this._heapN, heapF = this._heapF;
+    const nx = this.nx, nz = this.nz, head = this.head, adjTo = this.adjTo, adjCost = this.adjCost;
+    const gx = nx[goal], gz = nz[goal];
+    let hLen = 0;
+    const push = (node, f) => {
+      let i = hLen++;
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (heapF[p] <= f) break;
+        heapN[i] = heapN[p]; heapF[i] = heapF[p]; i = p;
+      }
+      heapN[i] = node; heapF[i] = f;
+    };
+    const pop = () => {
+      const top = heapN[0];
+      const lastN = heapN[--hLen], lastF = heapF[hLen];
+      if (hLen > 0) {
+        let i = 0;
+        const half = hLen >> 1;
+        while (i < half) {
+          let c = (i << 1) + 1;
+          const r = c + 1;
+          if (r < hLen && heapF[r] < heapF[c]) c = r;
+          if (lastF <= heapF[c]) break;
+          heapN[i] = heapN[c]; heapF[i] = heapF[c]; i = c;
+        }
+        heapN[i] = lastN; heapF[i] = lastF;
+      }
+      return top;
+    };
+
+    seen[start] = st;
+    gScore[start] = 0;
+    parent[start] = -1;
+    push(start, Math.hypot(gx - nx[start], gz - nz[start]) * 0.72);
+
+    let found = false;
+    while (hLen > 0) {
+      const u = pop();
+      if (u === goal) { found = true; break; }
+      if (closed[u] === st) continue;
+      closed[u] = st;
+      const gu = gScore[u];
+      const e0 = head[u], e1 = head[u + 1];
+      for (let ei = e0; ei < e1; ei++) {
+        const v = adjTo[ei];
+        if (closed[v] === st) continue;
+        const ng = gu + adjCost[ei];
+        if (seen[v] !== st || ng < gScore[v]) {
+          seen[v] = st;
+          gScore[v] = ng;
+          parent[v] = u;
+          push(v, ng + Math.hypot(gx - nx[v], gz - nz[v]) * 0.72);
+        }
+      }
+    }
+    if (!found) return null;
+
+    const rev = [];
+    let cur = goal;
+    while (cur >= 0) { rev.push(cur); cur = parent[cur]; }
+    rev.reverse();
+
+    const n = rev.length + 2;
+    const pts = new Float32Array(n * 2);
+    pts[0] = ax; pts[1] = az;
+    for (let i = 0; i < rev.length; i++) {
+      const id = rev[i];
+      pts[(i + 1) * 2] = nx[id];
+      pts[(i + 1) * 2 + 1] = nz[id];
+    }
+    pts[(n - 1) * 2] = bx; pts[(n - 1) * 2 + 1] = bz;
+
+    let totalM = 0;
+    for (let i = 0; i < n - 1; i++) {
+      totalM += Math.hypot(pts[(i + 1) * 2] - pts[i * 2], pts[(i + 1) * 2 + 1] - pts[i * 2 + 1]);
+    }
+    return { pts, count: n, totalM };
+  }
+}
 
 const REGIONS = [
   { id: 0,  name: 'BEIRUT',              sub: 'Raouche • Corniche • Palace of Justice', accent: '#f59e0b', mx: (-39180 - MAP_X0) / MAP_W, my: (1137 - MAP_Z0) / MAP_H },
@@ -70,6 +274,7 @@ const CAR_NAMES = [
   'FERRARI 458 CRIMSON GT',
   'SYNDICATE ARMORED 4X4',
   'BEIRUT CORNICHE GT TAXI',
+  'MEDITERRANEAN JET SKI',
 ];
 
 const TIME_NAMES = ['BEIRUT GOLDEN HOUR', 'BEIRUT NEON NIGHT', 'MEDITERRANEAN DAWN', 'HIGH NOON CEDARS'];
@@ -98,26 +303,10 @@ const BMESH_STREAMS = [
   { meshId: 15, url: './assets/meshes/cedar_tree.bmesh?v=37' },
   { meshId: 16, url: './assets/meshes/road_barrier.bmesh?v=37' },
   { meshId: 17, url: './assets/meshes/bench.bmesh?v=37' },
-  { meshId: 23, url: './assets/meshes/lm_manara.bmesh?v=42' },
-  { meshId: 24, url: './assets/meshes/lm_terraces.bmesh?v=42' },
-  { meshId: 25, url: './assets/meshes/lm_aub.bmesh?v=42' },
-  { meshId: 26, url: './assets/meshes/lm_alamin.bmesh?v=42' },
-  { meshId: 27, url: './assets/meshes/lm_harissa.bmesh?v=42' },
-  { meshId: 28, url: './assets/meshes/lm_casino.bmesh?v=42' },
-  { meshId: 29, url: './assets/meshes/lm_baalbek.bmesh?v=42' },
-  { meshId: 30, url: './assets/meshes/lm_tripoli.bmesh?v=42' },
-  { meshId: 31, url: './assets/meshes/lm_sidon.bmesh?v=42' },
-  { meshId: 32, url: './assets/meshes/lm_martyrs.bmesh?v=42' },
-  { meshId: 33, url: './assets/meshes/lm_souks.bmesh?v=42' },
-  { meshId: 34, url: './assets/meshes/lm_tyre.bmesh?v=42' },
-  { meshId: 35, url: './assets/meshes/shop_ahweh.bmesh?v=42' },
-  { meshId: 36, url: './assets/meshes/shop_barber.bmesh?v=42' },
-  { meshId: 37, url: './assets/meshes/shop_garage.bmesh?v=42' },
-  { meshId: 38, url: './assets/meshes/shop_gas.bmesh?v=42' },
-  { meshId: 39, url: './assets/meshes/lm_egg.bmesh?v=42' },
-  { meshId: 40, url: './assets/meshes/lm_sports.bmesh?v=42' },
-  { meshId: 41, url: './assets/meshes/lm_stgeorges.bmesh?v=42' },
-  { meshId: 42, url: './assets/meshes/lm_beiteddine.bmesh?v=42' },
+  { meshId: 35, url: './assets/meshes/shop_ahweh.bmesh?v=43' },
+  { meshId: 36, url: './assets/meshes/shop_barber.bmesh?v=43' },
+  { meshId: 37, url: './assets/meshes/shop_garage.bmesh?v=43' },
+  { meshId: 38, url: './assets/meshes/shop_gas.bmesh?v=43' },
 ];
 
 const GTA_POI_META = {
@@ -507,7 +696,10 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
     renderScale: initPerf.renderScale || 0.85,
     sharpness: initPerf.sharpness ?? 0.68,
     enableAO: initPerf.enableAO !== false,
+    enableBloom: initPerf.enableBloom !== false,
+    shadowRate: initPerf.shadowRate || 1,
   };
+  let gpuFrameSeq = 0;
 
   let hdrTex = null, depthTex = null, bloomA = null, bloomB = null, aoA = null, aoB = null;
   let bgAoEx = null, bgAoH = null, bgAoV = null, bgExtract = null, bgBlurH = null, bgBlurV = null, bgComposite = null;
@@ -567,6 +759,8 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
     if (typeof opts.renderScale === 'number') perfState.renderScale = opts.renderScale;
     if (typeof opts.sharpness === 'number') perfState.sharpness = opts.sharpness;
     if (typeof opts.enableAO === 'boolean') perfState.enableAO = opts.enableAO;
+    if (typeof opts.enableBloom === 'boolean') perfState.enableBloom = opts.enableBloom;
+    if (typeof opts.shadowRate === 'number') perfState.shadowRate = Math.max(1, opts.shadowRate | 0);
     resize(true);
   };
 
@@ -579,18 +773,22 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
     const txB = 1.0 / bw, tyB = 1.0 / bh, tSec = now * 0.001;
     const isNight = Math.round(uniformView[51]) === 1;
     const postExp = isNight ? 0.94 : 1.08;
-    const postBloom = isNight ? 0.56 : 0.36;
+    const postBloom = perfState.enableBloom ? (isNight ? 0.56 : 0.36) : 0.0;
     const aoStr = perfState.enableAO ? 0.60 : 0.0;
 
     postDataH.set([1, 0, txB, tyB, tSec, postExp, postBloom, aoStr]);
     postDataV.set([0, 1, txB, tyB, tSec, postExp, postBloom, aoStr]);
     // Composite: dir_x = DLSS-5 RCAS sharpness, dir_y = Speed/Nitro radial motion blur, texel = 1/hdr_dims!
     postDataC.set([perfState.sharpness, speedBlur, 1.0 / rw, 1.0 / rh, tSec, postExp, postBloom, aoStr]);
-    device.queue.writeBuffer(postUBufH, 0, postDataH);
-    device.queue.writeBuffer(postUBufV, 0, postDataV);
+    if (perfState.enableAO || perfState.enableBloom) {
+      device.queue.writeBuffer(postUBufH, 0, postDataH);
+      device.queue.writeBuffer(postUBufV, 0, postDataV);
+    }
     device.queue.writeBuffer(postUBufC, 0, postDataC);
 
     const enc = device.createCommandEncoder();
+    const doShadow = ((gpuFrameSeq++ % perfState.shadowRate) === 0);
+    if (doShadow) {
     const shPass = enc.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: shadowTex.createView(), depthLoadOp: 'clear', depthStoreOp: 'store', depthClearValue: 1.0 } });
     shPass.setBindGroup(0, shadowBg);
     shPass.setViewport(0, 0, SHADOW_RES, SHADOW_RES, 0, 1);
@@ -620,6 +818,7 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
       shPass.drawIndexed(gpuMeshes[m].iCnt, meshCnt[m], 0, 0, meshOff[m]);
     }
     shPass.end();
+    }
 
     const pass = enc.beginRenderPass({
       colorAttachments: [{ view: hdrTex.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0.02, g: 0.03, b: 0.06, a: 1 } }],
@@ -646,12 +845,14 @@ async function createWebGPUBackend(canvas, device, wgslCode, postCode, terrainFl
       aV.setPipeline(aoBlurPipe); aV.setBindGroup(0, bgAoV); aV.draw(3); aV.end();
     }
 
-    const bEx = enc.beginRenderPass({ colorAttachments: [{ view: bloomA.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
-    bEx.setPipeline(bloomExtractPipe); bEx.setBindGroup(0, bgExtract); bEx.draw(3); bEx.end();
-    const bH = enc.beginRenderPass({ colorAttachments: [{ view: bloomB.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
-    bH.setPipeline(bloomBlurPipe); bH.setBindGroup(0, bgBlurH); bH.draw(3); bH.end();
-    const bV = enc.beginRenderPass({ colorAttachments: [{ view: bloomA.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
-    bV.setPipeline(bloomBlurPipe); bV.setBindGroup(0, bgBlurV); bV.draw(3); bV.end();
+    if (perfState.enableBloom) {
+      const bEx = enc.beginRenderPass({ colorAttachments: [{ view: bloomA.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
+      bEx.setPipeline(bloomExtractPipe); bEx.setBindGroup(0, bgExtract); bEx.draw(3); bEx.end();
+      const bH = enc.beginRenderPass({ colorAttachments: [{ view: bloomB.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
+      bH.setPipeline(bloomBlurPipe); bH.setBindGroup(0, bgBlurH); bH.draw(3); bH.end();
+      const bV = enc.beginRenderPass({ colorAttachments: [{ view: bloomA.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
+      bV.setPipeline(bloomBlurPipe); bV.setBindGroup(0, bgBlurV); bV.draw(3); bV.end();
+    }
 
     const comp = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
     comp.setPipeline(compositePipe); comp.setBindGroup(0, bgComposite); comp.draw(3); comp.end();
@@ -680,31 +881,35 @@ async function boot() {
   const forceGL = qs.get('backend') === 'webgl2';
   const isMobile = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0 || window.innerWidth < 860;
 
-  let dlssIdx = isMobile ? 1 : 0; // Mobile starts on DLSS-5 BALANCED (locked 60 FPS), Desktop on DLSS-5 QUALITY!
+  let dlssIdx = isMobile ? 0 : 1; // Mobile starts on 120 FPS TURBO, Desktop on DLSS-5 BALANCED!
   const getPerfOpts = (idx) => {
     const p = DLSS_PRESETS[idx] || DLSS_PRESETS[0];
     return {
       isMobile,
-      shadowRes: isMobile ? 1024 : 2048,
+      shadowRes: isMobile ? 512 : 1024,
       dprCap: isMobile ? p.dprMobile : p.dprDesk,
       renderScale: p.scale,
       sharpness: p.sharp,
       enableAO: isMobile ? (idx === 3) : p.ao,
+      enableBloom: p.bloom !== false,
+      shadowRate: p.shadowRate || 1,
     };
   };
 
   // 1. ZERO-WATERFALL PARALLEL BOOT (Pure Blood WASM + Real wip-lebanon-fully-mapped 1:1 Lebanon World!)
-  const wasmResP = fetch('./surface.wasm?v=42');
+  const wasmResP = fetch('./surface.wasm?v=43');
   const wasmModP = WebAssembly.compileStreaming
-    ? WebAssembly.compileStreaming(wasmResP).catch(() => fetch('./surface.wasm?v=42').then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b)))
+    ? WebAssembly.compileStreaming(wasmResP).catch(() => fetch('./surface.wasm?v=43').then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b)))
     : wasmResP.then((r) => r.arrayBuffer()).then((b) => WebAssembly.compile(b));
-  const mapBinP = fetch('./assets/lebanon_map.bin?v=42').then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
-  const bldgBinP = fetch('./assets/lebanon_buildings.bin?v=42').then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
-  const poiBinP = fetch('./assets/lebanon_pois.bin?v=42').then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
-  const metaJsonP = fetch('./assets/lebanon_meta.json?v=42').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const mapBinP = fetch('./assets/lebanon_map.bin?v=43').then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+  const bldgBinP = fetch('./assets/lebanon_buildings.bin?v=43').then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+  const poiBinP = fetch('./assets/lebanon_pois.bin?v=43').then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+  const metaJsonP = fetch('./assets/lebanon_meta.json?v=43').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const graphBinP = fetch('./assets/lebanon_graph.bin?v=43').then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+  const monsJsonP = fetch('./assets/lebanon_monuments.json?v=43').then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const minimapImg = new Image();
   minimapImg.decoding = 'async';
-  minimapImg.src = './assets/lebanon_minimap.webp?v=42';
+  minimapImg.src = './assets/lebanon_minimap.webp?v=43';
 
   const tryWebGPUDevice = async () => {
     if (forceGL || !navigator.gpu) return null;
@@ -720,16 +925,23 @@ async function boot() {
     return null;
   };
 
-  const [mod, device, wgslCode, postCode, mapBinBuf, bldgBinBuf, poiBinBuf, mapMeta] = await Promise.all([
+  const [mod, device, wgslCode, postCode, mapBinBuf, bldgBinBuf, poiBinBuf, mapMeta, graphBinBuf, monumentsData] = await Promise.all([
     wasmModP,
     tryWebGPUDevice(),
-    !forceGL && navigator.gpu ? fetch('./webgpu/shaders.wgsl?v=42').then((r) => r.text()) : Promise.resolve(''),
-    !forceGL && navigator.gpu ? fetch('./webgpu/post.wgsl?v=42').then((r) => r.text()) : Promise.resolve(''),
+    !forceGL && navigator.gpu ? fetch('./webgpu/shaders.wgsl?v=43').then((r) => r.text()) : Promise.resolve(''),
+    !forceGL && navigator.gpu ? fetch('./webgpu/post.wgsl?v=43').then((r) => r.text()) : Promise.resolve(''),
     mapBinP,
     bldgBinP,
     poiBinP,
     metaJsonP,
+    graphBinP,
+    monsJsonP,
   ]);
+  const roadGraph = new LebanonRoadGraph(graphBinBuf);
+  const allMonuments = Array.isArray(monumentsData) ? monumentsData : [];
+  window.__gm_roadGraphNodes = roadGraph.nNodes;
+  window.__gm_roadGraphEdges = roadGraph.nEdges;
+  window.__gm_monumentsTotal = allMonuments.length;
   const lebanonPlaces = (mapMeta && Array.isArray(mapMeta.places)) ? mapMeta.places : [];
   const nearestPlace = (x, z) => {
     let best = null, bestD2 = Infinity;
@@ -813,9 +1025,13 @@ async function boot() {
   window.__gm_poisLoaded = poisLoaded;
   window.__gm_poiArrays = { x: jsPoiX, z: jsPoiZ, kind: jsPoiKind };
 
+  // Apply initial Pure Blood WASM mobile 120 FPS LOD mode before building first terrain mesh!
+  if (e.gm3d_action) e.gm3d_action(handle, 20, DLSS_PRESETS[dlssIdx].mobileWasm || 0);
   const uScratch = allocF32(224);
   const iScratch = allocF32(5120 * 12);
   const mScratch = allocF32(260);
+  const gpsScratch = allocF32(32);
+  const policeScratch = allocF32(16);
   // Keep tScratch alive for dynamic zero-alloc warped terrain rebuilds across ALL 194km x 211km of Lebanon!
   const tScratch = allocF32(220000 * 9);
   const terrainVertCount = (e.gm3d_build_terrain_w
@@ -912,6 +1128,117 @@ async function boot() {
     window.__gm_meshesReadyMs = +(performance.now() - tBoot0).toFixed(1);
   })();
 
+  // 2B. DYNAMIC 304-MONUMENT ON-DEMAND STREAMER (ALL wip-lebanon-fully-mapped Monuments -> GPU Slots 48..63!)
+  const monRawCap = 512 * 1024;
+  const monVCapF = 32768 * 10;
+  const monICapU = 65536;
+  const monRawPtr = e.blood_alloc(monRawCap, 16) >>> 0;
+  const monVPtr   = e.blood_alloc(monVCapF * 4, 16) >>> 0;
+  const monIPtr   = e.blood_alloc(monICapU * 4, 16) >>> 0;
+  const monSlots  = new Array(MON_SLOTS).fill(null); // { slug, m, loaded }
+  const monMeshCache = new Map(); // slug -> { verts, idx, iCnt }
+  const monInflight  = new Set();
+  let lastMonScanAt = 0;
+
+  async function ensureMonumentMesh(slug, slotIdx, mon) {
+    if (monMeshCache.has(slug)) {
+      const cached = monMeshCache.get(slug);
+      // Touch LRU
+      monMeshCache.delete(slug);
+      monMeshCache.set(slug, cached);
+      if (monSlots[slotIdx] && monSlots[slotIdx].slug === slug) {
+        gpu.swapMesh(MON_BASE_MESH + slotIdx, cached.verts, cached.idx, cached.iCnt);
+        if (e.gm3d_set_monument_slot) {
+          e.gm3d_set_monument_slot(handle, slotIdx, 1, mon.x, mon.z, mon.yaw || 0, mon.rad || 30, mon.y_off || -1.0);
+        }
+        monSlots[slotIdx].loaded = true;
+      }
+      return;
+    }
+    if (monInflight.has(slug)) return;
+    monInflight.add(slug);
+    try {
+      const resp = await fetch(`./assets/meshes/lm/${slug}.bmesh?v=43`);
+      if (!resp.ok) return;
+      const bytes = new Uint8Array(await resp.arrayBuffer());
+      if (bytes.length > monRawCap) return;
+      new Uint8Array(e.memory.buffer, monRawPtr, bytes.length).set(bytes);
+      const packed = e.gm3d_parse_bmesh(monRawPtr, bytes.length, monVPtr, monVCapF, monIPtr, monICapU);
+      const vCnt = Number(packed >> 32n);
+      const iCnt = Number(packed & 0xffffffffn);
+      if (vCnt > 0 && iCnt > 0) {
+        const verts = new Float32Array(e.memory.buffer, monVPtr, vCnt * 10).slice();
+        const idx   = new Uint32Array(e.memory.buffer, monIPtr, iCnt).slice();
+        const entry = { verts, idx, iCnt };
+        monMeshCache.set(slug, entry);
+        if (monMeshCache.size > 64) {
+          const oldestKey = monMeshCache.keys().next().value;
+          monMeshCache.delete(oldestKey);
+        }
+        // Apply to whichever slot currently wants this slug
+        for (let s = 0; s < MON_SLOTS; s++) {
+          if (monSlots[s] && monSlots[s].slug === slug) {
+            gpu.swapMesh(MON_BASE_MESH + s, entry.verts, entry.idx, entry.iCnt);
+            if (e.gm3d_set_monument_slot) {
+              e.gm3d_set_monument_slot(handle, s, 1, mon.x, mon.z, mon.yaw || 0, mon.rad || 30, mon.y_off || -1.0);
+            }
+            monSlots[s].loaded = true;
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('[Monument stream]', slug, err);
+    } finally {
+      monInflight.delete(slug);
+    }
+  }
+
+  function updateDynamicMonuments(force = false) {
+    if (!allMonuments.length || !e.gm3d_set_monument_slot) return;
+    const nowT = performance.now();
+    if (!force && (nowT - lastMonScanAt) < 380) return;
+    lastMonScanAt = nowT;
+    const px = stat(18), pz = stat(19);
+    const maxR = 4500;
+    const maxR2 = maxR * maxR;
+    const cands = [];
+    for (let i = 0; i < allMonuments.length; i++) {
+      const m = allMonuments[i];
+      const dx = m.x - px, dz = m.z - pz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 <= maxR2) {
+        // Prioritize Hero sites (Raouche, Harissa, Baalbek, Byblos, Sidon, Tyre, Tripoli, Zaitunay) strongly!
+        const score = Math.sqrt(d2) - (m.hero ? 1800 : 0);
+        cands.push({ m, score });
+      }
+    }
+    cands.sort((a, b) => a.score - b.score);
+    const want = cands.slice(0, MON_SLOTS);
+    const wantSlugs = new Set(want.map((c) => c.m.slug));
+
+    // Free slots that are no longer in top 16
+    for (let s = 0; s < MON_SLOTS; s++) {
+      if (monSlots[s] && !wantSlugs.has(monSlots[s].slug)) {
+        e.gm3d_set_monument_slot(handle, s, 0, 0, 0, 0, 0, 0);
+        monSlots[s] = null;
+      }
+    }
+    // Assign missing wanted monuments into free slots
+    for (const c of want) {
+      const slug = c.m.slug;
+      let exists = false;
+      for (let s = 0; s < MON_SLOTS; s++) {
+        if (monSlots[s] && monSlots[s].slug === slug) { exists = true; break; }
+      }
+      if (exists) continue;
+      const freeSlot = monSlots.findIndex((x) => x === null);
+      if (freeSlot < 0) break;
+      monSlots[freeSlot] = { slug, m: c.m, loaded: false };
+      ensureMonumentMesh(slug, freeSlot, c.m);
+    }
+    window.__gm_monumentsActive = monSlots.filter(Boolean).map((x) => x.slug);
+  }
+
   // ── Input & Gangstar Vegas / GTA 6 Controls State ─────────────────────────────
   const keys = {};
   let joyX = 0, joyY = 0;
@@ -930,6 +1257,8 @@ async function boot() {
     const np = nearestPlace(px, pz);
     const label = customName || (np ? np.n.toUpperCase() : 'LEBANON');
     showBanner(label, `ALT ${elev}M • (${px}m, ${pz}m) • 1:1 REAL LEBANON`, '#38bdf8');
+    updateDynamicMonuments(true);
+    if (gpsWaypoint) computeAndPushGps(px, pz, gpsWaypoint.wx, gpsWaypoint.wz, gpsWaypoint.label);
     syncModeUI();
     refreshHud(true);
     return ok;
@@ -1176,7 +1505,12 @@ async function boot() {
     const nearPoiKind = stat(49);
     const wid = stat(4);
     const rid = stat(7);
-    const inCar = stat(9) === 1;
+    const vehState = stat(9);
+    const inCar = vehState > 0;
+    const onJetSki = vehState === 2;
+    const inWater = stat(61) === 1;
+    const sharkAlert = stat(62) === 1;
+    const evadePct = stat(63);
     const carKind = stat(10);
     const speedKmh = stat(11);
     const op = stat(12);
@@ -1190,6 +1524,23 @@ async function boot() {
 
     setTxt('hud-cash', `$${cash.toLocaleString()}`);
     setTxt('hud-stars', '★'.repeat(wanted) + '☆'.repeat(5 - wanted));
+    const stEl = $('hud-stars');
+    if (stEl) stEl.classList.toggle('evading', wanted > 0 && evadePct > 0);
+    const wb = $('water-badge');
+    if (wb) {
+      if (sharkAlert) {
+        wb.textContent = '🦈 GREAT WHITE SHARK LOCKED ON! SWIM TO SHORE OR SHOOT!';
+        wb.className = 'water-badge danger';
+      } else if (onJetSki) {
+        wb.textContent = `🚤 MEDITERRANEAN JET SKI • ${speedKmh} KM/H • [F] DISMOUNT`;
+        wb.className = 'water-badge jetski';
+      } else if (inWater) {
+        wb.textContent = '🏊 SWIMMING MEDITERRANEAN • [SHIFT] FAST SWIM • [K] JET SKI';
+        wb.className = 'water-badge swim';
+      } else {
+        wb.className = 'water-badge hidden';
+      }
+    }
     const hpPct = `${Math.max(0, Math.min(100, (hp / 120) * 100)).toFixed(1)}%`;
     if (hudCache._hp !== hpPct) { hudCache._hp = hpPct; $('hud-hp-fill').style.width = hpPct; }
     const armPct = `${Math.max(0, Math.min(100, armor)).toFixed(1)}%`;
@@ -1240,7 +1591,7 @@ async function boot() {
     if (inCar) {
       setTxt('speed-val', String(speedKmh));
       const slipNow = stat(26);
-      setTxt('speed-gear', slipNow > 28 ? `G${audio.gear} • DRIFT` : ((touchNitro || keys['shift']) && nitroPct > 1 ? `G${audio.gear} • NITRO` : `GEAR ${audio.gear} • [H] HORN`));
+      setTxt('speed-gear', onJetSki ? 'WATER JET • [SHIFT] TURBO' : (slipNow > 28 ? `G${audio.gear} • DRIFT` : ((touchNitro || keys['shift']) && nitroPct > 1 ? `G${audio.gear} • NITRO` : `GEAR ${audio.gear} • [H] HORN`)));
       setTxt('speed-car', CAR_NAMES[carKind] || 'BEIRUT GT');
       const nf = $('nitro-fill'); if (nf) nf.style.width = `${Math.max(0, Math.min(100, nitroPct))}%`;
       const cf = $('carhp-fill'); if (cf) cf.style.width = `${Math.max(0, Math.min(100, carHpPct))}%`;
@@ -1266,9 +1617,125 @@ async function boot() {
     }
   }
 
-  // ── GTA 5 Interactive Zoomable/Pannable Lebanon Map (`[M]`) with 10,349 Real Venues + Purple GPS Waypoint! ──
-  let gpsWaypoint = null; // { wx, wz, label }
-  window.__gm_setWaypoint = (wx, wz, label = 'GPS WAYPOINT') => { gpsWaypoint = { wx, wz, label }; };
+  // ── GTA 5 Interactive Zoomable/Pannable Lebanon Map (`[M]`) + 100% Connected A* Road GPS + ALL 304 Monuments! ──
+  let gpsStart = null;    // Optional custom Point A: { wx, wz, label } (null => player's live position)
+  let gpsWaypoint = null; // Point B: { wx, wz, label }
+  let gpsRoute = null;    // { pts: Float32Array, count: number, totalM: number }
+  let lastGpsRecalcAt = 0;
+  let mapPickMode = 'B';  // 'B' = set destination, 'A' = set custom start point A
+
+  function pushGpsToWasm(px, pz) {
+    if (!e.gm3d_set_gps_path) return;
+    if (!gpsRoute || gpsRoute.count < 2) {
+      e.gm3d_set_gps_path(handle, gpsScratch.ptr, 32, 0);
+      return;
+    }
+    const pts = gpsRoute.pts;
+    const cnt = gpsRoute.count;
+    // Find nearest segment vertex to player along route
+    let bestI = 0, bestD2 = Infinity;
+    for (let i = 0; i < cnt; i++) {
+      const dx = pts[i * 2] - px, dz = pts[i * 2 + 1] - pz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestD2) { bestD2 = d2; bestI = i; }
+    }
+    // Sample up to 16 upcoming chevrons spaced ~26m apart ahead of player
+    const out = new Float32Array(e.memory.buffer, gpsScratch.ptr, 32);
+    let outN = 0;
+    let accum = 0;
+    let prevX = pts[bestI * 2], prevZ = pts[bestI * 2 + 1];
+    for (let i = bestI + 1; i < cnt && outN < 16; i++) {
+      const x = pts[i * 2], z = pts[i * 2 + 1];
+      const seg = Math.hypot(x - prevX, z - prevZ);
+      accum += seg;
+      if (accum >= 26.0 || i === cnt - 1) {
+        out[outN * 2] = x;
+        out[outN * 2 + 1] = z;
+        outN++;
+        accum = 0;
+      }
+      prevX = x; prevZ = z;
+    }
+    e.gm3d_set_gps_path(handle, gpsScratch.ptr, 32, outN);
+  }
+
+  function updateTurnByTurnBanner(px, pz) {
+    const pill = $('gps-nav-pill');
+    if (!pill) return;
+    if (!gpsWaypoint || !gpsRoute || gpsRoute.count < 2) {
+      pill.classList.add('hidden');
+      return;
+    }
+    const pts = gpsRoute.pts;
+    const cnt = gpsRoute.count;
+    let bestI = 0, bestD2 = Infinity;
+    for (let i = 0; i < cnt; i++) {
+      const dx = pts[i * 2] - px, dz = pts[i * 2 + 1] - pz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestD2) { bestD2 = d2; bestI = i; }
+    }
+    // Remaining road distance from bestI to destination
+    let remM = Math.sqrt(bestD2);
+    for (let i = bestI; i < cnt - 1; i++) {
+      remM += Math.hypot(pts[(i + 1) * 2] - pts[i * 2], pts[(i + 1) * 2 + 1] - pts[i * 2 + 1]);
+    }
+    if (remM < 45 && !gpsStart) {
+      setTxt('gps-nav-txt', `🏁 ARRIVED AT ${gpsWaypoint.label}`);
+      pill.classList.remove('hidden');
+      return;
+    }
+    // Scan ahead for first clear turn (> 28 deg)
+    let arrow = '↑', turnLabel = 'FOLLOW ROAD', turnDist = 0;
+    let scanD = 0;
+    for (let i = bestI; i < cnt - 2 && scanD < 900; i++) {
+      const ax = pts[(i + 1) * 2] - pts[i * 2], az = pts[(i + 1) * 2 + 1] - pts[i * 2 + 1];
+      const bx = pts[(i + 2) * 2] - pts[(i + 1) * 2], bz = pts[(i + 2) * 2 + 1] - pts[(i + 1) * 2 + 1];
+      const la = Math.hypot(ax, az), lb = Math.hypot(bx, bz);
+      scanD += la;
+      if (la > 6 && lb > 6) {
+        const dot = (ax * bx + az * bz) / (la * lb);
+        if (dot < 0.87) {
+          const cross = ax * bz - az * bx;
+          if (dot < -0.25) { arrow = '↺'; turnLabel = 'U-TURN'; }
+          else if (cross > 0) { arrow = '↗'; turnLabel = 'TURN RIGHT'; }
+          else { arrow = '↖'; turnLabel = 'TURN LEFT'; }
+          turnDist = Math.round(scanD);
+          break;
+        }
+      }
+    }
+    const distStr = remM >= 1000 ? `${(remM / 1000).toFixed(1)} KM` : `${Math.round(remM)} M`;
+    const turnStr = turnDist > 0 ? `${arrow} ${turnLabel} IN ${turnDist}M` : `↑ FOLLOW ROAD`;
+    setTxt('gps-nav-txt', `${turnStr} • ${gpsWaypoint.label} (${distStr})`);
+    pill.classList.remove('hidden');
+  }
+
+  function computeAndPushGps(ax, az, bx, bz, label = 'GPS WAYPOINT') {
+    gpsWaypoint = { wx: bx, wz: bz, label };
+    const t0 = performance.now();
+    const res = roadGraph.ready ? roadGraph.findRoute(ax, az, bx, bz) : null;
+    if (res) {
+      gpsRoute = res;
+      window.__gm_gpsRoute = { nodes: res.count, totalM: Math.round(res.totalM), ms: +(performance.now() - t0).toFixed(2), label };
+    } else {
+      gpsRoute = { pts: new Float32Array([ax, az, bx, bz]), count: 2, totalM: Math.hypot(bx - ax, bz - az) };
+      window.__gm_gpsRoute = { nodes: 2, totalM: Math.round(gpsRoute.totalM), ms: 0, label };
+    }
+    pushGpsToWasm(stat(18), stat(19));
+    updateTurnByTurnBanner(stat(18), stat(19));
+    lastGpsRecalcAt = performance.now();
+    return gpsRoute;
+  }
+
+  window.__gm_setWaypoint = (wx, wz, label = 'GPS WAYPOINT') => {
+    gpsStart = null;
+    return computeAndPushGps(stat(18), stat(19), wx, wz, label);
+  };
+  window.__gm_routeAB = (ax, az, bx, bz, label = 'A→B ROUTE') => {
+    gpsStart = { wx: ax, wz: az, label: 'POINT A' };
+    return computeAndPushGps(ax, az, bx, bz, label);
+  };
+
   const mapFilter = { 1: true, 2: true, 3: true, 4: true, 5: true, 6: true, 7: true, lm: true };
   let mapZoom = 1.0, mapPanX = 0.5, mapPanY = 0.5;
   let mapDrag = false, mapDragStartX = 0, mapDragStartY = 0, mapDragMoved = false;
@@ -1290,7 +1757,6 @@ async function boot() {
     ctx.fillStyle = '#061a2e';
     ctx.fillRect(0, 0, W, H);
 
-    // Compute world-to-screen mapping preserving Lebanon aspect ratio (1516 / 1647)
     const mapAspect = 1516 / 1647;
     const baseH = Math.min(H, W / mapAspect) * mapZoom;
     const baseW = baseH * mapAspect;
@@ -1302,8 +1768,8 @@ async function boot() {
       ctx.drawImage(minimapImg, ox, oy, baseW, baseH);
     }
 
-    // Draw curated GTA 5-density Lebanese venues (120 iconic Barbers, Garages, Ahwet, Gas, Banks, Hospitals, Ammu-Nation)
-    const dotR = mapZoom >= 4.0 ? 7.5 : (mapZoom >= 1.8 ? 5.8 : 4.5);
+    // Draw GTA 5 Service Venues
+    const dotR = mapZoom >= 4.0 ? 7.0 : (mapZoom >= 1.8 ? 5.2 : 4.0);
     for (let i = 0; i < jsPoiKind.length; i++) {
       const k = jsPoiKind[i];
       if (!mapFilter[k]) continue;
@@ -1311,37 +1777,38 @@ async function boot() {
       if (sx < -16 || sx > W + 16 || sy < -16 || sy > H + 16) continue;
       const pm = GTA_POI_META[k];
       ctx.fillStyle = 'rgba(7,11,22,0.88)';
-      ctx.beginPath();
-      ctx.arc(sx, sy, dotR + 1.5, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.beginPath(); ctx.arc(sx, sy, dotR + 1.4, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = pm.color;
-      ctx.beginPath();
-      ctx.arc(sx, sy, dotR, 0, Math.PI * 2);
-      ctx.fill();
-      if (mapZoom >= 1.5) {
+      ctx.beginPath(); ctx.arc(sx, sy, dotR, 0, Math.PI * 2); ctx.fill();
+      if (mapZoom >= 1.6) {
         ctx.fillStyle = '#070b14';
-        ctx.font = `900 ${mapZoom >= 4.0 ? 10 : 8}px Inter, system-ui, sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
+        ctx.font = `900 ${mapZoom >= 4.0 ? 9.5 : 7.5}px Inter, system-ui, sans-serif`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText(pm.icon, sx, sy + 0.5);
       }
     }
 
-    // Draw 16 Real 1:1 Landmarks
+    // Draw ALL 304 Real Lebanon Monuments (Hero sites always prominent, all 304 visible!)
     if (mapFilter.lm) {
-      ctx.font = '800 9.5px Inter, system-ui, sans-serif';
-      for (const lm of LANDMARKS_16) {
-        const [sx, sy] = w2s(lm.wx, lm.wz);
-        if (sx < -40 || sx > W + 40 || sy < -20 || sy > H + 20) continue;
-        ctx.fillStyle = '#fbbf24';
+      ctx.font = '800 9px Inter, system-ui, sans-serif';
+      const mons = allMonuments.length ? allMonuments : LANDMARKS_16.map((l) => ({ name: l.name, x: l.wx, z: l.wz, hero: 1 }));
+      for (let i = 0; i < mons.length; i++) {
+        const lm = mons[i];
+        if (!lm.hero && mapZoom < 1.5 && (i & 1)) continue;
+        const [sx, sy] = w2s(lm.x, lm.z);
+        if (sx < -30 || sx > W + 30 || sy < -20 || sy > H + 20) continue;
+        const r = lm.hero ? 6.2 : (mapZoom >= 3.0 ? 4.4 : 3.2);
+        ctx.fillStyle = lm.hero ? '#fbbf24' : '#f59e0b';
+        ctx.strokeStyle = '#070b14';
+        ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.moveTo(sx, sy - 5.5); ctx.lineTo(sx + 5, sy); ctx.lineTo(sx, sy + 5.5); ctx.lineTo(sx - 5, sy);
-        ctx.closePath(); ctx.fill();
-        if (mapZoom >= 2.0) {
-          ctx.fillStyle = 'rgba(7,11,22,0.82)';
+        ctx.moveTo(sx, sy - r); ctx.lineTo(sx + r * 0.9, sy); ctx.lineTo(sx, sy + r); ctx.lineTo(sx - r * 0.9, sy);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        if (lm.hero || mapZoom >= 4.2) {
+          ctx.fillStyle = 'rgba(7,11,22,0.85)';
           const tw = ctx.measureText(lm.name).width + 8;
-          ctx.fillRect(sx + 7, sy - 7, tw, 14);
-          ctx.fillStyle = '#fef3c7';
+          ctx.fillRect(sx + 7, sy - 6.5, tw, 13);
+          ctx.fillStyle = lm.hero ? '#fef08a' : '#fef3c7';
           ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
           ctx.fillText(lm.name, sx + 11, sy);
         }
@@ -1363,43 +1830,66 @@ async function boot() {
       ctx.fillText(r.name, sx, sy - 10.5);
     }
 
-    // Player Position + Purple GTA 5 GPS Waypoint Route Line!
+    // Draw REAL GTA 5 Purple Road-Following GPS Route (A -> B across connected Lebanon road graph!)
     const px = stat(18), pz = stat(19);
     const [psx, psy] = w2s(px, pz);
+    if (gpsRoute && gpsRoute.count >= 2) {
+      const pts = gpsRoute.pts;
+      const cnt = gpsRoute.count;
+      // Outer purple glow
+      ctx.strokeStyle = 'rgba(168, 85, 247, 0.35)';
+      ctx.lineWidth = 7.5;
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let i = 0; i < cnt; i++) {
+        const [rx, ry] = w2s(pts[i * 2], pts[i * 2 + 1]);
+        if (i === 0) ctx.moveTo(rx, ry); else ctx.lineTo(rx, ry);
+      }
+      ctx.stroke();
+      // Crisp bright GTA 5 magenta-purple road ribbon
+      ctx.strokeStyle = '#d946ef';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      for (let i = 0; i < cnt; i++) {
+        const [rx, ry] = w2s(pts[i * 2], pts[i * 2 + 1]);
+        if (i === 0) ctx.moveTo(rx, ry); else ctx.lineTo(rx, ry);
+      }
+      ctx.stroke();
+    }
+    if (gpsStart) {
+      const [asx, asy] = w2s(gpsStart.wx, gpsStart.wz);
+      ctx.fillStyle = '#22c55e'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(asx, asy, 7.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#052e16'; ctx.font = '900 9px Inter, system-ui, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('A', asx, asy + 0.5);
+    }
     if (gpsWaypoint) {
       const [wsx, wsy] = w2s(gpsWaypoint.wx, gpsWaypoint.wz);
-      ctx.strokeStyle = '#c084fc';
-      ctx.lineWidth = 2.6;
-      ctx.setLineDash([6, 4]);
-      ctx.beginPath(); ctx.moveTo(psx, psy); ctx.lineTo(wsx, wsy); ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = '#a855f7';
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(wsx, wsy, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#a855f7'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(wsx, wsy, 7.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ffffff'; ctx.font = '900 9px Inter, system-ui, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('B', wsx, wsy + 0.5);
     }
 
     // Player White-Gold Pulse Marker
     ctx.fillStyle = 'rgba(251,191,36,0.34)';
     ctx.beginPath(); ctx.arc(psx, psy, 11, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 2.2;
+    ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 2.2;
     ctx.beginPath(); ctx.arc(psx, psy, 5.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
     const wpEl = $('gta-map-wp');
     if (wpEl) {
-      if (gpsWaypoint) {
-        const dKm = (Math.hypot(gpsWaypoint.wx - px, gpsWaypoint.wz - pz) / 1000).toFixed(1);
-        wpEl.textContent = `GPS: ${gpsWaypoint.label} (${dKm} KM)`;
+      if (gpsWaypoint && gpsRoute) {
+        const dKm = (gpsRoute.totalM / 1000).toFixed(1);
+        const fromTag = gpsStart ? `${gpsStart.label} → ` : '';
+        wpEl.textContent = `GPS ROAD ROUTE: ${fromTag}${gpsWaypoint.label} (${dKm} KM • ${gpsRoute.count} NODES)`;
       } else {
-        wpEl.textContent = `ZOOM ${mapZoom.toFixed(1)}× • ${jsPoiKind.length} VENUES • CLICK TO SET GPS`;
+        wpEl.textContent = `ZOOM ${mapZoom.toFixed(1)}× • ${allMonuments.length} MONUMENTS • CLICK ANY POINT FOR ROAD GPS`;
       }
     }
   }
 
   function renderMapModal() {
-    // Center map nicely around player on open
     const px = stat(18), pz = stat(19);
     mapPanX = Math.max(0.05, Math.min(0.95, (px - MAP_X0) / MAP_W));
     mapPanY = Math.max(0.05, Math.min(0.95, (pz - MAP_Z0) / MAP_H));
@@ -1410,7 +1900,7 @@ async function boot() {
       filt._built = true;
       const defs = [
         [1, '✂ BARBER'], [2, '🔧 GARAGE'], [3, '☕ AHWEH'], [4, '⛽ GAZ'],
-        [5, '$ BANK'], [6, '✚ HOSP'], [7, '🔫 AMMU'], ['lm', '🏛 16 LANDMARKS'],
+        [5, '$ BANK'], [6, '✚ HOSP'], [7, '🔫 AMMU'], ['lm', `🏛 ${allMonuments.length || 304} MONUMENTS`],
       ];
       for (const [k, lbl] of defs) {
         const b = document.createElement('button');
@@ -1424,25 +1914,73 @@ async function boot() {
         };
         filt.appendChild(b);
       }
+      // Point A / Point B Route Planner Toggle
+      const abBtn = document.createElement('button');
+      abBtn.id = 'btn-map-pick-a';
+      abBtn.className = 'map-chip';
+      abBtn.style.borderColor = '#22c55e';
+      abBtn.textContent = '📍 SET START (A)';
+      abBtn.onclick = () => {
+        mapPickMode = mapPickMode === 'A' ? 'B' : 'A';
+        abBtn.classList.toggle('on', mapPickMode === 'A');
+        abBtn.textContent = mapPickMode === 'A' ? '📍 CLICKING SETS POINT A' : '📍 SET START (A)';
+      };
+      filt.appendChild(abBtn);
+
+      const clrBtn = document.createElement('button');
+      clrBtn.className = 'map-chip';
+      clrBtn.textContent = '✕ CLEAR GPS';
+      clrBtn.onclick = () => {
+        gpsStart = null; gpsWaypoint = null; gpsRoute = null;
+        if (e.gm3d_set_gps_path) e.gm3d_set_gps_path(handle, gpsScratch.ptr, 32, 0);
+        $('gps-nav-pill')?.classList.add('hidden');
+        drawGtaMap();
+      };
+      filt.appendChild(clrBtn);
     }
 
     const jumps = $('gta-map-jumps');
-    if (jumps && !jumps._built) {
-      jumps._built = true;
-      const quickSpots = [
-        ['RAOUCHE', -39180, 1137], ['HAMRA', -38150, 420], ['MARTYRS SQ', -36305, 450],
-        ['BEIRUT SOUKS', -36626, 120], ['JOUNIEH', -25888, -8970], ['BYBLOS', -23180, -24470],
-        ['TRIPOLI', -5135, -59197], ['BAALBEK', 28289, -11767], ['BEITEDDINE', -29574, 22761],
-        ['SIDON', -47960, 36929], ['TYRE', -65067, 70031],
-      ];
-      for (const [name, wx, wz] of quickSpots) {
+    const searchInput = $('gta-mon-search');
+    const populateMonuments = (q = '') => {
+      if (!jumps) return;
+      jumps.innerHTML = '';
+      const ql = q.trim().toLowerCase();
+      let list;
+      if (ql) {
+        list = allMonuments.filter((m) => m.name.toLowerCase().includes(ql) || m.slug.toLowerCase().includes(ql)).slice(0, 18);
+      } else {
+        // Featured hero monuments + AUB + iconic Lebanon landmarks
+        const heroes = allMonuments.filter((m) => m.hero || /aub|manara|alamin|martyrs|silos|jeita|casino|beiteddine|cedars/i.test(m.slug));
+        list = heroes.slice(0, 18);
+      }
+      for (const m of list) {
         const b = document.createElement('button');
         b.className = 'm-chip';
-        b.textContent = name;
-        b.onclick = () => { closeModals(); teleportTo(wx, wz, name); };
+        b.textContent = (m.hero ? '★ ' : '🏛 ') + m.name.toUpperCase();
+        b.title = 'Click: Route GPS • Shift+Click: Teleport';
+        b.onclick = (ev) => {
+          if (ev.shiftKey) {
+            closeModals();
+            teleportTo(m.x, m.z, m.name.toUpperCase());
+          } else {
+            const ax = gpsStart ? gpsStart.wx : stat(18);
+            const az = gpsStart ? gpsStart.wz : stat(19);
+            computeAndPushGps(ax, az, m.x, m.z, m.name.toUpperCase());
+            mapPanX = Math.max(0.02, Math.min(0.98, (m.x - MAP_X0) / MAP_W));
+            mapPanY = Math.max(0.02, Math.min(0.98, (m.z - MAP_Z0) / MAP_H));
+            if (mapZoom < 3.0) mapZoom = 3.2;
+            drawGtaMap();
+          }
+        };
+        b.ondblclick = () => { closeModals(); teleportTo(m.x, m.z, m.name.toUpperCase()); };
         jumps.appendChild(b);
       }
+    };
+    if (searchInput && !searchInput._bound) {
+      searchInput._bound = true;
+      searchInput.addEventListener('input', () => populateMonuments(searchInput.value));
     }
+    populateMonuments(searchInput ? searchInput.value : '');
 
     const stage = $('gta-map-stage');
     if (stage && !mapStageBound) {
@@ -1488,7 +2026,18 @@ async function boot() {
         if (ev.target.closest('button') || mapDragMoved) return;
         const [wx, wz] = screenToWorld(ev.clientX, ev.clientY);
         const np = nearestPlace(wx, wz);
-        gpsWaypoint = { wx, wz, label: np ? np.n.toUpperCase() : 'LEBANON GPS' };
+        const lbl = np ? np.n.toUpperCase() : 'LEBANON GPS';
+        if (mapPickMode === 'A' || ev.shiftKey) {
+          gpsStart = { wx, wz, label: lbl };
+          mapPickMode = 'B';
+          const ab = $('btn-map-pick-a');
+          if (ab) { ab.classList.remove('on'); ab.textContent = '📍 SET START (A)'; }
+          if (gpsWaypoint) computeAndPushGps(wx, wz, gpsWaypoint.wx, gpsWaypoint.wz, gpsWaypoint.label);
+        } else {
+          const ax = gpsStart ? gpsStart.wx : stat(18);
+          const az = gpsStart ? gpsStart.wz : stat(19);
+          computeAndPushGps(ax, az, wx, wz, lbl);
+        }
         drawGtaMap();
       });
       stage.addEventListener('dblclick', (ev) => {
@@ -1583,6 +2132,12 @@ async function boot() {
     refreshHud(true);
   };
 
+  const summonJetSki = () => {
+    act(19, 0);
+    showBanner('MEDITERRANEAN JET SKI', 'READY ON THE WATER • [SHIFT] TURBO • [F] DISMOUNT', '#06b6d4');
+    refreshHud(true);
+  };
+
   const talkToNearbyNpc = () => {
     // 1. Active Story Objective OR GTA 5 Service Venue (Barber / Garage / Ahweh / Gas / Bank / Hospital / Ammu-Nation!)
     const res12 = act(12, 0);
@@ -1613,9 +2168,10 @@ async function boot() {
     const opts = getPerfOpts(dlssIdx);
     gpu.setPerf(opts);
     const p = DLSS_PRESETS[dlssIdx];
+    act(20, p.mobileWasm || 0);
     window.__gm_dlss = p.label;
     $('btn-q-dlss').textContent = `GRAPHICS: ${p.label}`;
-    showBanner(p.label, `INTERNAL ${Math.round(p.scale * 100)}% → RCAS SUPER-RESOLUTION`, '#38bdf8');
+    showBanner(p.label, p.mobileWasm ? '120 FPS MOBILE TURBO • ZERO BLOOM/AO OVERHEAD' : `INTERNAL ${Math.round(p.scale * 100)}% → RCAS SUPER-RESOLUTION`, '#38bdf8');
   };
 
   const advanceCinematic = () => {
@@ -1670,6 +2226,8 @@ async function boot() {
   $('btn-q-swap').onclick    = () => { closeModals(); audio.unlock(); swapTonyAli(); };
   if ($('btn-q-wheel')) $('btn-q-wheel').onclick = () => { toggleWeaponWheel(); };
   $('btn-q-ferrari').onclick = () => { closeModals(); audio.unlock(); summonFerrari(); };
+  if ($('btn-q-jetski')) $('btn-q-jetski').onclick = () => { closeModals(); audio.unlock(); summonJetSki(); };
+  if ($('hud-perf')) $('hud-perf').onclick = (ev) => { ev.stopPropagation(); cycleDlss(); };
   $('btn-q-dossier').onclick = () => toggleModal('dossier-modal');
   $('btn-q-map').onclick     = () => toggleModal('map-modal');
   $('btn-q-armory').onclick  = () => toggleModal('armory-modal');
@@ -1716,6 +2274,7 @@ async function boot() {
   bindTap($('btn-foot-talk'),    () => talkToNearbyNpc());
   bindTap($('btn-foot-car'),     () => toggleVehicle());
   bindTap($('btn-foot-swap'),    () => swapTonyAli());
+  bindTap($('btn-foot-jetski'),  () => summonJetSki());
 
   // Driving Gangstar Vegas Pedals & Buttons
   bindHold($('btn-drv-gas'),   (v) => { touchGas = v; });
@@ -1737,6 +2296,7 @@ async function boot() {
     if (k === 'e') talkToNearbyNpc();
     else if (k === 'f') toggleVehicle();
     else if (k === 'g') summonFerrari();
+    else if (k === 'k') summonJetSki();
     else if (k === 'r') { if (act(17, 0) === 1) audio.playReload(); refreshHud(true); }
     else if (k === 'h') { if (act(18, 0) === 1) audio.playHorn(); }
     else if (k === 'x') swapTonyAli();
@@ -1892,18 +2452,29 @@ async function boot() {
       mctx.beginPath(); mctx.arc(pmx, pmy, 3.0, 0, Math.PI * 2); mctx.fill();
     }
 
-    // Active Purple GPS Waypoint Line (if set on GTA Map) OR Golden Objective Line!
+    // Active Purple GTA 5 Road-Following GPS Polyline OR Golden Objective Line!
     const ox = gpsWaypoint ? gpsWaypoint.wx : stat(22);
     const oz = gpsWaypoint ? gpsWaypoint.wz : stat(23);
     const [omx, omy] = toM(ox, oz);
-    mctx.strokeStyle = gpsWaypoint ? 'rgba(192, 132, 252, 0.88)' : 'rgba(251, 191, 36, 0.72)';
-    mctx.lineWidth = 2.4;
-    mctx.setLineDash([4, 3]);
-    mctx.beginPath();
-    mctx.moveTo(cx, cy);
-    mctx.lineTo(omx, omy);
-    mctx.stroke();
-    mctx.setLineDash([]);
+    if (gpsRoute && gpsRoute.count >= 2) {
+      const pts = gpsRoute.pts;
+      mctx.strokeStyle = '#d946ef';
+      mctx.lineWidth = 3.2;
+      mctx.lineJoin = 'round';
+      mctx.beginPath();
+      let started = false;
+      for (let i = 0; i < gpsRoute.count; i++) {
+        const [rx, ry] = toM(pts[i * 2], pts[i * 2 + 1]);
+        if (!started) { mctx.moveTo(rx, ry); started = true; } else { mctx.lineTo(rx, ry); }
+      }
+      mctx.stroke();
+    } else {
+      mctx.strokeStyle = 'rgba(251, 191, 36, 0.72)';
+      mctx.lineWidth = 2.2;
+      mctx.setLineDash([4, 3]);
+      mctx.beginPath(); mctx.moveTo(cx, cy); mctx.lineTo(omx, omy); mctx.stroke();
+      mctx.setLineDash([]);
+    }
 
     const aliveEnemies = e.gm3d_copy_minimap(handle, mScratch.ptr, mScratch.count) >>> 0;
     const mView = new Float32Array(e.memory.buffer, mScratch.ptr, 30 + aliveEnemies * 3);
@@ -1921,6 +2492,23 @@ async function boot() {
     for (const [nx, nz] of castPts) {
       const [mx, my] = toM(nx, nz);
       mctx.beginPath(); mctx.arc(mx, my, 2.5, 0, Math.PI * 2); mctx.fill();
+    }
+
+    // Flashing Red/Blue Lebanese ISF Police Cruisers on Radar!
+    if (e.gm3d_copy_police) {
+      const pCnt = e.gm3d_copy_police(handle, policeScratch.ptr, policeScratch.count) >>> 0;
+      if (pCnt > 0) {
+        const pView = new Float32Array(e.memory.buffer, policeScratch.ptr, pCnt * 3);
+        const flash = ((performance.now() * 0.009) | 0) & 1;
+        for (let i = 0; i < pCnt; i++) {
+          const [pmx, pmy] = toM(pView[i * 3], pView[i * 3 + 1]);
+          const siren = pView[i * 3 + 2] > 0.5;
+          mctx.fillStyle = siren ? (flash ? '#ef4444' : '#3b82f6') : '#60a5fa';
+          mctx.strokeStyle = '#ffffff';
+          mctx.lineWidth = 1.2;
+          mctx.beginPath(); mctx.arc(pmx, pmy, siren ? 4.4 : 3.2, 0, Math.PI * 2); mctx.fill(); mctx.stroke();
+        }
+      }
     }
 
     // Hostiles & Boss
@@ -2017,7 +2605,7 @@ async function boot() {
     lastNow = now;
     const dt = Math.min(0.05, Math.max(0.001, dtMs * 0.001));
 
-    const inCarNow = stat(9) === 1;
+    const inCarNow = stat(9) > 0;
     const kMask =
       ((keys['w'] || keys['arrowup'] || (inCarNow && touchGas)) ? 1 : 0) |
       ((keys['s'] || keys['arrowdown'] || (inCarNow && touchBrake)) ? 2 : 0) |
@@ -2156,10 +2744,40 @@ async function boot() {
       else if (bCode === 17) showBanner('AMMU-NATION ARMORY', 'ALL 10 WEAPONS RESTOCKED • ARMOR 100%', '#f43f5e');
     }
 
-    if ((++hudTick & 3) === 0 && curMode === 2) {
+    // Stream closest 16 of ALL 304 Lebanon Monuments dynamically into GPU slots 48..63!
+    updateDynamicMonuments(false);
+
+    // Live Police Siren proximity audio when ISF cruisers chase you!
+    const wantedNow = stat(3);
+    const policeDist = stat(60);
+    if (curMode === 2 && wantedNow > 0 && policeDist < 240 && (now - (frame._lastSiren || 0)) > 960) {
+      frame._lastSiren = now;
+      audio.playSirenBlip();
+    }
+
+    // Throttle HUD/Minimap/GPS DOM updates (every 4th frame desktop, every 6th in 120 FPS turbo) so 120Hz rAF NEVER stalls!
+    const hudDiv = (dlssIdx === 0) ? 6 : 4;
+    if ((++hudTick % hudDiv) === 0 && curMode === 2) {
       refreshHud(false);
       drawMinimap();
       drawCompass();
+      if (gpsWaypoint) {
+        const pxG = stat(18), pzG = stat(19);
+        updateTurnByTurnBanner(pxG, pzG);
+        if (!gpsStart && (now - lastGpsRecalcAt) > 1600) {
+          // Check if player strayed > 110m from active route or just advance chevrons
+          let minD2 = Infinity;
+          if (gpsRoute) {
+            for (let gi = 0; gi < gpsRoute.count; gi++) {
+              const dx = gpsRoute.pts[gi * 2] - pxG, dz = gpsRoute.pts[gi * 2 + 1] - pzG;
+              const d2 = dx * dx + dz * dz;
+              if (d2 < minD2) minD2 = d2;
+            }
+          }
+          if (minD2 > 110 * 110) computeAndPushGps(pxG, pzG, gpsWaypoint.wx, gpsWaypoint.wz, gpsWaypoint.label);
+          else { pushGpsToWasm(pxG, pzG); lastGpsRecalcAt = now; }
+        }
+      }
     }
 
     fpsFrames++;
@@ -2168,15 +2786,17 @@ async function boot() {
       const fps = Math.round((fpsFrames * 1000) / fpsAccumMs);
       window.__gm_fps = fps;
       setTxt('hud-perf', `${fps} FPS • ${DLSS_PRESETS[dlssIdx].short}`);
-      // Auto-DLSS FPS Guard: if rolling FPS stays < 40 on mobile/low GPU, step down render scale cleanly!
-      if (curMode === 2 && fps > 5 && fps < 38 && dlssIdx < 2) {
+      // Auto-120FPS Guard: if rolling FPS stays < 48 on a heavier tier, drop down cleanly toward 120 FPS TURBO!
+      if (curMode === 2 && fps > 5 && fps < 48 && dlssIdx > 0) {
         lowFpsStreak++;
         if (lowFpsStreak >= 4) {
           lowFpsStreak = 0;
-          dlssIdx++;
+          dlssIdx = Math.max(0, dlssIdx - 1);
+          const pNext = DLSS_PRESETS[dlssIdx];
           gpu.setPerf(getPerfOpts(dlssIdx));
-          window.__gm_dlss = DLSS_PRESETS[dlssIdx].label;
-          $('btn-q-dlss').textContent = `GRAPHICS: ${DLSS_PRESETS[dlssIdx].label}`;
+          act(20, pNext.mobileWasm || 0);
+          window.__gm_dlss = pNext.label;
+          $('btn-q-dlss').textContent = `GRAPHICS: ${pNext.label}`;
         }
       } else {
         lowFpsStreak = 0;
@@ -2186,6 +2806,7 @@ async function boot() {
     }
   }
 
+  updateDynamicMonuments(true);
   syncModeUI();
   refreshHud(true);
   window.__gm_bootMs = +(performance.now() - tBoot0).toFixed(1);

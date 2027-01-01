@@ -1068,22 +1068,42 @@ fn inst_fs(in: InstOut) -> @location(0) vec4f {
     albedo = mix(albedo, albedo * tex * 2.3, 0.75) * bvar * mix(1.0, 0.56, mk);
     ao *= mix(1.0, 0.62, mk);
 
-    if (abs(N.y) < 0.45 && mid == 0) {
-      let wx = fract((in.wp.x + in.wp.z) * 0.22);
-      let wy = fract(in.wp.y * 0.25);
-      let slab = smoothstep(0.0, 0.09, wy) * smoothstep(1.0, 0.91, wy);
-      ao *= mix(0.45, 1.0, slab);
-      let win = step(0.18, wx) * step(wx, 0.82) * step(0.20, wy) * step(wy, 0.78);
-      if (win > 0.5) {
-        let h = fract(sin(floor((in.wp.x + in.wp.z) * 0.22) * 12.98 + floor(in.wp.y * 0.25) * 78.23) * 43758.5);
-        let night_k = select(0.45, 1.65, i32(u.sun_dir.w + 0.5) == 1);
-        if (h > 0.42) {
-          emissive = mix(vec3f(1.0, 0.68, 0.30), vec3f(0.45, 0.82, 1.0), step(0.84, h)) * (0.75 + in.emis * 0.6) * night_k;
+    if (abs(N.y) < 0.45 && (mid == 0 || mid == 10 || mid == 19)) {
+      let w_aa = smoothstep(340.0, 55.0, length(u.cam_pos.xyz - in.wp));
+      let horiz = select(in.wp.x, in.wp.z, abs(N.x) > abs(N.z));
+      let bay_s = select(0.32, 0.27, mid == 19);
+      let flr_s = select(0.30, 0.28, mid == 19);
+      let wx = fract(horiz * bay_s);
+      let wy = fract(in.wp.y * flr_s);
+      let slab = smoothstep(0.0, 0.08, wy) * smoothstep(1.0, 0.92, wy);
+      ao *= mix(1.0, mix(0.62, 1.0, slab), w_aa);
+      let in_win = step(0.24, wx) * step(wx, 0.76) * step(0.24, wy) * step(wy, 0.80);
+      let is_shutter = select(0.0, (step(0.13, wx) * step(wx, 0.24) + step(0.76, wx) * step(wx, 0.87)) * step(0.24, wy) * step(wy, 0.80), mid == 19);
+      let is_sill = step(0.18, wx) * step(wx, 0.82) * step(0.17, wy) * step(wy, 0.24);
+      if (is_sill > 0.5 && w_aa > 0.08) {
+        albedo = mix(albedo, vec3f(0.88, 0.84, 0.76), 0.75 * w_aa);
+        rough = 0.58;
+      } else if (is_shutter > 0.5 && w_aa > 0.08) {
+        // Classic Lebanese cedar-olive painted louvered villa shutters!
+        albedo = mix(albedo, vec3f(0.14, 0.27, 0.19), 0.88 * w_aa);
+        rough = 0.62;
+      } else if (in_win > 0.5 && w_aa > 0.04) {
+        let mull = step(abs(wx - 0.50), 0.032) + step(abs(wy - 0.52), 0.028);
+        if (mull > 0.5 && w_aa > 0.22) {
+          albedo = vec3f(0.78, 0.75, 0.68);
+          rough = 0.52;
+        } else {
+          let h = fract(sin(floor(horiz * bay_s) * 12.98 + floor(in.wp.y * flr_s) * 78.23) * 43758.5);
+          let tod = i32(u.sun_dir.w + 0.5);
+          let night_k = select(select(0.32, 0.06, tod == 3), 1.85, tod == 1);
+          if (h > 0.44) {
+            emissive = mix(vec3f(1.0, 0.72, 0.36), vec3f(0.65, 0.86, 1.0), step(0.86, h)) * (0.65 + in.emis * 0.45) * night_k * w_aa;
+          }
+          albedo = mix(albedo, vec3f(0.04, 0.07, 0.12), w_aa);
+          rough = mix(rough, 0.07, w_aa);
+          metal = mix(metal, 0.22, w_aa);
+          clearcoat = mix(clearcoat, 0.82, w_aa);
         }
-        albedo = vec3f(0.03, 0.05, 0.09);
-        rough = 0.05;
-        metal = 0.25;
-        clearcoat = 0.75;
       }
     }
   } else if (mat == 1) {

@@ -495,7 +495,37 @@
       display: flex; justify-content: space-between; align-items: center; gap: 10px;
       margin-top: 10px; flex-wrap: wrap; font-size: 10.5px; font-weight: 800; color: #cbd5e1;
     }
-    .gta-map-jumps { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+    .gta-map-jumps { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; max-height: 78px; overflow-y: auto; }
+    #hud-perf { cursor: pointer; pointer-events: auto; transition: border-color 0.15s, background 0.15s; }
+    #hud-perf:hover { border-color: #38bdf8; background: rgba(56,189,248,0.22); }
+    #gps-nav-pill {
+      margin-top: 4px; padding: 4px 12px; border-radius: 999px;
+      background: rgba(15, 10, 32, 0.88); border: 1.5px solid #d946ef;
+      box-shadow: 0 4px 18px rgba(168, 85, 247, 0.40);
+      font-size: 10.5px; font-weight: 900; letter-spacing: 0.08em; color: #f5d0fe;
+      display: inline-flex; align-items: center; gap: 6px; pointer-events: none;
+    }
+    .water-badge {
+      position: fixed; left: 50%; bottom: 138px; transform: translateX(-50%); z-index: 8;
+      padding: 6px 14px; border-radius: 999px; font-size: 10.5px; font-weight: 900;
+      letter-spacing: 0.09em; pointer-events: none; backdrop-filter: blur(8px);
+      border: 1.5px solid rgba(56,189,248,0.75); background: rgba(6, 28, 48, 0.86); color: #bae6fd;
+    }
+    .water-badge.jetski { border-color: #22d3ee; color: #cffafe; background: rgba(8, 51, 68, 0.88); }
+    .water-badge.danger {
+      border-color: #ef4444; background: rgba(127, 29, 29, 0.92); color: #fecaca;
+      animation: sharkPulse 0.65s ease-in-out infinite alternate;
+    }
+    @keyframes sharkPulse { from { transform: translateX(-50%) scale(1.0); } to { transform: translateX(-50%) scale(1.06); } }
+    #hud-stars.evading { animation: evadeBlink 0.5s linear infinite; }
+    @keyframes evadeBlink { 0%, 100% { color: #fbbf24; } 50% { color: #38bdf8; opacity: 0.55; } }
+    .gta-mon-search-row { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
+    #gta-mon-search {
+      flex: 1; background: rgba(15, 23, 42, 0.90); color: #f8fafc;
+      border: 1px solid rgba(251, 191, 36, 0.35); border-radius: 8px;
+      padding: 6px 10px; font-size: 11px; font-weight: 700; outline: none;
+    }
+    #gta-mon-search:focus { border-color: #fbbf24; }
   </style>
 </head>
 <body>
@@ -505,7 +535,7 @@
   <section id="title-screen">
     <div class="title-top">
       <div id="blood-badge" class="badge-blood">BOOTING PURE BLOOD v0.0.26 3D ENGINE...</div>
-      <div class="badge-blood" style="color:#4ade80;border-color:rgba(74,222,128,0.45);">DLSS-5 RCAS • 100% PURE BLOOD WASM</div>
+      <div class="badge-blood" style="color:#4ade80;border-color:rgba(74,222,128,0.45);">120 FPS TURBO • 304 MONUMENTS • PURE BLOOD WASM</div>
     </div>
     <div class="title-center">
       <div class="title-kicker">BEIRUT • JOUNIEH • BAALBEK • SIDON • ALL OF LEBANON</div>
@@ -526,7 +556,7 @@
       <span>[R] RELOAD</span><span>•</span>
       <span>[H] HORN</span><span>•</span>
       <span>[X] SWAP DUO</span><span>•</span>
-      <span>[U] DLSS-5 MODE</span>
+      <span>[K] JET SKI</span><span>•</span><span>[U] 120 FPS TURBO</span>
     </div>
   </section>
 
@@ -580,6 +610,7 @@
     <div class="compass-wrap">
       <div class="compass-bar"><canvas id="compass-canvas" width="296" height="24"></canvas></div>
       <div id="hud-obj" class="compass-obj">◆ M01 • TALK TO FADI &amp; NADIA AT CAFÉ AL-MANARA</div>
+      <div id="gps-nav-pill" class="hidden"><span id="gps-nav-txt">↑ FOLLOW ROAD</span></div>
     </div>
 
     <div class="hud-top-right">
@@ -610,6 +641,7 @@
     <div id="quick-drawer" class="hidden">
       <button id="btn-q-dlss" class="q-item">GRAPHICS: DLSS-5 QUALITY</button>
       <button id="btn-q-ferrari" class="q-item">CALL FERRARI 458 [G]</button>
+      <button id="btn-q-jetski" class="q-item">SUMMON JET SKI [K]</button>
       <button id="btn-q-swap" class="q-item">SWAP TONY ↔ ALI [X]</button>
       <button id="btn-q-wheel" class="q-item">WEAPON WHEEL [TAB]</button>
       <button id="btn-q-dossier" class="q-item">CASE DOSSIER &amp; STORY [J]</button>
@@ -625,6 +657,7 @@
     <div id="sniper-scope" class="hidden"></div>
     <div id="crosshair" class="crosshair"></div>
     <div id="hitmarker"></div>
+    <div id="water-badge" class="water-badge hidden"></div>
     <button id="interact-pill" class="hidden">[E] TALK</button>
 
     <!-- Digital Speedometer + GTA 5 Nitro & Car Health Gauges -->
@@ -667,6 +700,7 @@
 
     <!-- On-Foot Gangstar Vegas Action Pad -->
     <div id="pad-foot" class="action-pad">
+      <button id="btn-foot-jetski" class="g-btn">JET SKI<br>[K]</button>
       <button id="btn-foot-swap" class="g-btn">SWAP<br>DUO</button>
       <button id="btn-foot-talk" class="g-btn">TALK<br>[E]</button>
       <button id="btn-foot-car" class="g-btn"><span id="btn-foot-car-lbl">DRIVE</span></button>
@@ -708,7 +742,7 @@
   <div id="map-modal" class="modal hidden">
     <div class="modal-card" style="width:min(980px,100%);">
       <div class="modal-head">
-        <h2>GTA LEBANON 1:1 MAP • 383,406 REAL BUILDINGS • 120 GTA VENUES</h2>
+        <h2>GTA LEBANON 1:1 MAP • 51,644 CONNECTED ROAD NODES • 304 REAL MONUMENTS</h2>
         <div style="display:flex;gap:6px;">
           <button id="btn-map-travel" class="btn-primary" style="padding:7px 14px;font-size:11px;">⚡ FAST TRAVEL TO WAYPOINT</button>
           <button id="btn-close-map" class="hud-btn">CLOSE [M]</button>
@@ -724,8 +758,11 @@
         </div>
       </div>
       <div class="gta-map-footer">
-        <span id="gta-map-cursor">WHEEL TO ZOOM • DRAG TO PAN • CLICK TO SET PURPLE GPS • DOUBLE-CLICK TO TELEPORT</span>
+        <span id="gta-map-cursor">CLICK SET DESTINATION (B) • SHIFT+CLICK SET START (A) • DOUBLE-CLICK TELEPORT</span>
         <span id="gta-map-wp" style="color:#c084fc;">NO GPS WAYPOINT SET</span>
+      </div>
+      <div class="gta-mon-search-row">
+        <input id="gta-mon-search" type="search" placeholder="Search all 304 Lebanon monuments (Raouche, AUB, Harissa, Baalbek, Byblos, Sidon, Tyre, Tripoli...)">
       </div>
       <div id="gta-map-jumps" class="gta-map-jumps"></div>
     </div>
@@ -744,6 +781,6 @@
     </div>
   </div>
 
-  <script type="module" src="./webgpu/gpu_host.js?v=42"></script>
+  <script type="module" src="./webgpu/gpu_host.js?v=43"></script>
 </body>
 </html>

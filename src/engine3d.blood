@@ -242,6 +242,84 @@ pub struct Blast3D {
     pub max_r: f32
 }
 
+
+pub const MAX_TRAFFIC_3D: u64 = 18u64
+pub const MAX_POLICE_3D: u64  = 4u64
+pub const MAX_COPS_3D: u64    = 4u64
+pub const MAX_JETSKIS_3D: u64 = 6u64
+pub const MAX_SHARKS_3D: u64  = 6u64
+
+@derive(Copy)
+pub struct TrafficCar3D {
+    pub active: bool
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub heading: f32
+    pub speed: f32
+    pub road_idx: u32
+    pub seg_t: f32
+    pub dir: f32
+    pub kind: u32
+    pub paint: u32
+}
+
+@derive(Copy)
+pub struct PoliceUnit3D {
+    pub active: bool
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub vx: f32
+    pub vz: f32
+    pub heading: f32
+    pub speed: f32
+    pub hp: f32
+    pub fire_cd: f32
+    pub on_foot: bool
+    pub siren_on: bool
+}
+
+@derive(Copy)
+pub struct JetSki3D {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub vx: f32
+    pub vz: f32
+    pub heading: f32
+    pub speed: f32
+    pub roll: f32
+    pub pitch: f32
+    pub color: u32
+}
+
+@derive(Copy)
+pub struct Shark3D {
+    pub active: bool
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub heading: f32
+    pub speed: f32
+    pub hp: f32
+    pub phase: f32
+    pub attack_cd: f32
+}
+
+fn empty_traffic() -> TrafficCar3D {
+    TrafficCar3D { active: false, x: 0.0, y: 0.0, z: 0.0, heading: 0.0, speed: 14.0, road_idx: 0u32, seg_t: 0.0, dir: 1.0, kind: 0u32, paint: 0u32 }
+}
+fn empty_police() -> PoliceUnit3D {
+    PoliceUnit3D { active: false, x: 0.0, y: 0.0, z: 0.0, vx: 0.0, vz: 0.0, heading: 0.0, speed: 0.0, hp: 120.0, fire_cd: 0.5, on_foot: false, siren_on: false }
+}
+fn empty_jetski() -> JetSki3D {
+    JetSki3D { x: -39510.0, y: 0.0, z: 1120.0, vx: 0.0, vz: 0.0, heading: -1.57, speed: 0.0, roll: 0.0, pitch: 0.0, color: 0u32 }
+}
+fn empty_shark() -> Shark3D {
+    Shark3D { active: true, x: -39850.0, y: -0.45, z: 1100.0, heading: 0.0, speed: 5.5, hp: 120.0, phase: 0.0, attack_cd: 0.0 }
+}
+
 @derive(Copy)
 pub struct Region3D {
     pub x: f32
@@ -471,9 +549,33 @@ pub struct World3D {
     pub inst_count: u32
     pub inst_buf: Vec<f32>       // MAX_TOTAL_INST * 12 floats (4096 * 12)
     pub inst_order: Vec<u32>     // MAX_TOTAL_INST bucketed index order by mesh_id
-    pub mesh_offsets: [u32; 43]
-    pub mesh_counts: [u32; 43]
+    pub mesh_offsets: [u32; 64]
+    pub mesh_counts: [u32; 64]
     pub uniform_buf: [f32; 224]
+
+    // v43 Systems: Dynamic 304-Monument Streaming, Connected Traffic, ISF Police Chases,
+    // Swimming, Jet Skis, Sharks, Fish, GPS 3D Chevrons & 120 FPS Mobile Fast-Path!
+    pub perf_mobile: bool
+    pub in_water: bool
+    pub swim_phase: f32
+    pub active_jetski: i32
+    pub jetskis: [JetSki3D; 6]
+    pub traffic: [TrafficCar3D; 18]
+    pub police: [PoliceUnit3D; 4]
+    pub cops: [PoliceUnit3D; 4]
+    pub wanted_evade_t: f32
+    pub police_dist: f32
+    pub sharks: [Shark3D; 6]
+    pub shark_alert: u32
+    pub dyn_mon_active: [bool; 16]
+    pub dyn_mon_x: [f32; 16]
+    pub dyn_mon_z: [f32; 16]
+    pub dyn_mon_yaw: [f32; 16]
+    pub dyn_mon_rad: [f32; 16]
+    pub dyn_mon_yoff: [f32; 16]
+    pub gps_cnt: u32
+    pub gps_x: [f32; 16]
+    pub gps_z: [f32; 16]
 }
 
 // ── Real NASA SRTM 30m Elevation & OpenStreetMap Coastline Samplers (Pure Blood!) ──
@@ -944,65 +1046,10 @@ fn stream_local_world(mut w: World3D, cx: f32, cz: f32) {
     w.stream_cx = cx
     w.stream_cz = cz
 
-    // ── 0. ALL 16 REAL 1:1 METER 3D LEBANESE LANDMARKS (from wip-lebanon-fully-mapped!) ──
-    if std.f32.abs(cx + 39752.8) < 9500.0 && std.f32.abs(cz + 9.8) < 9500.0 {
-        add_real_landmark(mut w, MESH_LM_MANARA,     -39752.8, -9.8,     MAT_BEIRUT,  -999.0)
-    }
-    if std.f32.abs(cx + 37012.2) < 9500.0 && std.f32.abs(cz + 138.6) < 9500.0 {
-        add_real_landmark(mut w, MESH_LM_TERRACES,   -37012.2, -138.6,   MAT_CITADEL, -999.0)
-    }
-    if std.f32.abs(cx + 38596.0) < 9500.0 && std.f32.abs(cz + 4.2) < 9500.0 {
-        add_real_landmark(mut w, MESH_LM_AUB,        -38596.0, -4.2,     MAT_BEIRUT,  -999.0)
-    }
-    if std.f32.abs(cx + 36411.3) < 9500.0 && std.f32.abs(cz - 524.8) < 9500.0 {
-        add_real_landmark(mut w, MESH_LM_ALAMIN,     -36411.3, 524.8,    MAT_ROMAN,   -999.0)
-    }
-    if std.f32.abs(cx + 23101.8) < 11000.0 && std.f32.abs(cz + 8805.7) < 11000.0 {
-        add_real_landmark(mut w, MESH_LM_HARISSA,    -23101.8, -8805.7,  MAT_ROMAN,   -999.0)
-    }
-    if std.f32.abs(cx + 24035.4) < 11000.0 && std.f32.abs(cz + 12748.1) < 11000.0 {
-        add_real_landmark(mut w, MESH_LM_CASINO,     -24035.4, -12748.1, MAT_CITADEL, -999.0)
-    }
-    if std.f32.abs(cx - 28289.3) < 12000.0 && std.f32.abs(cz + 11767.4) < 12000.0 {
-        add_real_landmark(mut w, MESH_LM_BAALBEK,     28289.3, -11767.4, MAT_ROMAN,   -999.0)
-    }
-    if std.f32.abs(cx + 5693.7) < 11000.0 && std.f32.abs(cz + 59576.6) < 11000.0 {
-        add_real_landmark(mut w, MESH_LM_TRIPOLI,    -5693.7, -59576.6,  MAT_CASTLE,  -999.0)
-    }
-    if std.f32.abs(cx + 48240.0) < 11000.0 && std.f32.abs(cz - 36929.1) < 11000.0 {
-        add_real_landmark(mut w, MESH_LM_SIDON,      -48240.0, 36929.1,  MAT_CASTLE,  0.25)
-    }
-    if std.f32.abs(cx + 36305.1) < 9500.0 && std.f32.abs(cz - 396.0) < 9500.0 {
-        add_real_landmark(mut w, MESH_LM_MARTYRS,    -36305.1, 396.0,    MAT_ROMAN,   -999.0)
-    }
-    if std.f32.abs(cx + 36626.2) < 9500.0 && std.f32.abs(cz - 62.6) < 9500.0 {
-        add_real_landmark(mut w, MESH_LM_SOUKS,      -36626.2, 62.6,     MAT_BEIRUT,  -999.0)
-    }
-    if std.f32.abs(cx + 65066.8) < 11000.0 && std.f32.abs(cz - 70030.7) < 11000.0 {
-        add_real_landmark(mut w, MESH_LM_TYRE,       -65066.8, 70030.7,  MAT_ROMAN,   -999.0)
-    }
-    if std.f32.abs(cx + 36346.9) < 9500.0 && std.f32.abs(cz - 715.7) < 9500.0 {
-        add_real_landmark(mut w, MESH_LM_EGG,        -36346.9, 715.7,    MAT_CASTLE,  -999.0)
-    }
-    if std.f32.abs(cx + 37344.8) < 9500.0 && std.f32.abs(cz - 3622.6) < 9500.0 {
-        add_real_landmark(mut w, MESH_LM_SPORTS,     -37344.8, 3622.6,   MAT_BEIRUT,  -999.0)
-    }
-    if std.f32.abs(cx + 37381.8) < 9500.0 && std.f32.abs(cz + 183.0) < 9500.0 {
-        add_real_landmark(mut w, MESH_LM_STGEORGES,  -37381.8, -183.0,   MAT_BEIRUT,  -999.0)
-    }
-    if std.f32.abs(cx + 29574.2) < 11000.0 && std.f32.abs(cz - 22761.4) < 11000.0 {
-        add_real_landmark(mut w, MESH_LM_BEITEDDINE, -29574.2, 22761.4,  MAT_ROMAN,   -999.0)
-    }
+    // ── 0. ALL 304 REAL LEBANON MONUMENTS ARE STREAMED DYNAMICALLY INTO GPU SLOTS 48..63 (Zero duplicates!) ──
 
-    // ── 1. NATURAL COASTAL FEATURES (Raouche Pigeon Rocks, Corniche Palms, Sidon Causeway, Cedars) ──
+    // ── 1. NATURAL COASTAL FEATURES (Corniche Palms, Sidon Causeway, Cedars; Raouche uses real site_raouche.bmesh!) ──
     if std.f32.abs(cx + 39200.0) < 3500.0 && std.f32.abs(cz - 1137.0) < 3500.0 {
-        let rx = -39627.0
-        let rz = 1137.0
-        push_static_m(mut w, MESH_ROCK, rx, 15.0, rz - 16.0, 0.25, 30.0, 42.0, 24.0, MAT_CASTLE, 0.80, 0.72, 0.60, 0.0)
-        push_static_m(mut w, MESH_ROCK, rx + 2.0, 14.0, rz + 16.0, -0.35, 26.0, 38.0, 22.0, MAT_CASTLE, 0.78, 0.70, 0.58, 0.0)
-        push_static_m(mut w, MESH_ARCH, rx + 1.0, 17.5, rz, 1.57, 36.0, 36.0, 20.0, MAT_CASTLE, 0.82, 0.74, 0.62, 0.0)
-        push_static_m(mut w, MESH_ROCK, rx + 1.0, 32.0, rz, 0.65, 26.0, 15.0, 36.0, MAT_CASTLE, 0.80, 0.72, 0.60, 0.0)
-        push_static_m(mut w, MESH_ROCK, rx - 16.0, 15.5, rz + 28.0, 0.8, 22.0, 40.0, 22.0, MAT_CASTLE, 0.76, 0.68, 0.56, 0.0)
         for i in 0u32..8u32 {
             let pz = 1075.0 + i.to_f32() * 16.0
             let px0 = -39192.0
@@ -1027,6 +1074,32 @@ fn stream_local_world(mut w: World3D, cx: f32, cz: f32) {
             let em = real_elev_m_w(w, tx, tz)
             if em > 800.0 && em < 2350.0 {
                 add_cedar_static(mut w, tx, tz, 0.95 + (ci % 4u32).to_f32() * 0.14)
+            }
+        }
+    }
+
+    // ── 1B. GOLDEN LEBANESE BEACHES (Ramlet el-Baida, Raouche Cove, Jounieh Bay, Byblos, Batroun, Sidon, Tyre!) ──
+    let b_xs: [f32; 7] = [-39320.0, -39490.0, -25200.0, -23620.0, -22250.0, -48050.0, -64450.0]
+    let b_zs: [f32; 7] = [  2480.0,   1180.0,  -9150.0, -24200.0, -38950.0,  36980.0,  70600.0]
+    for bi in 0u64..7u64 {
+        let bx0 = b_xs[bi]
+        let bz0 = b_zs[bi]
+        if std.f32.abs(cx - bx0) < 2800.0 && std.f32.abs(cz - bz0) < 2800.0 {
+            let sx = coast_x_w(w, bz0)
+            push_static_m(mut w, MESH_BEVEL_BOX, sx - 12.0, 0.85, bz0, 0.0, 28.0, 0.45, 4.4, MAT_BEIRUT, 0.56, 0.40, 0.25, 0.0)
+            push_static_m(mut w, MESH_COLUMN, sx - 22.0, -0.5, bz0 - 1.8, 0.0, 0.35, 3.2, 0.35, MAT_CASTLE, 0.42, 0.30, 0.20, 0.0)
+            push_static_m(mut w, MESH_COLUMN, sx - 22.0, -0.5, bz0 + 1.8, 0.0, 0.35, 3.2, 0.35, MAT_CASTLE, 0.42, 0.30, 0.20, 0.0)
+            let u_cnt: u32 = if w.perf_mobile { 5u32 } else { 9u32 }
+            for ui in 0u32..u_cnt {
+                let uz = bz0 - 44.0 + ui.to_f32() * 11.0
+                let ux = coast_x_w(w, uz) + 8.5 + ((ui % 2u32).to_f32()) * 4.5
+                let uy = terrain_h_w(w, ux, uz)
+                if uy > 0.2 {
+                    let ur = if (ui % 3u32) == 0u32 { 0.96 } else if (ui % 3u32) == 1u32 { 0.18 } else { 0.95 }
+                    let ug = if (ui % 3u32) == 0u32 { 0.24 } else if (ui % 3u32) == 1u32 { 0.68 } else { 0.72 }
+                    let ub = if (ui % 3u32) == 0u32 { 0.24 } else if (ui % 3u32) == 1u32 { 0.90 } else { 0.18 }
+                    push_static_m(mut w, MESH_BEACH_UMBRELLA, ux, uy + 1.35, uz, (ui.to_f32()) * 0.7, 2.8, 2.7, 2.8, MAT_BEIRUT, ur, ug, ub, 0.0)
+                }
             }
         }
     }
@@ -1095,10 +1168,10 @@ fn stream_local_world(mut w: World3D, cx: f32, cz: f32) {
         let my_cz = std.f32.floor((cz + 105408.0) / 4096.0).to_i32()
         let n_cells = w.bldg_cell_cnt.to_u64()
         for pass in 0u32..2u32 {
-            let max_r: f32 = if pass == 0u32 { 430.0 } else { 1650.0 }
+            let max_r: f32 = if w.perf_mobile { (if pass == 0u32 { 340.0 } else { 1100.0 }) } else { (if pass == 0u32 { 430.0 } else { 1650.0 }) }
             let max_r2 = max_r * max_r
-            let min_r2: f32 = if pass == 0u32 { 0.0 } else { 430.0 * 430.0 }
-            let max_cap: u32 = if pass == 0u32 { 1350u32 } else { 2050u32 }
+            let min_r2: f32 = if pass == 0u32 { 0.0 } else { (if w.perf_mobile { 340.0 * 340.0 } else { 430.0 * 430.0 }) }
+            let max_cap: u32 = if w.perf_mobile { (if pass == 0u32 { 480u32 } else { 820u32 }) } else { (if pass == 0u32 { 1250u32 } else { 1850u32 }) }
             for ci in 0u64..n_cells {
                 if w.real_bldg_streamed >= max_cap || w.static_count.to_u64() >= MAX_STATIC_INST - 1200u64 { break }
                 let co = ci * 4u64
@@ -1127,7 +1200,7 @@ fn stream_local_world(mut w: World3D, cx: f32, cz: f32) {
                             let w2 = w.bldg_raw[ro + 2u64]
                             let bh = (w2 & 0xFFFFu32).to_f32() * 0.1
                             if pass == 0u32 || bh >= 15.0 {
-                                if coast_sdf_w(w, bx, bz) >= 1.5 && !is_near_real_landmark(bx, bz) {
+                                if coast_sdf_w(w, bx, bz) >= 1.5 && !is_near_real_landmark(bx, bz) && !is_near_dyn_monument(w, bx, bz) {
                                     let on_spawn = std.f32.abs(bx + 39180.0) < 12.0 && std.f32.abs(bz - 1137.0) < 16.0
                                     if !on_spawn {
                                         let hit_poi = false
@@ -1292,6 +1365,7 @@ pub fn load_lebanon_map_3d(mut w: World3D, raw: [u8]) -> u32 {
     w.terrain_dirty = true
     stream_local_world(mut w, w.px, w.pz)
     populate_vehicles_and_enemies(mut w)
+    init_v43_water_and_police(mut w)
     w.static_count
 }
 
@@ -1496,9 +1570,30 @@ pub fn World3D.new() -> World3D {
         inst_count: 0u32,
         inst_buf: move ib,
         inst_order: move io,
-        mesh_offsets: [0u32; 43],
-        mesh_counts: [0u32; 43],
+        mesh_offsets: [0u32; 64],
+        mesh_counts: [0u32; 64],
         uniform_buf: [0.0; 224],
+        perf_mobile: false,
+        in_water: false,
+        swim_phase: 0.0,
+        active_jetski: -1,
+        jetskis: [empty_jetski(); 6],
+        traffic: [empty_traffic(); 18],
+        police: [empty_police(); 4],
+        cops: [empty_police(); 4],
+        wanted_evade_t: 0.0,
+        police_dist: 999.0,
+        sharks: [empty_shark(); 6],
+        shark_alert: 0u32,
+        dyn_mon_active: [false; 16],
+        dyn_mon_x: [0.0; 16],
+        dyn_mon_z: [0.0; 16],
+        dyn_mon_yaw: [0.0; 16],
+        dyn_mon_rad: [0.0; 16],
+        dyn_mon_yoff: [0.0; 16],
+        gps_cnt: 0u32,
+        gps_x: [0.0; 16],
+        gps_z: [0.0; 16],
     }
     stream_local_world(mut w, w.px, w.pz)
     populate_vehicles_and_enemies(mut w)
@@ -1961,14 +2056,6 @@ fn clamp_world_pos_w(w: World3D, x: f32, z: f32) -> (f32, f32) {
     let max_z = w.dem_z1 - 180.0
     let cz = if z < min_z { min_z } else if z > max_z { max_z } else { z }
     let cx = if x < min_x { min_x } else if x > max_x { max_x } else { x }
-    let on_sidon_bridge = cz >= 36895.0 && cz <= 36965.0 && cx >= -48280.0 && cx <= -47950.0
-    if !on_sidon_bridge {
-        let sdf = coast_sdf_w(w, cx, cz)
-        if sdf < -2.0 {
-            let shore_x = coast_x_w(w, cz) + 18.0
-            if cx < shore_x { cx = shore_x }
-        }
-    }
     (cx, cz)
 }
 
@@ -2621,6 +2708,15 @@ pub fn step_world3d(
             w.px = clx
             w.py = w.cars[ci].y
             w.pz = clz
+            if w.cars[ci].y < -1.85 && coast_sdf_w(w, clx, clz) < -4.0 {
+                w.cars[ci].speed *= 0.12
+                w.cars[ci].vx *= 0.12
+                w.cars[ci].vz *= 0.12
+                w.active_car = -1
+                w.in_water = true
+                w.py = -0.55
+                w.sfx_bits |= 65536u32
+            }
 
             // High-speed roadkill on syndicate hostiles!
             if spd_abs > 15.0 {
@@ -2732,8 +2828,69 @@ pub fn step_world3d(
                 look_y = w.cars[ci].y + 1.9
                 look_z = clz + cs_d * 6.0
             }
+        } else if w.active_jetski >= 0 {
+            let ji = w.active_jetski.to_u64()
+            let top_js = if boost { 36.0 } else { 27.0 }
+            let acc_js = if boost { 16.5 } else { 11.5 }
+            if std.f32.abs(fwd_in) > 0.05 {
+                w.jetskis[ji].speed += fwd_in * acc_js * dt
+            } else {
+                w.jetskis[ji].speed *= (1.0 - dt * 1.65)
+            }
+            if w.jetskis[ji].speed > top_js { w.jetskis[ji].speed = top_js }
+            if w.jetskis[ji].speed < -9.0 { w.jetskis[ji].speed = -9.0 }
+            let turn_gain = 2.35 * (0.35 + 0.65 * (if std.f32.abs(w.jetskis[ji].speed) > 12.0 { 1.0 } else { std.f32.abs(w.jetskis[ji].speed) / 12.0 }))
+            w.jetskis[ji].heading -= side_in * turn_gain * dt
+            let j_sn2 = std.f32.sin(w.jetskis[ji].heading)
+            let j_cs2 = std.f32.cos(w.jetskis[ji].heading)
+            w.jetskis[ji].vx = j_sn2 * w.jetskis[ji].speed
+            w.jetskis[ji].vz = j_cs2 * w.jetskis[ji].speed
+            let nx = w.jetskis[ji].x + w.jetskis[ji].vx * dt
+            let nz = w.jetskis[ji].z + w.jetskis[ji].vz * dt
+            let (wx0, wz0) = clamp_world_pos_w(w, nx, nz)
+            let land_h = terrain_h_w(w, wx0, wz0)
+            if land_h < 0.85 {
+                w.jetskis[ji].x = wx0
+                w.jetskis[ji].z = wz0
+            } else {
+                w.jetskis[ji].speed *= 0.25
+            }
+            let wave_y = std.f32.sin(w.jetskis[ji].x * 0.075 + w.time_s * 2.2) * 0.14 + std.f32.cos(w.jetskis[ji].z * 0.068 + w.time_s * 1.8) * 0.11
+            let j_y = if land_h > wave_y - 0.10 { land_h + 0.12 } else { wave_y + 0.08 }
+            w.jetskis[ji].y = j_y
+            w.jetskis[ji].roll += (-side_in * 0.34 - w.jetskis[ji].roll) * (if dt * 8.0 > 1.0 { 1.0 } else { dt * 8.0 })
+            w.jetskis[ji].pitch += ((if w.jetskis[ji].speed > 6.0 { 0.14 } else { 0.0 }) - w.jetskis[ji].pitch) * (if dt * 7.0 > 1.0 { 1.0 } else { dt * 7.0 })
+            w.px = w.jetskis[ji].x
+            w.py = j_y + 0.35
+            w.pz = w.jetskis[ji].z
+            w.pyaw = w.jetskis[ji].heading
+            w.in_water = true
+            w.walk_speed = 0.0
+            if std.f32.abs(w.jetskis[ji].speed) > 4.0 && fx_rand(mut w) < dt * 26.0 {
+                let wx_s = w.jetskis[ji].x - j_sn2 * 2.2 + (fx_rand(mut w) - 0.5) * 0.9
+                let wz_s = w.jetskis[ji].z - j_cs2 * 2.2 + (fx_rand(mut w) - 0.5) * 0.9
+                spawn_fx(mut w, 0u32, wx_s, j_y + 0.15, wz_s, -j_sn2 * 3.0, 1.4 + fx_rand(mut w) * 1.6, -j_cs2 * 3.0, 0.55 + std.f32.abs(w.jetskis[ji].speed) * 0.02, 0.72, 0.88, 0.96, 1.0)
+            }
+            if w.cam_idle_t <= 0.0 && std.f32.abs(w.jetskis[ji].speed) > 1.2 {
+                let tyaw = w.jetskis[ji].heading + 3.1415926
+                let diff = tyaw - w.cam_yaw
+                let wrapped = std.f32.atan2(std.f32.sin(diff), std.f32.cos(diff))
+                w.cam_yaw += wrapped * (if dt * 4.5 > 1.0 { 1.0 } else { dt * 4.5 })
+            }
+            let cdist = 9.5 + std.f32.abs(w.jetskis[ji].speed) * 0.07
+            let dcx = w.px + std.f32.sin(w.cam_yaw) * cdist
+            let dcy = j_y + 3.6 + w.cam_pitch * 4.5
+            let dcz = w.pz + std.f32.cos(w.cam_yaw) * cdist
+            let kk = if dt * 9.0 > 1.0 { 1.0 } else { dt * 9.0 }
+            w.cam_x += (dcx - w.cam_x) * kk
+            w.cam_y += (dcy - w.cam_y) * kk
+            w.cam_z += (dcz - w.cam_z) * kk
+            look_x = w.px + j_sn2 * 5.0
+            look_y = j_y + 1.4
+            look_z = w.pz + j_cs2 * 5.0
+            w.cam_fov += (64.0 + std.f32.abs(w.jetskis[ji].speed) * 0.28 - w.cam_fov) * (if dt * 6.0 > 1.0 { 1.0 } else { dt * 6.0 })
         } else {
-            // On-Foot 3rd-Person Movement
+            // On-Foot 3rd-Person Movement + Seamless Mediterranean Swimming!
             let fx = -std.f32.sin(w.cam_yaw)
             let fz = -std.f32.cos(w.cam_yaw)
             let rx = std.f32.cos(w.cam_yaw)
@@ -2742,7 +2899,7 @@ pub fn step_world3d(
             let mz = fz * fwd_in + rz * side_in
             let ml = std.f32.sqrt(mx * mx + mz * mz)
             let op_mult = match w.core.operator { .Ali => 1.12, .Tony => 1.0 }
-            let spd = (if boost { 21.0 } else { 13.0 }) * op_mult
+            let spd = if w.in_water { (if boost { 11.2 } else { 6.6 }) } else { (if boost { 21.0 } else { 13.0 }) * op_mult }
             if ml > 0.01 {
                 let nx = w.px + (mx / ml) * spd * dt
                 let nz = w.pz + (mz / ml) * spd * dt
@@ -2769,7 +2926,28 @@ pub fn step_world3d(
             } else {
                 w.walk_speed = 0.0
             }
-            w.py = surface_h_w(w, w.px, w.pz)
+            let g_h = surface_h_w(w, w.px, w.pz)
+            let was_in_water = w.in_water
+            if g_h < -0.52 {
+                w.in_water = true
+                let wave_y = std.f32.sin(w.px * 0.08 + w.time_s * 1.9) * 0.11 + std.f32.cos(w.pz * 0.075 + w.time_s * 1.6) * 0.09
+                w.py = wave_y - 0.68
+                let sw_rate = if w.walk_speed > 1.0 { (if boost { 7.8 } else { 5.2 }) } else { 2.0 }
+                w.swim_phase += dt * sw_rate
+                if !was_in_water {
+                    w.sfx_bits |= 65536u32
+                    for sp in 0u32..8u32 {
+                        let sa = fx_rand(mut w) * 6.28318
+                        spawn_fx(mut w, 0u32, w.px, 0.2, w.pz, std.f32.cos(sa) * 3.5, 2.5 + fx_rand(mut w) * 2.5, std.f32.sin(sa) * 3.5, 0.45, 0.65, 0.86, 0.96, 1.0)
+                    }
+                }
+                if w.walk_speed > 1.0 && fx_rand(mut w) < dt * 14.0 {
+                    spawn_fx(mut w, 0u32, w.px, 0.12, w.pz, (fx_rand(mut w) - 0.5) * 1.6, 0.8, (fx_rand(mut w) - 0.5) * 1.6, 0.38, 0.58, 0.88, 0.97, 1.0)
+                }
+            } else {
+                w.in_water = false
+                w.py = g_h
+            }
 
             // AI Wingman follows player smoothly
             let tx_w = w.px + std.f32.cos(w.pyaw) * 3.4
@@ -3177,7 +3355,9 @@ pub fn step_world3d(
     // Nearest Beirut Corniche Sodium Lamppost + Wetness Factor -> uniform_buf[64..68]
     let base_slot = std.f32.floor((look_z - 22.0) / 11.5 + 0.5)
     let lamp_pz0 = 22.0 + base_slot * 11.5
-    let lamp_x = coast_x_w(w, lamp_pz0) + 15.5
+    step_v43_living_world(mut w, dt)
+
+        let lamp_x = coast_x_w(w, lamp_pz0) + 15.5
     let lamp_z = lamp_pz0 + 3.5
     w.uniform_buf[64u64] = lamp_x
     w.uniform_buf[65u64] = terrain_h_w(w, lamp_x, lamp_z) + 7.0
@@ -3230,12 +3410,29 @@ pub fn step_world3d(
     let tpz = w.cars[hl_ci].z - h_cs * 3.1
     set_local_light(mut w, 2u64, tpx, w.cars[hl_ci].y + 0.95, tpz, 12.0, 2.9 * brk_k, 0.14 * brk_k, 0.10 * brk_k, 1.5)
 
-    // Light 3: Darak Police Cruiser Alternating Electric-Blue / Crimson Lightbar Strobe
+    // Light 3: Active ISF Police Cruiser Alternating Electric-Blue / Crimson Lightbar Strobe!
     let strobe_red = std.f32.sin(w.time_s * 14.0) > 0.0
-    let st_k = if is_night { 1.35 } else { 0.65 }
+    let st_k = if is_night { 1.55 } else { 0.85 }
+    let pol_lx = w.cars[1u64].x
+    let pol_ly = w.cars[1u64].y + 2.8
+    let pol_lz = w.cars[1u64].z
+    let pol_best_d2 = 9999999.0
+    for pi in 0u64..MAX_POLICE_3D {
+        if w.police[pi].active && w.police[pi].siren_on {
+            let pdx = w.police[pi].x - w.px
+            let pdz = w.police[pi].z - w.pz
+            let pd2 = pdx * pdx + pdz * pdz
+            if pd2 < pol_best_d2 {
+                pol_best_d2 = pd2
+                pol_lx = w.police[pi].x
+                pol_ly = w.police[pi].y + 2.6
+                pol_lz = w.police[pi].z
+            }
+        }
+    }
     set_local_light(
         mut w, 3u64,
-        w.cars[1u64].x, w.cars[1u64].y + 2.8, w.cars[1u64].z, 28.0,
+        pol_lx, pol_ly, pol_lz, 34.0,
         (if strobe_red { 4.8 } else { 0.35 }) * st_k,
         (if strobe_red { 0.25 } else { 1.75 }) * st_k,
         (if strobe_red { 0.45 } else { 5.2 }) * st_k,
@@ -3332,17 +3529,17 @@ pub fn step_world3d(
         let dz = iz - w.cam_z
         let d2 = dx * dx + dy * dy + dz * dz
 
-        let is_lm = (mid >= MESH_LM_MANARA && mid <= MESH_LM_TYRE) || (mid >= MESH_LM_EGG && mid <= MESH_LM_BEITEDDINE)
+        let is_lm = (mid >= MESH_LM_MANARA && mid <= MESH_LM_TYRE) || (mid >= MESH_LM_EGG && mid <= MESH_LM_BEITEDDINE) || mid >= MESH_MON_BASE
         let max_d = if is_lm {
             18000.0
-        } else if mid == MESH_BENCH || mid == MESH_ROAD_BARRIER || mid == MESH_CAFE_SET || mid == MESH_STREET_LAMP {
-            420.0
+        } else if mid == MESH_BENCH || mid == MESH_ROAD_BARRIER || mid == MESH_CAFE_SET || mid == MESH_STREET_LAMP || mid == MESH_BEACH_UMBRELLA {
+            if w.perf_mobile { 240.0 } else { 420.0 }
         } else if mid == MESH_COASTAL_TREE || mid == MESH_CEDAR_TREE || mid == MESH_PALM_CANOPY {
-            1200.0
+            if w.perf_mobile { 680.0 } else { 1200.0 }
         } else if mid == MESH_ROAD_DECK {
-            4200.0
+            if w.perf_mobile { 2200.0 } else { 4200.0 }
         } else {
-            4800.0
+            if w.perf_mobile { 1850.0 } else { 4800.0 }
         }
         if d2 > max_d * max_d { continue }
 
@@ -3393,7 +3590,9 @@ pub fn step_world3d(
     push_dyn_m(mut w, MESH_COLUMN, w.obj_x, ob_y + 18.0, w.obj_z, w.time_s * 0.9, 0.22, 36.0, 0.22, MAT_EMISSIVE, 1.0, 0.82, 0.28, 2.1 * ob_pulse)
     push_dyn_m(mut w, MESH_BEVEL_BOX, w.obj_x, ob_y + 5.8 + std.f32.sin(w.time_s * 3.0) * 0.55, w.obj_z, w.time_s * 2.4, 0.85, 1.35, 0.85, MAT_EMISSIVE, 1.0, 0.88, 0.34, 4.4)
 
-    // Player (Tony / Ali) & AI Wingman (when on foot) with live ADS, recoil & hit stagger!
+    emit_v43_living_world(mut w)
+
+    // Player (Tony / Ali) & AI Wingman (when on foot, swimming, or riding Jet Ski!)
     if w.active_car < 0 {
         let is_tony = match w.core.operator { .Tony => true, .Ali => false }
         let p_aim = if w.ads_blend > 0.05 { w.ads_blend } else if w.recoil_t > 0.01 { 0.85 } else { 0.0 }
@@ -3408,7 +3607,30 @@ pub fn step_world3d(
             5u32 => (0.82, 0.62, 0.24),
             _    => (if is_tony { 0.18 } else { 0.22 }, if is_tony { 0.24 } else { 0.34 }, if is_tony { 0.34 } else { 0.26 }),
         }
-        pack_character_3d(mut w, MESH_LEB_MAN, w.px, w.py, w.pz, w.pyaw, w.walk_speed, 0.0, pr, pg, pb, 1.02, false, in_combat, p_aim, p_stg)
+        if w.active_jetski >= 0 {
+            pack_character_3d(mut w, MESH_LEB_MAN, w.px, w.py - 0.35, w.pz, w.pyaw, 0.0, 0.0, pr, pg, pb, 0.96, false, false, 0.0, 0.0)
+        } else if w.in_water {
+            let sn_s = std.f32.sin(w.pyaw)
+            let cs_s = std.f32.cos(w.pyaw)
+            let st1 = std.f32.sin(w.swim_phase)
+            let st2 = std.f32.cos(w.swim_phase)
+            let wy_s = w.py + 0.62
+            push_dyn_m(mut w, MESH_CAPSULE, w.px + sn_s * 0.55, wy_s + 0.16, w.pz + cs_s * 0.55, w.pyaw, 0.28, 0.30, 0.28, MAT_MATTE, 0.84, 0.66, 0.52, 0.0)
+            push_dyn_m(mut w, MESH_CAPSULE, w.px, wy_s + 0.02, w.pz, w.pyaw, 0.44, 0.26, 0.85, MAT_MATTE, pr, pg, pb, 0.0)
+            let la_f = 0.25 + st1 * 0.48
+            let la_y = wy_s + 0.06 + (if st2 > 0.0 { st2 * 0.28 } else { st2 * 0.10 })
+            let ra_f = 0.25 - st1 * 0.48
+            let ra_y = wy_s + 0.06 + (if -st2 > 0.0 { -st2 * 0.28 } else { -st2 * 0.10 })
+            push_dyn_m(mut w, MESH_CAPSULE, w.px - cs_s * 0.36 + sn_s * la_f, la_y, w.pz + sn_s * 0.36 + cs_s * la_f, w.pyaw, 0.14, 0.14, 0.64, MAT_MATTE, 0.84, 0.66, 0.52, 0.0)
+            push_dyn_m(mut w, MESH_CAPSULE, w.px + cs_s * 0.36 + sn_s * ra_f, ra_y, w.pz - sn_s * 0.36 + cs_s * ra_f, w.pyaw, 0.14, 0.14, 0.64, MAT_MATTE, 0.84, 0.66, 0.52, 0.0)
+            let kick = std.f32.sin(w.swim_phase * 2.2) * 0.14
+            push_dyn_m(mut w, MESH_CAPSULE, w.px - cs_s * 0.14 - sn_s * 0.72, wy_s - 0.04 + kick, w.pz + sn_s * 0.14 - cs_s * 0.72, w.pyaw, 0.15, 0.15, 0.72, MAT_MATTE, 0.16, 0.22, 0.34, 0.0)
+            push_dyn_m(mut w, MESH_CAPSULE, w.px + cs_s * 0.14 - sn_s * 0.72, wy_s - 0.04 - kick, w.pz - sn_s * 0.14 - cs_s * 0.72, w.pyaw, 0.15, 0.15, 0.72, MAT_MATTE, 0.16, 0.22, 0.34, 0.0)
+            let rip = 1.15 + 0.25 * std.f32.abs(st1)
+            push_dyn_m(mut w, MESH_CAPSULE, w.px, 0.04, w.pz, w.pyaw, rip, 0.04, rip * 1.35, MAT_EMISSIVE, 0.76, 0.94, 1.0, 0.75)
+        } else {
+            pack_character_3d(mut w, MESH_LEB_MAN, w.px, w.py, w.pz, w.pyaw, w.walk_speed, 0.0, pr, pg, pb, 1.02, false, in_combat, p_aim, p_stg)
+        }
         pack_character_3d(mut w, MESH_LEB_MAN, w.wx, w.wy, w.wz, w.wyaw, w.walk_speed * 0.9, 1.5, if is_tony { 0.28 } else { 0.18 }, if is_tony { 0.34 } else { 0.24 }, 0.24, 1.00, false, in_combat && w_aim > 0.1, w_aim, 0.0)
     }
 
@@ -3596,7 +3818,7 @@ pub fn step_world3d(
         w.mesh_counts[clamped] += 1u32
     }
     let acc = 0u32
-    let cursors: [u32; 43] = [0u32; 43]
+    let cursors: [u32; 64] = [0u32; 64]
     for m in 0u64..NUM_MESHES {
         w.mesh_offsets[m] = acc
         cursors[m] = acc
@@ -3731,8 +3953,8 @@ fn push_terr_quad(
 /// Generates dynamic 144x144 player-centered non-linear warped 1:1 Lebanon Terrain Mesh
 /// spanning ALL 194km x 211km of Lebanon with ~33m detail near player and 3,025m Mount Lebanon horizon!
 pub fn build_terrain_mesh_w(mut w: World3D, mut out: [f32]) -> u32 {
-    let gx: u32 = 144u32
-    let gz: u32 = 144u32
+    let gx: u32 = if w.perf_mobile { 84u32 } else { 128u32 }
+    let gz: u32 = if w.perf_mobile { 84u32 } else { 128u32 }
     let cx = if w.mode == MODE_PLAY { w.px } else { w.cam_x }
     let cz = if w.mode == MODE_PLAY { w.pz } else { w.cam_z }
     w.terrain_cx = cx
@@ -3784,8 +4006,10 @@ pub fn build_terrain_mesh_w(mut w: World3D, mut out: [f32]) -> u32 {
             let sdf = coast_sdf_w(w, mx, mz)
             let em = real_elev_m_w(w, mx, mz)
             let in_bekaa = mx > -5000.0 && mx < 45000.0 && em < 1320.0 && em > 720.0
-            let (cr, cg, cb): (f32, f32, f32) = if sdf < 45.0 && em < 45.0 {
-                (0.78, 0.67, 0.50)
+            let (cr, cg, cb): (f32, f32, f32) = if sdf < 48.0 && em < 18.0 {
+                (0.88, 0.77, 0.55)
+            } else if sdf < 65.0 && em < 45.0 {
+                (0.78, 0.68, 0.52)
             } else if em > 2250.0 {
                 (0.90, 0.93, 0.97)
             } else if em > 1850.0 {
@@ -3822,8 +4046,10 @@ pub fn build_terrain_mesh_w(mut w: World3D, mut out: [f32]) -> u32 {
     // Subdivided every ~14m along exact DEM elevation so roads NEVER clip into hills and NEVER float!
     let r_cnt = w.map_road_cnt.to_u64()
     let r_drawn = 0u32
+    let max_roads_draw: u32 = if w.perf_mobile { 520u32 } else { 1100u32 }
+    let road_vis_r: f32 = if w.perf_mobile { 1750.0 } else { 2500.0 }
     for ri in 0u64..r_cnt {
-        if r_drawn >= 1100u32 || cursor + 324u64 > max_f { break }
+        if r_drawn >= max_roads_draw || cursor + 324u64 > max_f { break }
         let ro = ri * 5u64
         let rx1 = w.map_roads[ro + 0u64]
         let rz1 = w.map_roads[ro + 1u64]
@@ -3833,9 +4059,9 @@ pub fn build_terrain_mesh_w(mut w: World3D, mut out: [f32]) -> u32 {
         let mid_z = (rz1 + rz2) * 0.5
         let mdx = mid_x - cx
         let mdz = mid_z - cz
-        if std.f32.abs(mdx) > 2500.0 || std.f32.abs(mdz) > 2500.0 { continue }
+        if std.f32.abs(mdx) > road_vis_r || std.f32.abs(mdz) > road_vis_r { continue }
         let dist_c = std.f32.sqrt(mdx * mdx + mdz * mdz)
-        if dist_c > 2500.0 { continue }
+        if dist_c > road_vis_r { continue }
 
         let ddx = rx2 - rx1
         let ddz = rz2 - rz1
@@ -3999,9 +4225,17 @@ pub fn apply_world3d_action(mut w: World3D, cmd: u32, arg: i32) -> i32 {
                 -1
             }
         }
-        // 4: Toggle Enter / Exit Vehicle
+        // 4: Toggle Enter / Exit Vehicle (Land Cars + Traffic Hijack + Jet Skis!)
         4u32 => {
-            if w.active_car >= 0 {
+            if w.active_jetski >= 0 {
+                let ji = w.active_jetski.to_u64()
+                w.px = w.jetskis[ji].x + std.f32.cos(w.jetskis[ji].heading) * 2.5
+                w.pz = w.jetskis[ji].z - std.f32.sin(w.jetskis[ji].heading) * 2.5
+                w.jetskis[ji].speed *= 0.2
+                w.active_jetski = -1
+                w.sfx_bits |= 32768u32
+                0
+            } else if w.active_car >= 0 {
                 let ci = w.active_car.to_u64()
                 w.px = w.cars[ci].x + std.f32.cos(w.cars[ci].heading) * 3.2
                 w.pz = w.cars[ci].z - std.f32.sin(w.cars[ci].heading) * 3.2
@@ -4013,6 +4247,53 @@ pub fn apply_world3d_action(mut w: World3D, cmd: u32, arg: i32) -> i32 {
                 w.sfx_bits |= 32768u32
                 0
             } else {
+                let best_js: i32 = -1
+                let best_js_d = 225.0
+                for ji in 0u64..MAX_JETSKIS_3D {
+                    let dx = w.jetskis[ji].x - w.px
+                    let dz = w.jetskis[ji].z - w.pz
+                    let d2 = dx * dx + dz * dz
+                    if d2 < best_js_d { best_js_d = d2; best_js = ji.to_i32() }
+                }
+                if best_js >= 0 {
+                    w.active_jetski = best_js
+                    w.cam_yaw = w.jetskis[best_js.to_u64()].heading + 3.1415926
+                    w.sfx_bits |= 32768u32
+                    return 6
+                }
+                for ti in 0u64..MAX_TRAFFIC_3D {
+                    if !w.traffic[ti].active { continue }
+                    let dx = w.traffic[ti].x - w.px
+                    let dz = w.traffic[ti].z - w.pz
+                    if dx * dx + dz * dz < 121.0 {
+                        w.cars[0u64].x = w.traffic[ti].x
+                        w.cars[0u64].z = w.traffic[ti].z
+                        w.cars[0u64].y = w.traffic[ti].y
+                        w.cars[0u64].heading = w.traffic[ti].heading
+                        w.cars[0u64].speed = 0.0
+                        w.cars[0u64].vx = 0.0
+                        w.cars[0u64].vz = 0.0
+                        w.cars[0u64].kind = w.traffic[ti].kind
+                        w.car_paint[0u64] = w.traffic[ti].paint
+                        w.traffic[ti].active = false
+                        w.active_car = 0
+                        w.cam_yaw = w.cars[0u64].heading + 3.1415926
+                        if w.wanted < 1u32 { w.wanted = 1u32 }
+                        w.sfx_bits |= 32768u32
+                        return w.cars[0u64].kind.to_i32() + 1
+                    }
+                }
+                if w.in_water {
+                    w.jetskis[0u64].x = w.px
+                    w.jetskis[0u64].z = w.pz
+                    w.jetskis[0u64].y = 0.08
+                    w.jetskis[0u64].heading = w.pyaw
+                    w.jetskis[0u64].speed = 0.0
+                    w.active_jetski = 0
+                    w.cam_yaw = w.pyaw + 3.1415926
+                    w.sfx_bits |= 32768u32
+                    return 6
+                }
                 let best: i32 = -1
                 let best_d = 196.0 // 14m squared
                 for ci in 0u64..MAX_CARS_3D {
@@ -4263,12 +4544,48 @@ pub fn apply_world3d_action(mut w: World3D, cmd: u32, arg: i32) -> i32 {
         }
         // 18: Car Horn [H]
         18u32 => {
-            if w.active_car >= 0 {
+            if w.active_car >= 0 || w.active_jetski >= 0 {
                 w.sfx_bits |= 131072u32
                 1
             } else {
                 0
             }
+        }
+        // 19: Summon Mediterranean Jet Ski [J]
+        19u32 => {
+            let jx = w.px
+            let jz = w.pz
+            if coast_sdf_w(w, jx, jz) > 4.0 {
+                jx = coast_x_w(w, jz) - 24.0
+            }
+            w.active_car = -1
+            w.jetskis[0u64].x = jx
+            w.jetskis[0u64].z = jz
+            w.jetskis[0u64].y = 0.08
+            w.jetskis[0u64].heading = -1.57
+            w.jetskis[0u64].speed = 0.0
+            w.jetskis[0u64].vx = 0.0
+            w.jetskis[0u64].vz = 0.0
+            w.active_jetski = 0
+            w.px = jx
+            w.pz = jz
+            w.py = 0.4
+            w.in_water = true
+            w.cam_yaw = 1.57
+            w.terrain_dirty = true
+            stream_local_world(mut w, jx, jz)
+            w.sfx_bits |= 32768u32
+            6
+        }
+        // 20: Set Mobile 120 FPS Turbo Perf Mode
+        20u32 => {
+            let nv = arg != 0
+            if w.perf_mobile != nv {
+                w.perf_mobile = nv
+                w.terrain_dirty = true
+                stream_local_world(mut w, w.px, w.pz)
+            }
+            if w.perf_mobile { 1 } else { 0 }
         }
         _ => 0,
     }
@@ -4285,9 +4602,9 @@ pub fn read_world3d_stat(mut w: World3D, field: u32) -> i32 {
         6u32  => w.core.cleared_mask.to_i32(),
         7u32  => w.region_id.to_i32(),
         8u32  => w.mode.to_i32(),
-        9u32  => if w.active_car >= 0 { 1 } else { 0 },
-        10u32 => if w.active_car >= 0 { w.cars[w.active_car.to_u64()].kind.to_i32() } else { -1 },
-        11u32 => if w.active_car >= 0 { (std.f32.abs(w.cars[w.active_car.to_u64()].speed) * 3.6).to_i32() } else { 0 },
+        9u32  => if w.active_car >= 0 { 1 } else if w.active_jetski >= 0 { 2 } else { 0 },
+        10u32 => if w.active_car >= 0 { w.cars[w.active_car.to_u64()].kind.to_i32() } else if w.active_jetski >= 0 { 5 } else { -1 },
+        11u32 => if w.active_car >= 0 { (std.f32.abs(w.cars[w.active_car.to_u64()].speed) * 3.6).to_i32() } else if w.active_jetski >= 0 { (std.f32.abs(w.jetskis[w.active_jetski.to_u64()].speed) * 3.6).to_i32() } else { 0 },
         12u32 => match w.core.operator { .Tony => 0, .Ali => 1 },
         13u32 => w.time_preset.to_i32(),
         14u32 => w.cs_index.to_i32(),
@@ -4353,6 +4670,558 @@ pub fn read_world3d_stat(mut w: World3D, field: u32) -> i32 {
         57u32 => if w.active_car >= 0 { w.car_hp[w.active_car.to_u64()].to_i32() } else { 100 },
         58u32 => w.style_idx.to_i32(),
         59u32 => weapon_mag_cap(w.weapon_id).to_i32(),
+        60u32 => w.police_dist.to_i32(),
+        61u32 => if w.in_water { 1 } else { 0 },
+        62u32 => w.shark_alert.to_i32(),
+        63u32 => if w.wanted_evade_t > 0.1 { (w.wanted_evade_t / 14.0 * 100.0).to_i32() } else { 0 },
+        64u32 => if w.perf_mobile { 1 } else { 0 },
         _     => 0,
+    }
+}
+
+
+// ══════════════════════════════════════════════════════════════════════════════
+// v43 LIVING LEBANON: 304 Dynamic Monuments, Connected-Road Traffic, Active ISF
+// Police Chases, Jet Skis, Sharks, Coastal Fish Schools & 3D Purple GPS Chevrons!
+// ══════════════════════════════════════════════════════════════════════════════
+
+fn is_near_dyn_monument(w: World3D, bx: f32, bz: f32) -> bool {
+    for i in 0u64..16u64 {
+        if !w.dyn_mon_active[i] { continue }
+        let r = w.dyn_mon_rad[i]
+        let dx = bx - w.dyn_mon_x[i]
+        let dz = bz - w.dyn_mon_z[i]
+        if dx * dx + dz * dz < r * r { return true }
+    }
+    false
+}
+
+pub fn set_dynamic_monument_3d(
+    mut w: World3D, slot: u32, active: bool, x: f32, z: f32, yaw: f32, rad: f32, y_off: f32,
+) -> u32 {
+    if slot >= 16u32 { return 0u32 }
+    let s = slot.to_u64()
+    w.dyn_mon_active[s] = active
+    w.dyn_mon_x[s] = x
+    w.dyn_mon_z[s] = z
+    w.dyn_mon_yaw[s] = yaw
+    w.dyn_mon_rad[s] = if rad < 14.0 { 14.0 } else { rad }
+    w.dyn_mon_yoff[s] = y_off
+    1u32
+}
+
+pub fn set_gps_path_3d(mut w: World3D, pts: [f32], cnt: u32) -> u32 {
+    let n = if cnt > 16u32 { 16u32 } else { cnt }
+    let max_n = (pts.len() / 2u64).to_u32()
+    let clamped = if n < max_n { n } else { max_n }
+    w.gps_cnt = clamped
+    for i in 0u32..clamped {
+        let u = i.to_u64()
+        w.gps_x[u] = pts[u * 2u64]
+        w.gps_z[u] = pts[u * 2u64 + 1u64]
+    }
+    clamped
+}
+
+pub fn copy_police_minimap_3d(w: World3D, mut out: [f32]) -> u32 {
+    let c = 0u64
+    let cnt = 0u32
+    let max_f = out.len()
+    for i in 0u64..MAX_POLICE_3D {
+        if !w.police[i].active { continue }
+        if c + 3u64 > max_f { break }
+        out[c + 0u64] = w.police[i].x
+        out[c + 1u64] = w.police[i].z
+        out[c + 2u64] = if w.police[i].siren_on { 1.0 } else { 0.0 }
+        c += 3u64
+        cnt += 1u32
+    }
+    cnt
+}
+
+fn init_v43_water_and_police(mut w: World3D) {
+    let j_xs: [f32; 6] = [-39520.0, -39360.0, -37260.0, -25280.0, -23670.0, -64520.0]
+    let j_zs: [f32; 6] = [  1140.0,   2480.0,   -260.0,  -9150.0, -24200.0,  70600.0]
+    for i in 0u64..MAX_JETSKIS_3D {
+        w.jetskis[i] = JetSki3D {
+            x: j_xs[i], y: 0.08, z: j_zs[i], vx: 0.0, vz: 0.0,
+            heading: -1.57, speed: 0.0, roll: 0.0, pitch: 0.0, color: (i % 3u64).to_u32(),
+        }
+    }
+    for i in 0u64..MAX_SHARKS_3D {
+        let ang = i.to_f32() * 1.047
+        w.sharks[i] = Shark3D {
+            active: true,
+            x: -39780.0 - std.f32.cos(ang) * 90.0,
+            y: -0.35,
+            z: 1120.0 + std.f32.sin(ang) * 180.0,
+            heading: ang,
+            speed: 5.5 + (i % 3u64).to_f32() * 1.2,
+            hp: 120.0,
+            phase: i.to_f32() * 1.4,
+            attack_cd: 0.0,
+        }
+    }
+}
+
+fn find_nearby_road_for_spawn(w: World3D, cx: f32, cz: f32, min_d: f32, max_d: f32, seed: u64) -> i32 {
+    let rc = w.map_road_cnt.to_u64()
+    if rc == 0u64 { return -1 }
+    let min2 = min_d * min_d
+    let max2 = max_d * max_d
+    let stride: u64 = if rc > 600u64 { rc / 600u64 } else { 1u64 }
+    let start = seed % stride
+    let i = start
+    while i < rc {
+        let ro = i * 5u64
+        let mx = (w.map_roads[ro + 0u64] + w.map_roads[ro + 2u64]) * 0.5
+        let mz = (w.map_roads[ro + 1u64] + w.map_roads[ro + 3u64]) * 0.5
+        let dx = mx - cx
+        let dz = mz - cz
+        let d2 = dx * dx + dz * dz
+        if d2 >= min2 && d2 <= max2 && coast_sdf_w(w, mx, mz) > 3.0 {
+            return i.to_i32()
+        }
+        i += stride
+    }
+    -1
+}
+
+fn step_v43_living_world(mut w: World3D, dt: f32) {
+    if w.mode != MODE_PLAY { return }
+
+    // 1. LIVING CONNECTED-ROAD TRAFFIC
+    let rc = w.map_road_cnt.to_u64()
+    if rc > 0u64 {
+        let t_lim: u64 = if w.perf_mobile { 12u64 } else { MAX_TRAFFIC_3D }
+        for ti in 0u64..t_lim {
+            let need_respawn = !w.traffic[ti].active
+            if !need_respawn {
+                let ddx = w.traffic[ti].x - w.px
+                let ddz = w.traffic[ti].z - w.pz
+                if ddx * ddx + ddz * ddz > 440.0 * 440.0 { need_respawn = true }
+            }
+            if need_respawn {
+                let ri = find_nearby_road_for_spawn(w, w.px, w.pz, 55.0, 320.0, ti * 73u64 + (w.time_s * 11.0).to_u64())
+                if ri >= 0 {
+                    let ro = ri.to_u64() * 5u64
+                    let x1 = w.map_roads[ro + 0u64]
+                    let z1 = w.map_roads[ro + 1u64]
+                    let x2 = w.map_roads[ro + 2u64]
+                    let z2 = w.map_roads[ro + 3u64]
+                    let dir = if (ti % 2u64) == 0u64 { 1.0 } else { -1.0 }
+                    let ang = std.f32.atan2((x2 - x1) * dir, (z2 - z1) * dir)
+                    w.traffic[ti] = TrafficCar3D {
+                        active: true,
+                        x: (x1 + x2) * 0.5,
+                        y: terrain_h_w(w, (x1 + x2) * 0.5, (z1 + z2) * 0.5),
+                        z: (z1 + z2) * 0.5,
+                        heading: ang,
+                        speed: 13.5 + (ti % 5u64).to_f32() * 2.8,
+                        road_idx: ri.to_u32(),
+                        seg_t: 0.5,
+                        dir: dir,
+                        kind: (ti % 5u64).to_u32(),
+                        paint: (ti % 6u64).to_u32(),
+                    }
+                }
+                continue
+            }
+
+            let ri = w.traffic[ti].road_idx.to_u64()
+            if ri >= rc { w.traffic[ti].active = false; continue }
+            let ro = ri * 5u64
+            let x1 = w.map_roads[ro + 0u64]
+            let z1 = w.map_roads[ro + 1u64]
+            let x2 = w.map_roads[ro + 2u64]
+            let z2 = w.map_roads[ro + 3u64]
+            let sdx = x2 - x1
+            let sdz = z2 - z1
+            let slen = std.f32.sqrt(sdx * sdx + sdz * sdz)
+            if slen < 2.0 { w.traffic[ti].active = false; continue }
+
+            let p_dx = w.px - w.traffic[ti].x
+            let p_dz = w.pz - w.traffic[ti].z
+            let p_d2 = p_dx * p_dx + p_dz * p_dz
+            let cur_spd = if p_d2 < 110.0 { 0.0 } else if p_d2 < 260.0 { w.traffic[ti].speed * 0.35 } else { w.traffic[ti].speed }
+
+            w.traffic[ti].seg_t += (cur_spd * dt / slen) * w.traffic[ti].dir
+            if w.traffic[ti].seg_t > 1.0 || w.traffic[ti].seg_t < 0.0 {
+                let end_x = if w.traffic[ti].dir > 0.0 { x2 } else { x1 }
+                let end_z = if w.traffic[ti].dir > 0.0 { z2 } else { z1 }
+                let best_next: i32 = -1
+                let best_dir: f32 = 1.0
+                let scan_start = if ri > 140u64 { ri - 140u64 } else { 0u64 }
+                let scan_end = if ri + 140u64 < rc { ri + 140u64 } else { rc }
+                for ni in scan_start..scan_end {
+                    if ni == ri { continue }
+                    let nro = ni * 5u64
+                    let nx1 = w.map_roads[nro + 0u64]
+                    let nz1 = w.map_roads[nro + 1u64]
+                    let nx2 = w.map_roads[nro + 2u64]
+                    let nz2 = w.map_roads[nro + 3u64]
+                    if std.f32.abs(nx1 - end_x) + std.f32.abs(nz1 - end_z) < 8.0 {
+                        best_next = ni.to_i32(); best_dir = 1.0; break
+                    }
+                    if std.f32.abs(nx2 - end_x) + std.f32.abs(nz2 - end_z) < 8.0 {
+                        best_next = ni.to_i32(); best_dir = -1.0; break
+                    }
+                }
+                if best_next >= 0 {
+                    w.traffic[ti].road_idx = best_next.to_u32()
+                    w.traffic[ti].dir = best_dir
+                    w.traffic[ti].seg_t = if best_dir > 0.0 { 0.02 } else { 0.98 }
+                } else {
+                    w.traffic[ti].dir = -w.traffic[ti].dir
+                    w.traffic[ti].seg_t = if w.traffic[ti].seg_t > 1.0 { 0.98 } else { 0.02 }
+                }
+            }
+            let r_now = w.traffic[ti].road_idx.to_u64() * 5u64
+            let ax1 = w.map_roads[r_now + 0u64]; let az1 = w.map_roads[r_now + 1u64]
+            let ax2 = w.map_roads[r_now + 2u64]; let az2 = w.map_roads[r_now + 3u64]
+            let fdx = (ax2 - ax1) * w.traffic[ti].dir
+            let fdz = (az2 - az1) * w.traffic[ti].dir
+            let flen = std.f32.sqrt(fdx * fdx + fdz * fdz)
+            let inv_fl = if flen > 0.5 { 1.0 / flen } else { 1.0 }
+            let rpx = fdz * inv_fl
+            let rpz = -fdx * inv_fl
+            let tx = ax1 + (ax2 - ax1) * w.traffic[ti].seg_t + rpx * 2.15
+            let tz = az1 + (az2 - az1) * w.traffic[ti].seg_t + rpz * 2.15
+            w.traffic[ti].x = tx
+            w.traffic[ti].z = tz
+            w.traffic[ti].y = terrain_h_w(w, tx, tz) + 0.36
+            w.traffic[ti].heading = std.f32.atan2(fdx, fdz)
+
+            if w.active_car >= 0 {
+                let ci = w.active_car.to_u64()
+                let cdx = w.cars[ci].x - tx
+                let cdz = w.cars[ci].z - tz
+                if cdx * cdx + cdz * cdz < 11.5 {
+                    w.cars[ci].vx *= 0.65
+                    w.cars[ci].vz *= 0.65
+                    w.cars[ci].speed *= 0.65
+                    w.shake = if w.shake + 0.45 > 1.0 { 1.0 } else { w.shake + 0.45 }
+                    w.sfx_bits |= 65536u32
+                    w.traffic[ti].active = false
+                    spawn_fx(mut w, 2u32, tx, w.traffic[ti].y + 1.0, tz, 4.0, 5.0, -3.0, 0.22, 0.45, 1.0, 0.78, 0.22)
+                    if w.wanted < 2u32 { w.wanted += 1u32 }
+                }
+            }
+        }
+    }
+
+    // 2. ACTIVE LEBANESE ISF / DARAK POLICE CHASE SYSTEM
+    let target_cruisers: u64 = if w.wanted == 0u32 { 1u64 } else if w.wanted == 1u32 { 1u64 } else if w.wanted == 2u32 { 2u64 } else if w.wanted == 3u32 { 3u64 } else { 4u64 }
+    let nearest_pol = 999.0
+    for pi in 0u64..MAX_POLICE_3D {
+        if pi >= target_cruisers {
+            w.police[pi].active = false
+            continue
+        }
+        let pdx = w.px - w.police[pi].x
+        let pdz = w.pz - w.police[pi].z
+        let pdist = std.f32.sqrt(pdx * pdx + pdz * pdz)
+        if !w.police[pi].active || pdist > 480.0 {
+            let ang = pi.to_f32() * 1.57 + w.time_s * 0.4
+            let sx = w.px + std.f32.cos(ang) * 115.0
+            let sz = w.pz + std.f32.sin(ang) * 115.0
+            if coast_sdf_w(w, sx, sz) < 6.0 {
+                sx = coast_x_w(w, sz) + 24.0
+            }
+            w.police[pi] = PoliceUnit3D {
+                active: true,
+                x: sx, y: terrain_h_w(w, sx, sz) + 0.36, z: sz,
+                vx: 0.0, vz: 0.0,
+                heading: std.f32.atan2(w.px - sx, w.pz - sz),
+                speed: 18.0, hp: 140.0, fire_cd: 0.8,
+                on_foot: false, siren_on: w.wanted > 0u32,
+            }
+            continue
+        }
+        w.police[pi].siren_on = w.wanted > 0u32
+        if pdist < nearest_pol { nearest_pol = pdist }
+
+        let chase_x = if w.wanted > 0u32 { w.px } else { w.police[pi].x + std.f32.sin(w.police[pi].heading) * 30.0 }
+        let chase_z = if w.wanted > 0u32 { w.pz } else { w.police[pi].z + std.f32.cos(w.police[pi].heading) * 30.0 }
+        if coast_sdf_w(w, chase_x, chase_z) < 4.0 {
+            chase_x = coast_x_w(w, chase_z) + 14.0
+        }
+        let tdx = chase_x - w.police[pi].x
+        let tdz = chase_z - w.police[pi].z
+        let td = std.f32.sqrt(tdx * tdx + tdz * tdz)
+        let des_yaw = if td > 1.0 { std.f32.atan2(tdx, tdz) } else { w.police[pi].heading }
+        let ydiff = des_yaw - w.police[pi].heading
+        let ywrap = std.f32.atan2(std.f32.sin(ydiff), std.f32.cos(ydiff))
+        w.police[pi].heading += ywrap * (if dt * 3.6 > 1.0 { 1.0 } else { dt * 3.6 })
+
+        let max_pspd = if w.wanted == 0u32 { 13.0 } else { 22.0 + w.wanted.to_f32() * 5.2 }
+        let des_spd = if w.wanted > 0u32 && td < 14.0 { 4.0 } else { max_pspd }
+        w.police[pi].speed += (des_spd - w.police[pi].speed) * (if dt * 3.0 > 1.0 { 1.0 } else { dt * 3.0 })
+        let psn = std.f32.sin(w.police[pi].heading)
+        let pcs = std.f32.cos(w.police[pi].heading)
+        let nx = w.police[pi].x + psn * w.police[pi].speed * dt
+        let nz = w.police[pi].z + pcs * w.police[pi].speed * dt
+        if coast_sdf_w(w, nx, nz) > 2.5 {
+            let (rx, rz, _hnx, _hnz, hpen) = resolve_circle_obb(w, nx, nz, 2.0)
+            w.police[pi].x = rx
+            w.police[pi].z = rz
+            if hpen > 0.05 { w.police[pi].heading += 0.9 * dt }
+        } else {
+            w.police[pi].speed *= 0.3
+        }
+        w.police[pi].y = terrain_h_w(w, w.police[pi].x, w.police[pi].z) + 0.36
+
+        if w.wanted > 0u32 && w.active_car >= 0 && pdist < 3.8 {
+            let ci = w.active_car.to_u64()
+            let rdx = w.cars[ci].x - w.police[pi].x
+            let rdz = w.cars[ci].z - w.police[pi].z
+            let rd = if pdist > 0.1 { pdist } else { 1.0 }
+            w.cars[ci].vx += (rdx / rd) * 8.5
+            w.cars[ci].vz += (rdz / rd) * 8.5
+            w.shake = if w.shake + 0.38 > 1.0 { 1.0 } else { w.shake + 0.38 }
+            w.sfx_bits |= 65536u32
+        }
+
+        if w.wanted > 0u32 && pdist < 32.0 && !w.cops[pi].active && coast_sdf_w(w, w.police[pi].x, w.police[pi].z) > 2.0 {
+            w.cops[pi] = PoliceUnit3D {
+                active: true,
+                x: w.police[pi].x + pcs * 2.8,
+                y: w.police[pi].y,
+                z: w.police[pi].z - psn * 2.8,
+                vx: 0.0, vz: 0.0,
+                heading: des_yaw, speed: 7.5, hp: 75.0, fire_cd: 0.9,
+                on_foot: true, siren_on: false,
+            }
+        }
+    }
+
+    for ci in 0u64..MAX_COPS_3D {
+        if !w.cops[ci].active { continue }
+        if w.wanted == 0u32 { w.cops[ci].active = false; continue }
+        let dx = w.px - w.cops[ci].x
+        let dz = w.pz - w.cops[ci].z
+        let d = std.f32.sqrt(dx * dx + dz * dz)
+        if d > 160.0 { w.cops[ci].active = false; continue }
+        if d < nearest_pol { nearest_pol = d }
+        w.cops[ci].heading = std.f32.atan2(dx, dz)
+        if d > 14.0 && coast_sdf_w(w, w.cops[ci].x + (dx / d) * 6.5 * dt, w.cops[ci].z + (dz / d) * 6.5 * dt) > 1.5 {
+            w.cops[ci].x += (dx / d) * 6.8 * dt
+            w.cops[ci].z += (dz / d) * 6.8 * dt
+            w.cops[ci].speed = 6.8
+        } else {
+            w.cops[ci].speed = 0.0
+        }
+        w.cops[ci].y = surface_h_w(w, w.cops[ci].x, w.cops[ci].z)
+        w.cops[ci].fire_cd -= dt
+        if d < 55.0 && w.cops[ci].fire_cd <= 0.0 {
+            w.cops[ci].fire_cd = if w.wanted >= 3u32 { 0.85 } else { 1.45 }
+            let inv = if d > 0.1 { 1.0 / d } else { 1.0 }
+            fire_weapon_3d(mut w, w.cops[ci].x, w.cops[ci].y + 1.45, w.cops[ci].z, dx * inv, ((w.py + 1.1) - (w.cops[ci].y + 1.45)) * inv, dz * inv, 0u32, false)
+        }
+    }
+    w.police_dist = nearest_pol
+
+    if w.wanted > 0u32 {
+        if nearest_pol > 175.0 {
+            w.wanted_evade_t += dt
+            if w.wanted_evade_t >= 14.0 {
+                w.wanted = 0u32
+                w.wanted_evade_t = 0.0
+                for pi in 0u64..MAX_POLICE_3D { w.police[pi].siren_on = false }
+                for ci in 0u64..MAX_COPS_3D { w.cops[ci].active = false }
+            }
+        } else {
+            w.wanted_evade_t = 0.0
+        }
+    } else {
+        w.wanted_evade_t = 0.0
+    }
+
+    // 3. PATROLLING GREAT WHITE SHARKS IN THE MEDITERRANEAN SEA
+    let alert_now = 0u32
+    if coast_sdf_w(w, w.px, w.pz) < 120.0 {
+        for si in 0u64..MAX_SHARKS_3D {
+            if !w.sharks[si].active { continue }
+            w.sharks[si].phase += dt * 4.5
+            if w.sharks[si].attack_cd > 0.0 { w.sharks[si].attack_cd -= dt }
+            let sdx = w.px - w.sharks[si].x
+            let sdz = w.pz - w.sharks[si].z
+            let sdist = std.f32.sqrt(sdx * sdx + sdz * sdz)
+            if sdist > 340.0 {
+                let ang = si.to_f32() * 1.047 + w.time_s * 0.2
+                let sx = coast_x_w(w, w.pz + std.f32.sin(ang) * 140.0) - (55.0 + (si % 3u64).to_f32() * 45.0)
+                let sz = w.pz + std.f32.sin(ang) * 150.0
+                w.sharks[si].x = sx
+                w.sharks[si].z = sz
+                w.sharks[si].heading = ang
+            }
+            if w.in_water && w.active_jetski < 0 && sdist < 75.0 && coast_sdf_w(w, w.px, w.pz) < -10.0 {
+                alert_now = 1u32
+                let des = std.f32.atan2(sdx, sdz)
+                let df = std.f32.atan2(std.f32.sin(des - w.sharks[si].heading), std.f32.cos(des - w.sharks[si].heading))
+                w.sharks[si].heading += df * (if dt * 2.8 > 1.0 { 1.0 } else { dt * 2.8 })
+                w.sharks[si].speed = 9.2
+                if sdist < 3.4 && w.sharks[si].attack_cd <= 0.0 {
+                    w.sharks[si].attack_cd = 2.2
+                    w.core.hp = if w.core.hp > 18.0 { w.core.hp - 18.0 } else { 15.0 }
+                    w.hit_t = 0.35
+                    w.shake = 0.75
+                    w.sfx_bits |= 65536u32
+                }
+            } else {
+                w.sharks[si].heading += (0.32 + (si % 2u64).to_f32() * 0.14) * dt
+                w.sharks[si].speed = 5.5
+            }
+            let nx = w.sharks[si].x + std.f32.sin(w.sharks[si].heading) * w.sharks[si].speed * dt
+            let nz = w.sharks[si].z + std.f32.cos(w.sharks[si].heading) * w.sharks[si].speed * dt
+            if coast_sdf_w(w, nx, nz) < -12.0 {
+                w.sharks[si].x = nx
+                w.sharks[si].z = nz
+            } else {
+                w.sharks[si].heading += 1.8
+            }
+            w.sharks[si].y = -0.32 + std.f32.sin(w.sharks[si].phase * 0.6) * 0.08
+        }
+    }
+    w.shark_alert = alert_now
+}
+
+fn emit_v43_living_world(mut w: World3D) {
+    // 1. ALL 16 DYNAMICALLY STREAMED 3D MONUMENTS (covering ALL 304 real Lebanon monuments!)
+    for slot in 0u32..16u32 {
+        let s = slot.to_u64()
+        if !w.dyn_mon_active[s] { continue }
+        let mx = w.dyn_mon_x[s]
+        let mz = w.dyn_mon_z[s]
+        let dx = mx - w.cam_x
+        let dz = mz - w.cam_z
+        if dx * dx + dz * dz > 14000.0 * 14000.0 { continue }
+        let my = terrain_h_w(w, mx, mz) + w.dyn_mon_yoff[s]
+        let final_y = if coast_sdf_w(w, mx, mz) < -4.0 && my < -2.0 { -1.8 } else { my }
+        push_dyn_m(mut w, MESH_MON_BASE + slot, mx, final_y, mz, w.dyn_mon_yaw[s], 1.0, 1.0, 1.0, MAT_ROMAN, 1.0, 1.0, 1.0, 0.0)
+    }
+
+    // 2. 3D FLOATING PURPLE GTA 5 ROAD GPS CHEVRONS
+    let gc = w.gps_cnt
+    if gc >= 2u32 {
+        let pulse = 2.4 + 0.8 * std.f32.sin(w.time_s * 5.0)
+        for gi in 0u32..(gc - 1u32) {
+            let u = gi.to_u64()
+            let gx = w.gps_x[u]
+            let gz = w.gps_z[u]
+            let nx = w.gps_x[u + 1u64]
+            let nz = w.gps_z[u + 1u64]
+            let cdx = gx - w.cam_x
+            let cdz = gz - w.cam_z
+            if cdx * cdx + cdz * cdz > 900.0 * 900.0 { continue }
+            let gy = terrain_h_w(w, gx, gz) + 2.4 + std.f32.sin(w.time_s * 3.8 + gi.to_f32() * 0.6) * 0.25
+            let gyaw = std.f32.atan2(nx - gx, nz - gz)
+            push_dyn_m(mut w, MESH_BEVEL_BOX, gx, gy, gz, gyaw, 1.45, 0.26, 2.4, MAT_EMISSIVE, 0.86, 0.22, 1.0, pulse)
+            push_dyn_m(mut w, MESH_CAPSULE, gx, gy - 1.85, gz, gyaw, 1.8, 0.08, 1.8, MAT_EMISSIVE, 0.78, 0.16, 0.98, pulse * 0.75)
+        }
+    }
+
+    // 3. LIVING ROAD-FOLLOWING TRAFFIC
+    let t_lim: u64 = if w.perf_mobile { 12u64 } else { MAX_TRAFFIC_3D }
+    for ti in 0u64..t_lim {
+        if !w.traffic[ti].active { continue }
+        let tx = w.traffic[ti].x
+        let tz = w.traffic[ti].z
+        let dx = tx - w.cam_x
+        let dz = tz - w.cam_z
+        if dx * dx + dz * dz > 360.0 * 360.0 { continue }
+        let tc = Car3D {
+            x: tx, y: w.traffic[ti].y, z: tz,
+            vx: 0.0, vz: 0.0, heading: w.traffic[ti].heading,
+            speed: w.traffic[ti].speed, ang_vel: 0.0, steer: 0.0,
+            pitch: 0.0, roll: 0.0, wheel_rot: w.time_s * 18.0,
+            slip: 0.0, backfire_t: 0.0, skid_cd: 0.0, kind: w.traffic[ti].kind,
+        }
+        pack_car_3d(mut w, tc, w.traffic[ti].paint)
+    }
+
+    // 4. ACTIVE LEBANESE ISF POLICE CRUISERS + ARMED OFFICERS
+    let flash_red = std.f32.sin(w.time_s * 16.0) > 0.0
+    for pi in 0u64..MAX_POLICE_3D {
+        if !w.police[pi].active { continue }
+        let px = w.police[pi].x
+        let py = w.police[pi].y
+        let pz = w.police[pi].z
+        let dx = px - w.cam_x
+        let dz = pz - w.cam_z
+        if dx * dx + dz * dz > 420.0 * 420.0 { continue }
+        let pyaw = w.police[pi].heading
+        let sn = std.f32.sin(pyaw)
+        let cs = std.f32.cos(pyaw)
+        push_dyn_m(mut w, MESH_POLICE_CAR, px, py + 0.96, pz, pyaw, 2.08, 1.56, 4.82, MAT_CAR, 0.94, 0.95, 0.98, 0.0)
+        let w_ang = w.time_s * 16.0
+        let wxs: [f32; 4] = [-0.94, 0.94, -0.94, 0.94]
+        let wzs: [f32; 4] = [ 1.48, 1.48, -1.42, -1.42]
+        for wi in 0u64..4u64 {
+            let wx = px + cs * wxs[wi] + sn * wzs[wi]
+            let wz = pz - sn * wxs[wi] + cs * wzs[wi]
+            push_dyn_m(mut w, MESH_WHEEL, wx, py + 0.42, wz, pyaw, 0.34, 0.84, 0.84, MAT_MATTE, 0.14, 0.15, 0.17, w_ang)
+        }
+        if w.police[pi].siren_on {
+            let em_r = if flash_red { 8.5 } else { 0.4 }
+            let em_b = if flash_red { 0.4 } else { 8.5 }
+            push_dyn_m(mut w, MESH_BEVEL_BOX, px - cs * 0.45, py + 1.66, pz + sn * 0.45, pyaw, 0.56, 0.22, 0.24, MAT_EMISSIVE, 1.0, 0.08, 0.12, em_r)
+            push_dyn_m(mut w, MESH_BEVEL_BOX, px + cs * 0.45, py + 1.66, pz - sn * 0.45, pyaw, 0.56, 0.22, 0.24, MAT_EMISSIVE, 0.08, 0.42, 1.0, em_b)
+        }
+    }
+    for ci in 0u64..MAX_COPS_3D {
+        if !w.cops[ci].active { continue }
+        let dx = w.cops[ci].x - w.cam_x
+        let dz = w.cops[ci].z - w.cam_z
+        if dx * dx + dz * dz > 220.0 * 220.0 { continue }
+        pack_character_3d(mut w, MESH_LEB_MAN, w.cops[ci].x, w.cops[ci].y, w.cops[ci].z, w.cops[ci].heading, w.cops[ci].speed, ci.to_f32() * 1.7, 0.10, 0.18, 0.34, 1.02, false, true, 0.85, 0.0)
+    }
+
+    // 5. RIDEABLE MEDITERRANEAN JET SKIS
+    for ji in 0u64..MAX_JETSKIS_3D {
+        let jx = w.jetskis[ji].x
+        let jz = w.jetskis[ji].z
+        let dx = jx - w.cam_x
+        let dz = jz - w.cam_z
+        if dx * dx + dz * dz > 450.0 * 450.0 { continue }
+        let bob = std.f32.sin(w.time_s * 2.4 + ji.to_f32() * 1.2) * 0.08
+        let (jr, jg, jb): (f32, f32, f32) = match w.jetskis[ji].color {
+            1u32 => (0.08, 0.82, 0.88),
+            2u32 => (0.96, 0.22, 0.28),
+            _    => (0.98, 0.82, 0.10),
+        }
+        push_dyn_m(mut w, MESH_JETSKI, jx, w.jetskis[ji].y + 0.35 + bob, jz, w.jetskis[ji].heading, 1.45, 1.15, 3.15, MAT_CAR, jr, jg, jb, 0.0)
+    }
+
+    // 6. PATROLLING GREAT WHITE SHARKS & SHIMMERING MEDITERRANEAN FISH SCHOOLS
+    if coast_sdf_w(w, w.cam_x, w.cam_z) < 260.0 {
+        for si in 0u64..MAX_SHARKS_3D {
+            if !w.sharks[si].active { continue }
+            let dx = w.sharks[si].x - w.cam_x
+            let dz = w.sharks[si].z - w.cam_z
+            if dx * dx + dz * dz > 300.0 * 300.0 { continue }
+            let tail_wag = std.f32.sin(w.sharks[si].phase) * 0.16
+            push_dyn_m(mut w, MESH_SHARK, w.sharks[si].x, w.sharks[si].y, w.sharks[si].z, w.sharks[si].heading + tail_wag, 1.9, 1.8, 4.6, MAT_MATTE, 0.42, 0.48, 0.54, 0.0)
+        }
+        let f_cnt: u32 = if w.perf_mobile { 10u32 } else { 18u32 }
+        let base_fz = std.f32.floor(w.pz / 60.0) * 60.0
+        for fi in 0u32..f_cnt {
+            let f_off = fi.to_f32()
+            let fz = base_fz - 45.0 + f_off * 6.5
+            let fx_shore = coast_x_w(w, fz) - 18.0 - ((fi % 5u32).to_f32()) * 11.0
+            let orbit = w.time_s * (1.2 + (fi % 3u32).to_f32() * 0.35) + f_off * 0.9
+            let fx = fx_shore + std.f32.cos(orbit) * 6.5
+            let fz2 = fz + std.f32.sin(orbit) * 6.5
+            let dx = fx - w.cam_x
+            let dz = fz2 - w.cam_z
+            if dx * dx + dz * dz > 160.0 * 160.0 { continue }
+            let fyaw = std.f32.atan2(-std.f32.sin(orbit), std.f32.cos(orbit))
+            let (fr, fg, fb): (f32, f32, f32) = match fi % 3u32 {
+                0u32 => (0.98, 0.78, 0.24),
+                1u32 => (0.72, 0.92, 1.00),
+                _    => (0.96, 0.46, 0.24),
+            }
+            push_dyn_m(mut w, MESH_FISH, fx, -0.35 + std.f32.sin(orbit * 2.0) * 0.14, fz2, fyaw, 0.52, 0.56, 1.15, MAT_CAR, fr, fg, fb, 0.35)
+        }
     }
 }
