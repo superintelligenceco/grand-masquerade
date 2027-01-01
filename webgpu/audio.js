@@ -422,6 +422,14 @@ export class CinemaAudio {
     this._tone(277.18, 277.18, 0.38, 'triangle', 0.15, 0.11, true);
     this._tone(329.63, 329.63, 0.55, 'sine', 0.17, 0.22, true);
   }
+  playHorn() {
+    this._tone(415, 415, 0.28, 'sawtooth', 0.11, 0, true);
+    this._tone(523, 523, 0.28, 'sawtooth', 0.10, 0, true);
+  }
+  playReload() {
+    this._tone(240, 180, 0.07, 'square', 0.09, 0, true);
+    this._tone(520, 740, 0.08, 'triangle', 0.11, 0.14, true);
+  }
   playRadioBeep() {
     if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
     // Encrypted VHF squelch chirp (Benefactor / Darak radio)

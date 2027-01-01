@@ -344,7 +344,7 @@
     .lebanon-map-canvas {
       position: relative; width: min(100%, 520px); aspect-ratio: 1516 / 1647; max-height: 68vh;
       margin: 0 auto; border-radius: 12px; cursor: crosshair;
-      background: #061a2e url('./assets/lebanon_minimap.webp?v=40') center / 100% 100% no-repeat;
+      background: #061a2e url('./assets/lebanon_minimap.webp?v=41') center / 100% 100% no-repeat;
       border: 1px solid rgba(251, 191, 36, 0.35); overflow: hidden;
       box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.55);
     }
@@ -392,6 +392,110 @@
       .dlg-avatar { width: 44px; height: 44px; }
       .cs-line, #sub-text { font-size: 12.5px; }
     }
+
+    /* GTA 5 Armor, Ammo, Reload, Nitro & Car HP Bars */
+    .armor-wrap { width: 100%; height: 4px; background: rgba(255,255,255,0.12); border-radius: 99px; overflow: hidden; margin-bottom: 5px; }
+    #hud-armor-fill { height: 100%; width: 60%; background: linear-gradient(90deg, #0284c7, #38bdf8); transition: width 0.14s; }
+    .ammo-row { display: flex; justify-content: space-between; align-items: center; margin-top: 3px; font-size: 10px; font-weight: 900; letter-spacing: 0.08em; color: #fde68a; font-variant-numeric: tabular-nums; }
+    .reload-wrap { width: 100%; height: 3px; background: rgba(255,255,255,0.14); border-radius: 99px; overflow: hidden; margin-top: 4px; }
+    #hud-reload-fill { height: 100%; width: 0%; background: #fbbf24; }
+    .spd-bars { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+    .spd-bar-row { display: flex; align-items: center; gap: 6px; font-size: 8px; font-weight: 900; letter-spacing: 0.1em; color: #94a3b8; }
+    .spd-bar-track { flex: 1; height: 5px; background: rgba(255,255,255,0.14); border-radius: 99px; overflow: hidden; }
+    #nitro-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #0284c7, #38bdf8, #a5f3fc); transition: width 0.08s; }
+    #carhp-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #ef4444, #22c55e); transition: width 0.12s; }
+
+    /* Dynamic Expanding Crosshair + Crimson/Gold Hitmarker + SVD Sniper Scope */
+    .crosshair {
+      position: fixed; left: 50%; top: 50%; width: 22px; height: 22px;
+      margin: -11px 0 0 -11px; border-radius: 50%;
+      border: 1.5px solid rgba(255,255,255,0.72); z-index: 4;
+      pointer-events: none; transition: border-color 0.08s;
+    }
+    .crosshair::after {
+      content: ''; position: absolute; left: 50%; top: 50%;
+      width: 3px; height: 3px; margin: -1.5px 0 0 -1.5px;
+      border-radius: 50%; background: #fbbf24;
+    }
+    .crosshair.ads { border-color: #fbbf24; }
+    #hitmarker {
+      position: fixed; left: 50%; top: 50%; width: 28px; height: 28px;
+      margin: -14px 0 0 -14px; z-index: 5; pointer-events: none;
+      opacity: 0; transform: scale(0.75); transition: opacity 0.08s, transform 0.08s;
+    }
+    #hitmarker::before, #hitmarker::after {
+      content: ''; position: absolute; left: 50%; top: 50%;
+      width: 24px; height: 2.5px; margin: -1.25px 0 0 -12px;
+      background: #ffffff; border-radius: 2px; box-shadow: 0 0 8px rgba(0,0,0,0.9);
+    }
+    #hitmarker::before { transform: rotate(45deg); }
+    #hitmarker::after  { transform: rotate(-45deg); }
+    #hitmarker.hit  { opacity: 1; transform: scale(1.0); }
+    #hitmarker.kill { opacity: 1; transform: scale(1.22); }
+    #hitmarker.kill::before, #hitmarker.kill::after { background: #ef4444; box-shadow: 0 0 12px #ef4444; }
+    #hitmarker.blast { opacity: 1; transform: scale(1.38); }
+    #hitmarker.blast::before, #hitmarker.blast::after { background: #fbbf24; box-shadow: 0 0 14px #f59e0b; }
+    #sniper-scope {
+      position: fixed; inset: 0; z-index: 3; pointer-events: none;
+      background: radial-gradient(circle at 50% 50%, transparent 0%, transparent 32%, rgba(2,6,14,0.94) 36%, rgba(2,6,14,0.98) 100%);
+    }
+    #sniper-scope::before {
+      content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgba(251,191,36,0.55);
+    }
+    #sniper-scope::after {
+      content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: rgba(251,191,36,0.55);
+    }
+
+    /* GTA 5 Radial Weapon Wheel ([Tab]) */
+    #weapon-wheel {
+      position: fixed; inset: 0; z-index: 30; background: rgba(3, 7, 18, 0.56);
+      display: flex; align-items: center; justify-content: center; backdrop-filter: blur(4px);
+    }
+    .wheel-ring {
+      position: relative; width: min(440px, 90vw); height: min(440px, 90vw);
+      border-radius: 50%; background: radial-gradient(circle, rgba(15,23,42,0.88) 0%, rgba(15,23,42,0.65) 56%, rgba(245,158,11,0.12) 100%);
+      border: 2px solid var(--gold-border); box-shadow: 0 20px 60px rgba(0,0,0,0.85);
+    }
+    .wheel-center {
+      position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+      width: 132px; height: 132px; border-radius: 50%;
+      background: rgba(7, 11, 22, 0.95); border: 1.5px solid var(--gold);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 8px;
+    }
+    .wheel-slot {
+      position: absolute; width: 96px; transform: translate(-50%, -50%);
+      background: rgba(12, 18, 34, 0.92); color: #f8fafc;
+      border: 1.5px solid rgba(255,255,255,0.22); border-radius: 10px;
+      padding: 6px 6px; font-size: 9px; font-weight: 900; letter-spacing: 0.06em;
+      cursor: pointer; text-align: center; transition: transform 0.1s, border-color 0.1s, background 0.1s;
+    }
+    .wheel-slot:hover, .wheel-slot.equipped { border-color: var(--gold); background: rgba(245,158,11,0.24); color: #fef3c7; transform: translate(-50%, -50%) scale(1.08); }
+    .wheel-slot.locked { opacity: 0.36; cursor: not-allowed; }
+    .wheel-slot .ws-ammo { font-size: 8.5px; color: #38bdf8; margin-top: 2px; }
+
+    /* GTA 5 Interactive Zoomable Lebanon Map ([M]) */
+    .gta-map-filters { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
+    .map-chip {
+      background: rgba(255,255,255,0.06); color: #cbd5e1; border: 1px solid var(--border);
+      border-radius: 999px; padding: 5px 10px; font-size: 10px; font-weight: 900;
+      letter-spacing: 0.06em; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+    }
+    .map-chip.on { background: rgba(245,158,11,0.18); border-color: var(--gold); color: #fef3c7; }
+    .gta-map-stage {
+      position: relative; width: 100%; height: min(62vh, 540px);
+      background: #061a2e; border: 1px solid rgba(251, 191, 36, 0.40);
+      border-radius: 12px; overflow: hidden; cursor: grab; user-select: none;
+    }
+    .gta-map-stage:active { cursor: grabbing; }
+    #gta-map-canvas { display: block; width: 100%; height: 100%; }
+    .gta-map-tools {
+      position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 5px; z-index: 4;
+    }
+    .gta-map-footer {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      margin-top: 10px; flex-wrap: wrap; font-size: 10.5px; font-weight: 800; color: #cbd5e1;
+    }
+    .gta-map-jumps { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
   </style>
 </head>
 <body>
@@ -418,7 +522,10 @@
       <span>[F] DRIVE / EXIT CAR</span><span>•</span>
       <span>[G] CALL FERRARI 458</span><span>•</span>
       <span>[SPACE] DRIFT / FIRE</span><span>•</span>
-      <span>[TAB] SWAP TONY ↔ ALI</span><span>•</span>
+      <span>[TAB] WEAPON WHEEL</span><span>•</span>
+      <span>[R] RELOAD</span><span>•</span>
+      <span>[H] HORN</span><span>•</span>
+      <span>[X] SWAP DUO</span><span>•</span>
       <span>[U] DLSS-5 MODE</span>
     </div>
   </section>
@@ -483,11 +590,17 @@
             <span id="hud-cash" class="cash">$1,200</span>
           </div>
           <div class="hp-wrap"><div id="hud-hp-fill"></div></div>
+          <div class="armor-wrap"><div id="hud-armor-fill"></div></div>
           <div class="weapon-readout">
             <span id="hud-op" style="color:#fbbf24;">TONY • ALI</span>
             <span>•</span>
-            <span id="hud-weapon">9MM</span>
+            <span id="hud-weapon">MP5</span>
           </div>
+          <div class="ammo-row">
+            <span id="hud-ammo">30 / 180</span>
+            <span id="hud-reload-txt" style="color:#38bdf8;">[R]</span>
+          </div>
+          <div id="reload-wrap" class="reload-wrap hidden"><div id="hud-reload-fill"></div></div>
         </div>
         <button id="clue-pill" title="Open Case Dossier &amp; Story Missions [J]">◆ 0/7 CLUES • M01</button>
       </div>
@@ -497,7 +610,8 @@
     <div id="quick-drawer" class="hidden">
       <button id="btn-q-dlss" class="q-item">GRAPHICS: DLSS-5 QUALITY</button>
       <button id="btn-q-ferrari" class="q-item">CALL FERRARI 458 [G]</button>
-      <button id="btn-q-swap" class="q-item">SWAP TONY ↔ ALI [TAB]</button>
+      <button id="btn-q-swap" class="q-item">SWAP TONY ↔ ALI [X]</button>
+      <button id="btn-q-wheel" class="q-item">WEAPON WHEEL [TAB]</button>
       <button id="btn-q-dossier" class="q-item">CASE DOSSIER &amp; STORY [J]</button>
       <button id="btn-q-map" class="q-item">LEBANON GPS MAP [M]</button>
       <button id="btn-q-armory" class="q-item">10 WEAPONS [B]</button>
@@ -508,14 +622,32 @@
       <button id="btn-q-audio" class="q-item">AUDIO: ON</button>
     </div>
 
+    <div id="sniper-scope" class="hidden"></div>
     <div id="crosshair" class="crosshair"></div>
+    <div id="hitmarker"></div>
     <button id="interact-pill" class="hidden">[E] TALK</button>
 
-    <!-- Digital Speedometer (Visible when Driving) -->
+    <!-- Digital Speedometer + GTA 5 Nitro & Car Health Gauges -->
     <div id="speed-cluster" class="hidden">
       <div class="spd-top"><span id="speed-val">0</span><span class="spd-unit">KM/H</span></div>
       <div id="speed-gear">GEAR 1</div>
       <div id="speed-car">ELIYA'S MATTE-BLACK G-CLASS</div>
+      <div class="spd-bars">
+        <div class="spd-bar-row"><span>NOS</span><div class="spd-bar-track"><div id="nitro-fill"></div></div></div>
+        <div class="spd-bar-row"><span>CAR</span><div class="spd-bar-track"><div id="carhp-fill"></div></div></div>
+      </div>
+    </div>
+
+    <!-- GTA 5 Radial Weapon Wheel ([Tab]) -->
+    <div id="weapon-wheel" class="hidden">
+      <div class="wheel-ring" id="wheel-ring">
+        <div class="wheel-center">
+          <div style="font-size:9px;font-weight:900;color:#fbbf24;letter-spacing:0.12em;">WEAPON WHEEL</div>
+          <div id="wheel-sel-name" style="font-size:13px;font-weight:900;color:#fff;margin:3px 0;">MP5 SMG</div>
+          <div id="wheel-sel-ammo" style="font-size:11px;font-weight:900;color:#38bdf8;">30 / 180</div>
+          <div style="font-size:8.5px;color:#94a3b8;margin-top:4px;">CLICK TO EQUIP • [TAB] CLOSE</div>
+        </div>
+      </div>
     </div>
 
     <!-- Live Photorealistic Portrait Subtitle / NPC Chat Bar -->
@@ -574,9 +706,28 @@
   </div>
 
   <div id="map-modal" class="modal hidden">
-    <div class="modal-card">
-      <div class="modal-head"><h2>ALL OF LEBANON — 100% UNCROPPED 1:1 MAP (194KM × 211KM) • CLICK ANYWHERE TO TELEPORT</h2><button id="btn-close-map" class="hud-btn">CLOSE</button></div>
-      <div class="lebanon-map-canvas"><div id="map-pins"></div></div>
+    <div class="modal-card" style="width:min(980px,100%);">
+      <div class="modal-head">
+        <h2>GTA LEBANON 1:1 MAP • 383,406 REAL BUILDINGS • 10,349 VENUES</h2>
+        <div style="display:flex;gap:6px;">
+          <button id="btn-map-travel" class="btn-primary" style="padding:7px 14px;font-size:11px;">⚡ FAST TRAVEL TO WAYPOINT</button>
+          <button id="btn-close-map" class="hud-btn">CLOSE [M]</button>
+        </div>
+      </div>
+      <div id="gta-map-filters" class="gta-map-filters"></div>
+      <div id="gta-map-stage" class="gta-map-stage">
+        <canvas id="gta-map-canvas"></canvas>
+        <div class="gta-map-tools">
+          <button id="btn-map-zin" class="hud-btn">+</button>
+          <button id="btn-map-zout" class="hud-btn">−</button>
+          <button id="btn-map-zreset" class="hud-btn">1:1</button>
+        </div>
+      </div>
+      <div class="gta-map-footer">
+        <span id="gta-map-cursor">WHEEL TO ZOOM • DRAG TO PAN • CLICK TO SET PURPLE GPS • DOUBLE-CLICK TO TELEPORT</span>
+        <span id="gta-map-wp" style="color:#c084fc;">NO GPS WAYPOINT SET</span>
+      </div>
+      <div id="gta-map-jumps" class="gta-map-jumps"></div>
     </div>
   </div>
 
@@ -593,6 +744,6 @@
     </div>
   </div>
 
-  <script type="module" src="./webgpu/gpu_host.js?v=40"></script>
+  <script type="module" src="./webgpu/gpu_host.js?v=41"></script>
 </body>
 </html>
