@@ -24,7 +24,7 @@ pub const MAX_BLASTS_3D: u64 = 16u64
 pub const MAX_SKIDS_3D: u64 = 96u64
 pub const MAX_FX_3D: u64 = 128u64
 pub const MAX_COLLIDERS: u64 = 1024u64
-pub const MAX_ACTIVE_POIS: u64 = 64u64
+pub const MAX_ACTIVE_POIS: u64 = 20u64
 
 fn weapon_mag_cap(wid: u32) -> u32 {
     match wid {
@@ -778,24 +778,6 @@ fn push_dyn(mut w: World3D, x: f32, y: f32, z: f32, rot_y: f32, sx: f32, sy: f32
     push_dyn_m(mut w, MESH_BEVEL_BOX, x, y, z, rot_y, sx, sy, sz, mat, r, g, b, emis)
 }
 
-fn add_osm_road_segment(mut w: World3D, x1: f32, z1: f32, x2: f32, z2: f32, width: f32) {
-    let dx = x2 - x1
-    let dz = z2 - z1
-    let dist = std.f32.sqrt(dx * dx + dz * dz)
-    if dist < 4.0 { return }
-    let rot_y = std.f32.atan2(dx, dz)
-    let segs: u32 = if dist > 520.0 { 4u32 } else if dist > 240.0 { 2u32 } else { 1u32 }
-    let seg_len = dist / segs.to_f32() + 3.5
-    for s in 0u32..segs {
-        let t = (s.to_f32() + 0.5) / segs.to_f32()
-        let mx = x1 + dx * t
-        let mz = z1 + dz * t
-        if coast_sdf_w(w, mx, mz) < -8.0 { continue }
-        let my = terrain_h_w(w, mx, mz) + 0.35
-        push_static_m(mut w, MESH_ROAD_DECK, mx, my, mz, rot_y, width + 3.8, 0.65, seg_len, MAT_ROAD, 0.14, 0.15, 0.18, 0.0)
-    }
-}
-
 fn add_road_segment(mut w: World3D, x1: f32, z1: f32, x2: f32, z2: f32, width: f32) {
     let dx = x2 - x1
     let dz = z2 - z1
@@ -910,7 +892,8 @@ fn push_real_1to1_bldg(mut w: World3D, bx: f32, bz: f32, bw: f32, bh: f32, bd: f
     let gy = terrain_h_w(w, bx, bz)
     let w_cl = if bw < 3.5 { 3.5 } else if bw > 82.0 { 82.0 } else { bw }
     let d_cl = if bd < 3.5 { 3.5 } else if bd > 82.0 { 82.0 } else { bd }
-    let h_cl = if bh < 3.6 { 3.6 } else if bh > 195.0 { 195.0 } else { bh }
+    let h_base = if bh < 3.6 { 3.6 } else if bh > 195.0 { 195.0 } else { bh }
+    let h_cl = h_base + ((seed % 13u64).to_f32()) * 0.045
     let is_glass = h_cl >= 32.0 || kind == 3u32 || kind == 6u32 || kind == 7u32 || kind == 12u32
     let is_villa = !is_glass && (h_cl <= 10.5 || kind == 1u32 || kind == 8u32 || kind == 10u32)
     let pal = seed % 6u64
@@ -1048,10 +1031,10 @@ fn stream_local_world(mut w: World3D, cx: f32, cz: f32) {
         }
     }
 
-    // ── 2. REAL GTA 5 LEBANESE SERVICE VENUES (Barbers, Garages, Ahwet, Gas Stations, Banks, Hospitals, Ammu-Nation) ──
+    // ── 2. CURATED GTA 5-DENSITY LEBANESE SERVICE VENUES (Barbers, Garages, Ahwet, Gas Stations, Banks, Hospitals, Ammu-Nation) ──
     let p_cnt = w.poi_cnt.to_u64()
     for p_pass in 0u32..2u32 {
-        let p_rad: f32 = if p_pass == 0u32 { 360.0 } else { 880.0 }
+        let p_rad: f32 = if p_pass == 0u32 { 950.0 } else { 2400.0 }
         let p_rad2 = p_rad * p_rad
         for pi in 0u64..p_cnt {
             if w.active_poi_cnt.to_u64() >= MAX_ACTIVE_POIS { break }
@@ -1062,14 +1045,14 @@ fn stream_local_world(mut w: World3D, cx: f32, cz: f32) {
             if std.f32.abs(dx) > p_rad || std.f32.abs(dz) > p_rad { continue }
             let d2 = dx * dx + dz * dz
             if d2 > p_rad2 { continue }
-            if p_pass == 1u32 && d2 <= 360.0 * 360.0 { continue }
+            if p_pass == 1u32 && d2 <= 950.0 * 950.0 { continue }
             if coast_sdf_w(w, px, pz) < 2.0 { continue }
             let dup = false
             let ac = w.active_poi_cnt.to_u64()
             for ai in 0u64..ac {
                 let adx = w.active_poi_x[ai] - px
                 let adz = w.active_poi_z[ai] - pz
-                if adx * adx + adz * adz < 784.0 { dup = true; break }
+                if adx * adx + adz * adz < 48400.0 { dup = true; break }
             }
             if dup { continue }
             let pk = w.poi_kind[pi]
@@ -1082,26 +1065,26 @@ fn stream_local_world(mut w: World3D, cx: f32, cz: f32) {
             let gy = terrain_h_w(w, px, pz)
             let yaw = ((pi % 4u64).to_f32()) * 1.570796
             if pk == 1u32 {
-                push_static_m(mut w, MESH_SHOP_BARBER, px, gy - 0.15, pz, yaw, 1.35, 1.35, 1.35, MAT_BEIRUT, 1.0, 1.0, 1.0, 0.0)
-                push_static_m(mut w, MESH_CAPSULE, px, gy + 6.4, pz, 0.0, 1.8, 0.35, 1.8, MAT_EMISSIVE, 0.25, 0.88, 1.0, 3.8)
+                push_static_m(mut w, MESH_SHOP_BARBER, px, gy - 0.25, pz, yaw, 1.30, 1.30, 1.30, MAT_BEIRUT, 1.0, 1.0, 1.0, 0.0)
+                push_static_m(mut w, MESH_BEVEL_BOX, px, gy + 5.7, pz, yaw, 3.6, 0.22, 0.35, MAT_EMISSIVE, 0.22, 0.86, 1.0, 2.2)
             } else if pk == 2u32 {
-                push_static_m(mut w, MESH_SHOP_GARAGE, px, gy - 0.15, pz, yaw, 1.25, 1.25, 1.25, MAT_BEIRUT, 1.0, 1.0, 1.0, 0.0)
-                push_static_m(mut w, MESH_CAPSULE, px, gy + 7.2, pz, 0.0, 2.4, 0.40, 2.4, MAT_EMISSIVE, 1.0, 0.62, 0.12, 4.0)
+                push_static_m(mut w, MESH_SHOP_GARAGE, px, gy - 0.25, pz, yaw, 1.22, 1.22, 1.22, MAT_BEIRUT, 1.0, 1.0, 1.0, 0.0)
+                push_static_m(mut w, MESH_BEVEL_BOX, px, gy + 6.4, pz, yaw, 5.2, 0.24, 0.38, MAT_EMISSIVE, 1.0, 0.62, 0.14, 2.4)
             } else if pk == 3u32 {
-                push_static_m(mut w, MESH_SHOP_AHWEH, px, gy - 0.15, pz, yaw, 1.35, 1.35, 1.35, MAT_BEIRUT, 1.0, 1.0, 1.0, 0.0)
-                push_static_m(mut w, MESH_CAPSULE, px, gy + 6.2, pz, 0.0, 1.8, 0.35, 1.8, MAT_EMISSIVE, 1.0, 0.82, 0.24, 3.6)
+                push_static_m(mut w, MESH_SHOP_AHWEH, px, gy - 0.25, pz, yaw, 1.30, 1.30, 1.30, MAT_BEIRUT, 1.0, 1.0, 1.0, 0.0)
+                push_static_m(mut w, MESH_BEVEL_BOX, px, gy + 5.5, pz, yaw, 3.8, 0.22, 0.35, MAT_EMISSIVE, 1.0, 0.80, 0.24, 2.2)
             } else if pk == 4u32 {
-                push_static_m(mut w, MESH_SHOP_GAS, px, gy - 0.15, pz, yaw, 1.05, 1.05, 1.05, MAT_BEIRUT, 1.0, 1.0, 1.0, 0.0)
-                push_static_m(mut w, MESH_CAPSULE, px, gy + 6.8, pz, 0.0, 2.6, 0.42, 2.6, MAT_EMISSIVE, 1.0, 0.24, 0.18, 4.2)
+                push_static_m(mut w, MESH_SHOP_GAS, px, gy - 0.25, pz, yaw, 1.05, 1.05, 1.05, MAT_BEIRUT, 1.0, 1.0, 1.0, 0.0)
+                push_static_m(mut w, MESH_BEVEL_BOX, px, gy + 6.1, pz, yaw, 6.2, 0.24, 0.40, MAT_EMISSIVE, 1.0, 0.26, 0.20, 2.4)
             } else if pk == 5u32 {
-                push_static_m(mut w, MESH_SHOP_AHWEH, px, gy - 0.15, pz, yaw, 1.30, 1.35, 1.30, MAT_CITADEL, 0.88, 0.94, 0.90, 0.0)
-                push_static_m(mut w, MESH_CAPSULE, px, gy + 6.4, pz, 0.0, 1.9, 0.38, 1.9, MAT_EMISSIVE, 0.16, 0.95, 0.48, 3.8)
+                push_static_m(mut w, MESH_SHOP_AHWEH, px, gy - 0.25, pz, yaw, 1.28, 1.32, 1.28, MAT_CITADEL, 0.88, 0.94, 0.90, 0.0)
+                push_static_m(mut w, MESH_BEVEL_BOX, px, gy + 5.8, pz, yaw, 4.0, 0.22, 0.36, MAT_EMISSIVE, 0.18, 0.92, 0.48, 2.2)
             } else if pk == 6u32 {
-                push_static_m(mut w, MESH_SHOP_GARAGE, px, gy - 0.15, pz, yaw, 1.35, 1.40, 1.35, MAT_BEIRUT, 0.96, 0.96, 0.98, 0.0)
-                push_static_m(mut w, MESH_CAPSULE, px, gy + 7.8, pz, 0.0, 2.2, 0.42, 2.2, MAT_EMISSIVE, 1.0, 0.16, 0.26, 4.2)
+                push_static_m(mut w, MESH_SHOP_GARAGE, px, gy - 0.25, pz, yaw, 1.32, 1.36, 1.32, MAT_BEIRUT, 0.96, 0.96, 0.98, 0.0)
+                push_static_m(mut w, MESH_BEVEL_BOX, px, gy + 6.9, pz, yaw, 4.4, 0.24, 0.38, MAT_EMISSIVE, 1.0, 0.18, 0.28, 2.4)
             } else {
-                push_static_m(mut w, MESH_SHOP_GARAGE, px, gy - 0.15, pz, yaw, 1.30, 1.30, 1.30, MAT_CASTLE, 0.92, 0.82, 0.68, 0.0)
-                push_static_m(mut w, MESH_CAPSULE, px, gy + 7.5, pz, 0.0, 2.4, 0.42, 2.4, MAT_EMISSIVE, 1.0, 0.22, 0.28, 4.4)
+                push_static_m(mut w, MESH_SHOP_GARAGE, px, gy - 0.25, pz, yaw, 1.26, 1.26, 1.26, MAT_CASTLE, 0.92, 0.82, 0.68, 0.0)
+                push_static_m(mut w, MESH_BEVEL_BOX, px, gy + 6.6, pz, yaw, 4.6, 0.24, 0.38, MAT_EMISSIVE, 1.0, 0.24, 0.30, 2.5)
             }
         }
     }
@@ -1178,23 +1161,7 @@ fn stream_local_world(mut w: World3D, cx: f32, cz: f32) {
         }
     }
 
-    // ── 4. DYNAMIC ZERO-ALLOC STREAMING OF 14,000 REAL LEBANESE ROADS (`LBM2`) ──
-    let r_cnt = w.map_road_cnt.to_u64()
-    let r_emitted = 0u32
-    for ri in 0u64..r_cnt {
-        if r_emitted >= 1100u32 || w.static_count.to_u64() >= MAX_STATIC_INST - 24u64 { break }
-        let ro = ri * 5u64
-        let rx1 = w.map_roads[ro + 0u64]
-        let rz1 = w.map_roads[ro + 1u64]
-        let rx2 = w.map_roads[ro + 2u64]
-        let rz2 = w.map_roads[ro + 3u64]
-        let mx = (rx1 + rx2) * 0.5
-        let mz = (rz1 + rz2) * 0.5
-        if std.f32.abs(mx - cx) > 3800.0 || std.f32.abs(mz - cz) > 3800.0 { continue }
-        let rw = w.map_roads[ro + 4u64]
-        add_osm_road_segment(mut w, rx1, rz1, rx2, rz2, rw)
-        r_emitted += 1u32
-    }
+    // ── 4. ROADS ARE NOW TRUE 3D TERRAIN-CONFORMING RIBBONS IN `build_terrain_mesh_w` (ZERO clipping / ZERO floating!) ──
 }
 
 fn spawn_car(mut w: World3D, idx: u64, kind: u32, x: f32, z: f32, heading: f32) {
@@ -1308,6 +1275,7 @@ pub fn load_lebanon_map_3d(mut w: World3D, raw: [u8]) -> u32 {
     w.dem_coast = move coast
     w.map_road_cnt = road_cnt
     w.map_roads = move roads
+    w.terrain_dirty = true
     w.map_bldg_cnt = bldg_cnt
     w.map_bldgs = move bldgs
     w.dem_loaded = true
@@ -1567,8 +1535,8 @@ fn write_camera_matrices(mut w: World3D, cx: f32, cy: f32, cz: f32, tx: f32, ty:
     let sn_f = std.f32.sin(fov_rad)
     let cs_f = std.f32.cos(fov_rad)
     let f_tan = cs_f / (if sn_f > 0.05 { sn_f } else { 0.05 })
-    let near_p = 0.85
-    let far_p = 120000.0
+    let near_p = 1.35
+    let far_p = 48000.0
     let a = f_tan / (if aspect > 0.2 { aspect } else { 1.0 })
     let b = f_tan
     let c = far_p / (near_p - far_p)
@@ -3721,9 +3689,43 @@ fn find_nearby_talk_npc(w: World3D) -> i32 {
 }
 
 fn warp_axis(center: f32, u: f32, min_v: f32, max_v: f32) -> f32 {
-    // Non-linear cubic player-centered warp: ~33m detail near player expanding smoothly out to +-95km mountains!
-    let v = center + 2400.0 * u + 92600.0 * u * u * u
+    // High-detail player-centered warp: ~16.7m quads near player expanding smoothly out to +-95km mountains!
+    let v = center + 1200.0 * u + 93800.0 * u * u * u
     if v < min_v { min_v } else if v > max_v { max_v } else { v }
+}
+
+fn push_terr_tri(
+    mut out: [f32], cursor: u64,
+    x0: f32, y0: f32, z0: f32, u0: f32, v0: f32,
+    x1: f32, y1: f32, z1: f32, u1: f32, v1: f32,
+    x2: f32, y2: f32, z2: f32, u2: f32, v2: f32,
+    nx: f32, ny: f32, nz: f32, tag_r: f32,
+) -> u64 {
+    if cursor + 27u64 > out.len() { return cursor }
+    out[cursor + 0u64] = x0; out[cursor + 1u64] = y0; out[cursor + 2u64] = z0
+    out[cursor + 3u64] = nx; out[cursor + 4u64] = ny; out[cursor + 5u64] = nz
+    out[cursor + 6u64] = tag_r; out[cursor + 7u64] = u0; out[cursor + 8u64] = v0
+
+    out[cursor + 9u64]  = x1; out[cursor + 10u64] = y1; out[cursor + 11u64] = z1
+    out[cursor + 12u64] = nx; out[cursor + 13u64] = ny; out[cursor + 14u64] = nz
+    out[cursor + 15u64] = tag_r; out[cursor + 16u64] = u1; out[cursor + 17u64] = v1
+
+    out[cursor + 18u64] = x2; out[cursor + 19u64] = y2; out[cursor + 20u64] = z2
+    out[cursor + 21u64] = nx; out[cursor + 22u64] = ny; out[cursor + 23u64] = nz
+    out[cursor + 24u64] = tag_r; out[cursor + 25u64] = u2; out[cursor + 26u64] = v2
+    cursor + 27u64
+}
+
+fn push_terr_quad(
+    mut out: [f32], cursor: u64,
+    x0: f32, y0: f32, z0: f32, u0: f32, v0: f32,
+    x1: f32, y1: f32, z1: f32, u1: f32, v1: f32,
+    x2: f32, y2: f32, z2: f32, u2: f32, v2: f32,
+    x3: f32, y3: f32, z3: f32, u3: f32, v3: f32,
+    nx: f32, ny: f32, nz: f32, tag_r: f32,
+) -> u64 {
+    let c1 = push_terr_tri(mut out, cursor, x0, y0, z0, u0, v0, x1, y1, z1, u1, v1, x2, y2, z2, u2, v2, nx, ny, nz, tag_r)
+    push_terr_tri(mut out, c1, x0, y0, z0, u0, v0, x2, y2, z2, u2, v2, x3, y3, z3, u3, v3, nx, ny, nz, tag_r)
 }
 
 /// Generates dynamic 144x144 player-centered non-linear warped 1:1 Lebanon Terrain Mesh
@@ -3815,6 +3817,146 @@ pub fn build_terrain_mesh_w(mut w: World3D, mut out: [f32]) -> u32 {
             }
         }
     }
+
+    // ── APPEND TRUE 3D TERRAIN-CONFORMING REAL LEBANESE ROAD RIBBONS + CONCRETE RETAINING CURBS! ──
+    // Subdivided every ~14m along exact DEM elevation so roads NEVER clip into hills and NEVER float!
+    let r_cnt = w.map_road_cnt.to_u64()
+    let r_drawn = 0u32
+    for ri in 0u64..r_cnt {
+        if r_drawn >= 1100u32 || cursor + 324u64 > max_f { break }
+        let ro = ri * 5u64
+        let rx1 = w.map_roads[ro + 0u64]
+        let rz1 = w.map_roads[ro + 1u64]
+        let rx2 = w.map_roads[ro + 2u64]
+        let rz2 = w.map_roads[ro + 3u64]
+        let mid_x = (rx1 + rx2) * 0.5
+        let mid_z = (rz1 + rz2) * 0.5
+        let mdx = mid_x - cx
+        let mdz = mid_z - cz
+        if std.f32.abs(mdx) > 2500.0 || std.f32.abs(mdz) > 2500.0 { continue }
+        let dist_c = std.f32.sqrt(mdx * mdx + mdz * mdz)
+        if dist_c > 2500.0 { continue }
+
+        let ddx = rx2 - rx1
+        let ddz = rz2 - rz1
+        let seg_total = std.f32.sqrt(ddx * ddx + ddz * ddz)
+        if seg_total < 3.0 { continue }
+        let fx = ddx / seg_total
+        let fz = ddz / seg_total
+        let rpx = -fz
+        let rpz = fx
+
+        let rw = w.map_roads[ro + 4u64]
+        let hw = if rw * 0.5 < 3.4 { 3.4 } else if rw * 0.5 > 8.5 { 8.5 } else { rw * 0.5 }
+        let curb_w = hw + 1.65
+        // Deterministic road-class elevation tier (+ micro-jitter) eliminates ALL intersection Z-fighting!
+        let tier_h = if rw >= 12.0 { 0.16 } else if rw >= 9.0 { 0.10 } else { 0.04 }
+        let micro_h = ((ri % 9u64).to_f32()) * 0.008
+        let dist_lift = if dist_c * 0.00028 > 0.55 { 0.55 } else { dist_c * 0.00028 }
+        let base_lift = 0.34 + tier_h + micro_h + dist_lift
+
+        // Subdivide every <= 14m (up to 16 steps) so ribbons hug every hill, valley, and switchback!
+        let raw_steps = (seg_total / 14.0).to_u32() + 1u32
+        let steps: u32 = if raw_steps < 1u32 { 1u32 } else if raw_steps > 16u32 { 16u32 } else { raw_steps }
+        let step_len = seg_total / steps.to_f32()
+        // Slight endpoint overlap (0.8m) seals corner joints seamlessly on curved streets
+        let ex0 = rx1 - fx * 0.8
+        let ez0 = rz1 - fz * 0.8
+        let ex1 = rx2 + fx * 0.8
+        let ez1 = rz2 + fz * 0.8
+        let tdx = ex1 - ex0
+        let tdz = ez1 - ez0
+
+        let prev_ok = false
+        let plx = 0.0; let ply = 0.0; let plz = 0.0
+        let prx = 0.0; let pry = 0.0; let prz = 0.0
+        let pltx = 0.0; let plty = 0.0; let pltz = 0.0
+        let prtx = 0.0; let prty = 0.0; let prtz = 0.0
+        let prev_m = 0.0
+
+        for si in 0u32..(steps + 1u32) {
+            let t = si.to_f32() / steps.to_f32()
+            let px = ex0 + tdx * t
+            let pz = ez0 + tdz * t
+            if coast_sdf_w(w, px, pz) < 1.5 {
+                prev_ok = false
+                continue
+            }
+            let lx = px - rpx * hw
+            let lz = pz - rpz * hw
+            let rxp = px + rpx * hw
+            let rzp = pz + rpz * hw
+            let ltx = px - rpx * curb_w
+            let ltz = pz - rpz * curb_w
+            let rtx = px + rpx * curb_w
+            let rtz = pz + rpz * curb_w
+
+            let hc = terrain_h_w(w, px, pz)
+            let hl = terrain_h_w(w, lx, lz)
+            let hr = terrain_h_w(w, rxp, rzp)
+            let hlt = terrain_h_w(w, ltx, ltz)
+            let hrt = terrain_h_w(w, rtx, rtz)
+            // Keep road deck level & strictly above the higher uphill terrain edge (ZERO clipping into hills!)
+            let h_max_lr = if hl > hr { hl } else { hr }
+            let h_ref = if hc > h_max_lr { hc } else { h_max_lr }
+            let y_deck = h_ref + base_lift
+            let ly = if hl + base_lift > y_deck { hl + base_lift } else { y_deck }
+            let ry = if hr + base_lift > y_deck { hr + base_lift } else { y_deck }
+            // Retaining curb toes plunge safely into terrain below the lower hillside edge (ZERO floating edges!)
+            let lty = (if hlt < ly { hlt } else { ly }) - 1.85
+            let rty = (if hrt < ry { hrt } else { ry }) - 1.85
+            let cur_m = si.to_f32() * step_len
+
+            if prev_ok {
+                if cursor + 162u64 > max_f { break }
+                // Compute true slope-aligned normal along the road segment!
+                let dy_f = ((ly + ry) - (ply + pry)) * 0.5
+                let dy_s = (ry - ly) / (hw * 2.0)
+                let snx = -fx * (dy_f / (if step_len > 0.5 { step_len } else { 1.0 })) - rpx * dy_s
+                let snz = -fz * (dy_f / (if step_len > 0.5 { step_len } else { 1.0 })) - rpz * dy_s
+                let snl = std.f32.sqrt(snx * snx + 1.0 + snz * snz)
+                let rnx = snx / snl
+                let rny = 1.0 / snl
+                let rnz = snz / snl
+
+                // Road asphalt deck (tag_r = -1.0, u = across -1..+1, v = meters along road)
+                cursor = push_terr_quad(
+                    mut out, cursor,
+                    plx, ply, plz, -1.0, prev_m,
+                    prx, pry, prz,  1.0, prev_m,
+                    rxp, ry,  rzp,  1.0, cur_m,
+                    lx,  ly,  lz,  -1.0, cur_m,
+                    rnx, rny, rnz, -1.0,
+                )
+                // Left concrete retaining curb embankment (tag_r = -2.0)
+                cursor = push_terr_quad(
+                    mut out, cursor,
+                    pltx, plty, pltz, 0.0, prev_m,
+                    plx,  ply,  plz,  1.0, prev_m,
+                    lx,   ly,   lz,   1.0, cur_m,
+                    ltx,  lty,  ltz,  0.0, cur_m,
+                    -rpx * 0.65, 0.76, -rpz * 0.65, -2.0,
+                )
+                // Right concrete retaining curb embankment (tag_r = -2.0)
+                cursor = push_terr_quad(
+                    mut out, cursor,
+                    prx,  pry,  prz,  1.0, prev_m,
+                    prtx, prty, prtz, 0.0, prev_m,
+                    rtx,  rty,  rtz,  0.0, cur_m,
+                    rxp,  ry,   rzp,  1.0, cur_m,
+                    rpx * 0.65, 0.76, rpz * 0.65, -2.0,
+                )
+            }
+            plx = lx; ply = ly; plz = lz
+            prx = rxp; pry = ry; prz = rzp
+            pltx = ltx; plty = lty; pltz = ltz
+            prtx = rtx; prty = rty; prtz = rtz
+            prev_m = cur_m
+            prev_ok = true
+        }
+        r_drawn += 1u32
+    }
+
     (cursor / 9u64).to_u32()
 }
 

@@ -499,15 +499,15 @@ def main():
             adj.setdefault(k2, []).append((len(segs) - 1, 1))
 
         used = [False] * len(segs)
-        step_target = 160.0 if kind == 0 else (200.0 if kind == 1 else 130.0)
-        road_w = 18.0 if kind == 0 else (13.0 if kind == 1 else 9.5)
+        step_target = 68.0 if kind == 0 else (85.0 if kind == 1 else 58.0)
+        road_w = 14.0 if kind == 0 else (10.0 if kind == 1 else 7.2)
         for si in range(len(segs)):
             if used[si]:
                 continue
             used[si] = True
             sx0, sz0, sx1, sz1 = segs[si]
             chain = [(sx0, sz0), (sx1, sz1)]
-            for _walk in range(180):
+            for _walk in range(240):
                 ex, ez = chain[-1]
                 ke = (int(round(ex * 0.25)), int(round(ez * 0.25)))
                 nxt = None
@@ -521,21 +521,37 @@ def main():
                     break
                 chain.append(nxt)
 
+            # Angle-aware continuous polyline simplification (follows real curves with ZERO gaps!)
             ax, az = chain[0]
-            for bx, bz in chain[1:]:
-                dist = math.hypot(bx - ax, bz - az)
-                if dist >= step_target or (bx == chain[-1][0] and bz == chain[-1][1] and dist >= 45.0):
+            prev_dx, prev_dz = 0.0, 0.0
+            for ci_pt in range(1, len(chain)):
+                bx, bz = chain[ci_pt]
+                dx, dz = bx - ax, bz - az
+                dist = math.hypot(dx, dz)
+                if dist < 1.0:
+                    continue
+                turn_sharp = False
+                if prev_dx != 0.0 or prev_dz != 0.0:
+                    nx, nz = dx / dist, dz / dist
+                    # Emit vertex when road bends > ~14 deg so curves hug real streets cleanly
+                    if nx * prev_dx + nz * prev_dz < 0.968:
+                        turn_sharp = True
+                is_last = (ci_pt == len(chain) - 1)
+                if dist >= step_target or (turn_sharp and dist >= 16.0) or (is_last and dist >= 14.0):
                     mx, mz = 0.5 * (ax + bx), 0.5 * (az + bz)
-                    bsize = 140.0 if kind == 0 else (220.0 if kind == 1 else 150.0)
+                    # Allow continuous road chains (cap overlapping duplicates only in same 22m micro-cell)
+                    bsize = 24.0 if kind == 0 else (34.0 if kind == 1 else 42.0)
                     bk = (int(math.floor(mx / bsize)), int(math.floor(mz / bsize)), kind)
-                    if sample_sdf_m(mx, mz) > 8.0 and cell_seen.get(bk, 0) < 1:
-                        cell_seen[bk] = 1
-                        prio = (4 if kind == 0 else (2 if kind == 1 else 1)) + (1 if in_major_city else 0)
+                    cap = 3 if kind == 0 else (2 if kind == 1 else 1)
+                    if sample_sdf_m(mx, mz) > 4.0 and cell_seen.get(bk, 0) < cap:
+                        cell_seen[bk] = cell_seen.get(bk, 0) + 1
+                        prio = (6 if kind == 0 else (3 if kind == 1 else 1)) + (3 if in_major_city else 0)
                         cand_roads.append((prio, dist, ax, az, bx, bz, road_w))
+                    prev_dx, prev_dz = dx / dist, dz / dist
                     ax, az = bx, bz
 
     cand_roads.sort(key=lambda r: (-r[0], -r[1]))
-    MAX_ROADS = 14000
+    MAX_ROADS = 24000
     roads = [(r[2], r[3], r[4], r[5], r[6]) for r in cand_roads[:MAX_ROADS]]
     print(f"  Selected {len(roads)} real 1:1 road segments across ALL of Lebanon (from {len(cand_roads)} chained candidates)")
 
@@ -560,11 +576,26 @@ def main():
     print(f"  Saved lebanon_buildings.bin: {len(lbb)//1024} KB ({n_cells} spatial cells, {n_bldgs:,} REAL 1:1 buildings!)")
     buildings = []
 
-    print("=== 6B. Exporting ALL ~10,350 REAL GTA 5 LEBANESE VENUES (Barbers, Garages, Ahwet, Gas, Banks, Hospitals, Ammu-Nation) ===")
+    print("=== 6B. Curating GTA 5-Density Real Lebanese Venues (~115 iconic Barbers, Garages, Ahwet, Gas, Banks, Hospitals, Ammu-Nation) ===")
     pois_data = json.loads(unseal_ps1e(WIP_DIR / "data/data/pois.json"))
     kind_map = {11: 1, 14: 2, 5: 3, 16: 4, 3: 5, 20: 6}
-    poi_entries = []
-    poi_counts = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0}
+    # Major Lebanese hubs so Beirut + every iconic Lebanese city gets well-spaced GTA 5 venues!
+    hubs = [
+        (-39180.0,  1137.0, 1.0),  # Beirut Raouche / Corniche
+        (-36500.0,   480.0, 1.0),  # Downtown Beirut / Hamra / Gemmayzeh
+        (-35412.0,  1784.0, 1.1),  # Beirut Achrafieh / Badaro
+        (-25880.0, -8962.0, 1.2),  # Jounieh
+        (-23172.0,-24462.0, 1.3),  # Byblos
+        (-19600.0,-38800.0, 1.4),  # Batroun
+        ( -5693.0,-59576.0, 1.2),  # Tripoli
+        (   185.0,  5994.0, 1.3),  # Zahle
+        ( 28289.0,-11767.0, 1.3),  # Baalbek
+        (-48240.0, 36929.0, 1.2),  # Sidon
+        (-65066.0, 70030.0, 1.3),  # Tyre
+        (-35000.0, 56000.0, 1.5),  # Nabatieh
+        (-16800.0, -8800.0, 1.5),  # Faraya / Mount Lebanon
+    ]
+    cands_by_kind = {1: [], 2: [], 3: [], 4: [], 5: [], 6: []}
     for item in pois_data["p"]:
         gt = kind_map.get(item[2])
         if gt is None:
@@ -572,13 +603,52 @@ def main():
         gx, gz = wip_to_game(float(item[0]), float(item[1]))
         if not (X0 + 300 < gx < X1 - 300 and Z0 + 300 < gz < Z1 - 300):
             continue
+        if sample_sdf_m(gx, gz) < 12.0:
+            continue
+        # Score by proximity to nearest major hub so iconic city locations come first
+        best_d = min(math.hypot(gx - hx, gz - hz) * hw for hx, hz, hw in hubs)
         trade_id = int(item[4]) if len(item) > 4 else 0
-        poi_entries.append((gx, gz, (gt & 0xFF) | ((trade_id & 0xFF) << 8)))
-        poi_counts[gt] += 1
+        cands_by_kind[gt].append((best_d, gx, gz, (gt & 0xFF) | ((trade_id & 0xFF) << 8)))
+
+    # GTA 5 style per-type caps across the whole country (clean, readable, non-cluttered!)
+    max_per_kind = {1: 18, 2: 18, 3: 22, 4: 24, 5: 12, 6: 12}
+    poi_entries = []
+    poi_counts = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0}
+    accepted_all = []
+    accepted_kind = {k: [] for k in range(1, 8)}
+
+    # Add curated Ammu-Nation shops first (10-12 across Lebanon, spaced cleanly)
     for _nm, lon, lat in AMMUNATION_SPOTS:
         gx, gz = lonlat_to_game(lon, lat)
+        if sample_sdf_m(gx, gz) < 8.0:
+            continue
+        in_beirut = math.hypot(gx + 37500.0, gz - 900.0) < 6000.0
+        min_same = 1800.0 if in_beirut else 8500.0
+        if any(math.hypot(gx - ax, gz - az) < min_same for ax, az in accepted_kind[7]):
+            continue
         poi_entries.append((gx, gz, 7))
+        accepted_all.append((gx, gz))
+        accepted_kind[7].append((gx, gz))
         poi_counts[7] += 1
+
+    # Greedily select well-spaced real Barbers, Garages, Ahwet, Gas Stations, Banks, Hospitals
+    for gt in [4, 2, 1, 3, 6, 5]:
+        cands_by_kind[gt].sort(key=lambda t: t[0])
+        cap = max_per_kind[gt]
+        for _score, gx, gz, flg in cands_by_kind[gt]:
+            if poi_counts[gt] >= cap:
+                break
+            in_beirut = math.hypot(gx + 37500.0, gz - 900.0) < 6000.0
+            min_same = 1150.0 if in_beirut else 6500.0
+            min_any  = 240.0  if in_beirut else 550.0
+            if any(math.hypot(gx - ax, gz - az) < min_same for ax, az in accepted_kind[gt]):
+                continue
+            if any(math.hypot(gx - ax, gz - az) < min_any for ax, az in accepted_all):
+                continue
+            poi_entries.append((gx, gz, flg))
+            accepted_all.append((gx, gz))
+            accepted_kind[gt].append((gx, gz))
+            poi_counts[gt] += 1
     lbp = bytearray(struct.pack("<4sI", b"LBP1", len(poi_entries)))
     for gx, gz, flg in poi_entries:
         lbp.extend(struct.pack("<ffI", gx, gz, flg))
