@@ -59,7 +59,30 @@ LANDMARK_EXPORTS = [
     ("lmfaces_hariri_mosque_sidon.bin", "lm_sidon.bmesh",    (240, 226, 198), 1.0,  7000),
     ("lmfaces_martyrs.bin",             "lm_martyrs.bmesh",  (232, 220, 196), 1.0,  9000),
     ("lmfaces_beirut_souks.bin",        "lm_souks.bmesh",    (234, 222, 200), 1.0, 11000),
-    ("lmfaces_tyre_mina.bin",           "lm_tyre.bmesh",     (224, 196, 154), 1.0,  9000),
+    ("lmfaces_tyre_mina.bin",           "lm_tyre.bmesh",       (224, 196, 154), 1.0,  9000),
+    ("lmfaces_the_egg.bin",             "lm_egg.bmesh",        (216, 208, 196), 1.0,  5500),
+    ("lmfaces_sports_city.bin",         "lm_sports.bmesh",     (228, 226, 222), 1.0,  9000),
+    ("lmfaces_st_georges_hotel.bin",    "lm_stgeorges.bmesh",  (236, 230, 218), 1.0,  6000),
+    ("lmfaces_beiteddine.bin",          "lm_beiteddine.bmesh", (236, 216, 180), 1.0,  7000),
+]
+
+AMMUNATION_SPOTS = [
+    ("Ammu-Nation Raouche",   35.4758, 33.8908),
+    ("Ammu-Nation Hamra",     35.4835, 33.8965),
+    ("Ammu-Nation Achrafieh", 35.5180, 33.8880),
+    ("Ammu-Nation Antelias",  35.5880, 33.9165),
+    ("Ammu-Nation Jounieh",   35.6225, 33.9795),
+    ("Ammu-Nation Byblos",    35.6495, 34.1225),
+    ("Ammu-Nation Batroun",   35.6605, 34.2545),
+    ("Ammu-Nation Tripoli",   35.8415, 34.4355),
+    ("Ammu-Nation Bsharri",   36.0110, 34.2515),
+    ("Ammu-Nation Hermel",    36.3865, 34.3950),
+    ("Ammu-Nation Baalbek",   36.2085, 34.0075),
+    ("Ammu-Nation Zahle",     35.9045, 33.8485),
+    ("Ammu-Nation Choueifat", 35.4950, 33.8130),
+    ("Ammu-Nation Sidon",     35.3775, 33.5625),
+    ("Ammu-Nation Nabatieh",  35.4840, 33.3775),
+    ("Ammu-Nation Tyre",      35.2025, 33.2710),
 ]
 
 
@@ -202,6 +225,144 @@ def export_lmfaces_to_bmesh(src_path: Path, dst_path: Path, rgb_tint: tuple[int,
         buf.extend(struct.pack("<H", ix))
     dst_path.write_bytes(bytes(buf))
     return len(out_verts), len(out_indices) // 3, len(buf), (sx, sy, sz)
+
+
+
+def write_bm3d_exact(dst_path: Path, pos: np.ndarray, nor: np.ndarray, uv: np.ndarray, rgb_u8: np.ndarray, idx: np.ndarray):
+    """Write exact Pure Blood BM3D binary (<4sIIfff header + <hhhbbbBHHH 16B verts + <H u16 indices)."""
+    sx = float(max(abs(pos[:, 0].min()), abs(pos[:, 0].max()), 0.5))
+    sy = float(max(abs(pos[:, 1].min()), abs(pos[:, 1].max()), 0.5))
+    sz = float(max(abs(pos[:, 2].min()), abs(pos[:, 2].max()), 0.5))
+    q_pos = np.clip(np.round(pos / np.array([sx, sy, sz], dtype=np.float32) * 32767.0), -32767, 32767).astype(np.int16)
+    q_nor = np.clip(np.round(nor * 127.0), -127, 127).astype(np.int8)
+    u16 = np.clip(np.round((uv[:, 0] % 1.0) * 65535.0), 0, 65535).astype(np.uint16)
+    v16 = np.clip(np.round((uv[:, 1] % 1.0) * 65535.0), 0, 65535).astype(np.uint16)
+    assert len(pos) <= 65535, f"Too many verts in {dst_path}: {len(pos)}"
+    buf = bytearray()
+    buf.extend(struct.pack("<4sIIfff", b"BM3D", len(pos), len(idx), sx, sy, sz))
+    for i in range(len(pos)):
+        c565 = rgb_to_565(int(rgb_u8[i, 0]), int(rgb_u8[i, 1]), int(rgb_u8[i, 2]))
+        buf.extend(struct.pack(
+            "<hhhbbbBHHH",
+            int(q_pos[i, 0]), int(q_pos[i, 1]), int(q_pos[i, 2]),
+            int(q_nor[i, 0]), int(q_nor[i, 1]), int(q_nor[i, 2]),
+            0, int(u16[i]), int(v16[i]), c565
+        ))
+    buf.extend(idx.astype("<u2").tobytes())
+    dst_path.write_bytes(bytes(buf))
+    return len(pos), len(idx) // 3, len(buf), (sx, sy, sz)
+
+
+def load_store_kit_piece(sk: dict, sb: bytes, kind_name: str, variant: int = 0):
+    it = sk["kinds"][kind_name][variant % len(sk["kinds"][kind_name])]
+    at, nv, nt = it["at"], it["nv"], it["nt"]
+    pos = np.frombuffer(sb, dtype=np.float32, offset=at, count=nv * 3).reshape(nv, 3).copy()
+    nor = np.frombuffer(sb, dtype=np.float32, offset=at + nv * 12, count=nv * 3).reshape(nv, 3).copy()
+    uv  = np.frombuffer(sb, dtype=np.float32, offset=at + nv * 24, count=nv * 2).reshape(nv, 2).copy()
+    rgb = np.frombuffer(sb, dtype=np.float32, offset=at + nv * 32, count=nv * 3).reshape(nv, 3).copy()
+    idx = np.frombuffer(sb, dtype=np.uint32,  offset=at + nv * 48, count=nt * 3).copy()
+    rgb_u8 = np.clip(np.round(rgb * 255.0), 32, 255).astype(np.uint8)
+    return pos, nor, uv, rgb_u8, idx
+
+
+def make_box_mesh(cx, cy, cz, sx, sy, sz, rgb_tuple):
+    hx, hy, hz = sx * 0.5, sy * 0.5, sz * 0.5
+    faces = [
+        ((0, 0, 1),  [(-hx,-hy, hz), ( hx,-hy, hz), ( hx, hy, hz), (-hx, hy, hz)]),
+        ((0, 0,-1),  [( hx,-hy,-hz), (-hx,-hy,-hz), (-hx, hy,-hz), ( hx, hy,-hz)]),
+        ((1, 0, 0),  [( hx,-hy, hz), ( hx,-hy,-hz), ( hx, hy,-hz), ( hx, hy, hz)]),
+        ((-1,0, 0),  [(-hx,-hy,-hz), (-hx,-hy, hz), (-hx, hy, hz), (-hx, hy,-hz)]),
+        ((0, 1, 0),  [(-hx, hy, hz), ( hx, hy, hz), ( hx, hy,-hz), (-hx, hy,-hz)]),
+        ((0,-1, 0),  [(-hx,-hy,-hz), ( hx,-hy,-hz), ( hx,-hy, hz), (-hx,-hy, hz)]),
+    ]
+    ps, ns, us, cs, ix = [], [], [], [], []
+    base = 0
+    for n, quad in faces:
+        for (x, y, z), (u, v) in zip(quad, [(0, 0), (1, 0), (1, 1), (0, 1)]):
+            ps.append([cx + x, cy + y, cz + z])
+            ns.append(list(n))
+            us.append([u, v])
+            cs.append(list(rgb_tuple))
+        ix.extend([base, base + 1, base + 2, base, base + 2, base + 3])
+        base += 4
+    return (
+        np.array(ps, dtype=np.float32),
+        np.array(ns, dtype=np.float32),
+        np.array(us, dtype=np.float32),
+        np.array(cs, dtype=np.uint8),
+        np.array(ix, dtype=np.uint32),
+    )
+
+
+def export_storefront_bmeshes():
+    sk = json.loads((WIP_DIR / "assets/kit/store_kit.json").read_text())
+    sb = (WIP_DIR / "assets/kit/store_kit.bin").read_bytes()
+
+    def combine(parts):
+        P, N, U, C, I = [], [], [], [], []
+        voff = 0
+        for p_, n_, u_, c_, i_ in parts:
+            P.append(p_); N.append(n_); U.append(u_); C.append(c_); I.append(i_ + voff)
+            voff += len(p_)
+        return np.vstack(P), np.vstack(N), np.vstack(U), np.vstack(C), np.concatenate(I)
+
+    def place(piece, tx=0.0, ty=0.0, tz=0.0, sc=1.0):
+        p_, n_, u_, c_, i_ = piece
+        p2 = p_ * sc
+        p2[:, 0] += tx; p2[:, 1] += ty; p2[:, 2] += tz
+        return p2, n_, u_, c_, i_
+
+    # 1. AHWEH / LEBANESE SHISHA CAFE
+    res_ahweh = write_bm3d_exact(OUT_MESHES / "shop_ahweh.bmesh", *combine([
+        make_box_mesh(0.0, 2.0, -2.0, 7.6, 4.0, 4.2, (224, 202, 168)),
+        make_box_mesh(0.0, 3.85, 0.45, 7.8, 0.55, 1.8, (192, 68, 38)),
+        place(load_store_kit_piece(sk, sb, "cafe_front", 0), -1.7, 0.0, 0.15, 1.45),
+        place(load_store_kit_piece(sk, sb, "cafe_front", 1),  1.7, 0.0, 0.15, 1.45),
+        place(load_store_kit_piece(sk, sb, "cafe_over", 0),   0.0, 2.8, 0.40, 1.55),
+        place(load_store_kit_piece(sk, sb, "cafe_side", 0),  -2.2, 0.0, 1.35, 1.25),
+        place(load_store_kit_piece(sk, sb, "cafe_side", 1),   2.2, 0.0, 1.35, 1.25),
+    ]))
+    # 2. BARBER / SALON
+    res_barber = write_bm3d_exact(OUT_MESHES / "shop_barber.bmesh", *combine([
+        make_box_mesh(0.0, 2.0, -1.9, 6.8, 4.0, 4.0, (228, 226, 220)),
+        make_box_mesh(0.0, 3.85, 0.35, 7.0, 0.65, 1.2, (36, 156, 214)),
+        make_box_mesh(-3.2, 1.6, 0.35, 0.38, 2.4, 0.38, (232, 48, 56)),
+        make_box_mesh( 3.2, 1.6, 0.35, 0.38, 2.4, 0.38, (44, 114, 232)),
+        place(load_store_kit_piece(sk, sb, "beauty_front", 0), -1.5, 0.0, 0.15, 1.40),
+        place(load_store_kit_piece(sk, sb, "beauty_front", 1),  1.5, 0.0, 0.15, 1.40),
+        place(load_store_kit_piece(sk, sb, "beauty_over", 0),   0.0, 2.75, 0.35, 1.50),
+        place(load_store_kit_piece(sk, sb, "beauty_side", 0),   0.0, 0.0, 1.15, 1.20),
+    ]))
+    # 3. AUTO GARAGE / WORKSHOP
+    res_garage = write_bm3d_exact(OUT_MESHES / "shop_garage.bmesh", *combine([
+        make_box_mesh(0.0, 2.5, -3.4, 11.4, 5.0, 7.2, (168, 172, 178)),
+        make_box_mesh(0.0, 4.75, 0.45, 11.8, 0.9, 1.6, (238, 136, 28)),
+        make_box_mesh(-4.4, 2.1, 0.22, 1.8, 4.2, 0.5, (114, 120, 128)),
+        make_box_mesh( 4.4, 2.1, 0.22, 1.8, 4.2, 0.5, (114, 120, 128)),
+        make_box_mesh( 0.0, 1.9, 0.12, 6.8, 3.6, 0.25, (30, 34, 42)),
+        place(load_store_kit_piece(sk, sb, "car_front", 0), -4.2, 0.0, 0.45, 1.35),
+        place(load_store_kit_piece(sk, sb, "car_over", 0),   0.0, 3.65, 0.55, 1.75),
+        place(load_store_kit_piece(sk, sb, "car_side", 0),   4.2, 0.0, 1.25, 1.35),
+    ]))
+    # 4. LEBANESE GAS STATION (Canopy + 4 pumps + store_kit kiosk)
+    res_gas = write_bm3d_exact(OUT_MESHES / "shop_gas.bmesh", *combine([
+        make_box_mesh(0.0, 5.3,  0.0, 15.0, 1.1, 9.6, (240, 242, 246)),
+        make_box_mesh(0.0, 5.45, 4.82, 15.1, 0.55, 0.22, (218, 36, 38)),
+        make_box_mesh(0.0, 5.45,-4.82, 15.1, 0.55, 0.22, (218, 36, 38)),
+        make_box_mesh(-5.2, 2.5,  0.0, 0.85, 5.0, 0.85, (218, 222, 228)),
+        make_box_mesh( 5.2, 2.5,  0.0, 0.85, 5.0, 0.85, (218, 222, 228)),
+        make_box_mesh(-2.8, 0.22, 0.0, 2.2, 0.44, 5.2, (148, 152, 158)),
+        make_box_mesh( 2.8, 0.22, 0.0, 2.2, 0.44, 5.2, (148, 152, 158)),
+        make_box_mesh(-2.8, 1.35, 1.1, 0.9, 1.9, 0.75, (226, 44, 42)),
+        make_box_mesh(-2.8, 1.35,-1.1, 0.9, 1.9, 0.75, (32, 168, 78)),
+        make_box_mesh( 2.8, 1.35, 1.1, 0.9, 1.9, 0.75, (226, 44, 42)),
+        make_box_mesh( 2.8, 1.35,-1.1, 0.9, 1.9, 0.75, (32, 168, 78)),
+        make_box_mesh(0.0, 1.8, -7.2, 7.2, 3.6, 3.8, (224, 226, 230)),
+        place(load_store_kit_piece(sk, sb, "kiosk", 0), 0.0, 0.0, -5.2, 1.45),
+    ]))
+    for nm, r in [("shop_ahweh.bmesh", res_ahweh), ("shop_barber.bmesh", res_barber),
+                  ("shop_garage.bmesh", res_garage), ("shop_gas.bmesh", res_gas)]:
+        print(f"  {nm:22s}: {r[0]:5d} verts, {r[1]:5d} tris, {r[2]//1024:4d} KB, half=({r[3][0]:.1f},{r[3][1]:.1f},{r[3][2]:.1f})")
 
 
 def main():
@@ -374,70 +535,60 @@ def main():
                     ax, az = bx, bz
 
     cand_roads.sort(key=lambda r: (-r[0], -r[1]))
-    MAX_ROADS = 8000
+    MAX_ROADS = 14000
     roads = [(r[2], r[3], r[4], r[5], r[6]) for r in cand_roads[:MAX_ROADS]]
     print(f"  Selected {len(roads)} real 1:1 road segments across ALL of Lebanon (from {len(cand_roads)} chained candidates)")
 
-    print("=== 5. Extracting 4,000 real Lebanese urban buildings from pois.json (60,728 POIs) ===")
-    pois_data = json.loads(unseal_ps1e(WIP_DIR / "data/data/pois.json"))
-    pois_list = pois_data["p"]
-    poi_bins = {}
-    for item in pois_list:
-        gx, gz = wip_to_game(float(item[0]), float(item[1]))
-        if not (X0 + 500 < gx < X1 - 500 and Z0 + 500 < gz < Z1 - 500):
-            continue
-        near_beirut = math.hypot(gx + 38000, gz - 400) < 8500
-        cell = 110.0 if near_beirut else 240.0
-        key = (int(math.floor(gx / cell)), int(math.floor(gz / cell)), near_beirut)
-        cur = poi_bins.get(key)
-        if cur is None:
-            poi_bins[key] = [1, gx, gz]
-        else:
-            cur[0] += 1
-            cur[1] += gx
-            cur[2] += gz
-
-    bldg_cands = []
-    for (_kx, _kz, near_b), (cnt, sx_, sz_) in poi_bins.items():
-        if cnt < (2 if near_b else 3):
-            continue
-        bx = sx_ / cnt
-        bz = sz_ / cnt
-        if sample_sdf_m(bx, bz) < 40.0:
-            continue
-        cix = int(np.clip(round((bx - X0) / W_METERS * (GW - 1)), 0, GW - 1))
-        ciz = int(np.clip(round((bz - Z0) / H_METERS * (GH - 1)), 0, GH - 1))
-        em = float(elev_clean[ciz, cix])
-        if em > 550.0:
-            kind = 2
-            bw, bh, bd = 16.0 + (cnt % 7) * 1.4, 11.0 + (cnt % 5) * 1.2, 14.0 + (cnt % 6) * 1.3
-        elif near_b and cnt > 12:
-            kind = 1
-            bw, bh, bd = 20.0 + (cnt % 8) * 1.5, 38.0 + min(cnt * 0.9, 58.0), 18.0 + (cnt % 7) * 1.4
-        else:
-            kind = 0
-            bw, bh, bd = 17.0 + (cnt % 8) * 1.5, 20.0 + min(cnt * 0.55, 32.0), 16.0 + (cnt % 6) * 1.3
-        bldg_cands.append((cnt, bx, bz, bw, bh, bd, float(kind)))
-
-    bldg_cands.sort(key=lambda b: -b[0])
-    MAX_BLDGS = 4000
-    buildings = [(b[1], b[2], b[3], b[4], b[5], b[6]) for b in bldg_cands[:MAX_BLDGS]]
-    print(f"  Selected {len(buildings)} real 1:1 buildings across all of Lebanon")
-
-    print("=== 6. Writing LBM2 binary pack (lebanon_map.bin) ===")
+    print("=== 5. Writing LBM2 binary pack (512x512 DEM + 14,000 real roads) ===")
     lbm = bytearray()
-    lbm.extend(struct.pack("<4sIIffffII", b"LBM2", GW, GH, X0, X1, Z0, Z1, len(roads), len(buildings)))
+    lbm.extend(struct.pack("<4sIIffffII", b"LBM2", GW, GH, X0, X1, Z0, Z1, len(roads), 0))
     lbm.extend(elev_q4.astype("<i2").tobytes())
     lbm.extend(coast_u8.tobytes())
     for rx1, rz1, rx2, rz2, rw in roads:
         lbm.extend(struct.pack("<5f", rx1, rz1, rx2, rz2, rw))
-    for bx, bz, bw, bh, bd, bk in buildings:
-        lbm.extend(struct.pack("<6f", bx, bz, bw, bh, bd, bk))
     out_bin = OUT_ASSETS / "lebanon_map.bin"
     out_bin.write_bytes(bytes(lbm))
-    print(f"  Saved {out_bin.name}: {len(lbm) // 1024} KB (512x512 1:1 DEM + {len(roads)} roads + {len(buildings)} buildings)")
+    print(f"  Saved {out_bin.name}: {len(lbm) // 1024} KB (512x512 DEM + {len(roads)} real roads)")
 
-    print("=== 7. Exporting 12 real 1:1 meter 3D Lebanese landmarks -> Pure Blood BM3D ===")
+    print("=== 6A. Exporting ALL 383,406 REAL 1:1 LEBANESE BUILDINGS from city.bin -> lebanon_buildings.bin (LBB1) ===")
+    cb = unseal_ps1e(WIP_DIR / "data/data/city.bin")
+    c_magic, c_ver, n_cells = struct.unpack("<4sII", cb[:12])
+    assert c_magic == b"PS1C" and c_ver == 3
+    n_bldgs = (len(cb) - (12 + n_cells * 16)) // 16
+    lbb = struct.pack("<4sIII", b"LBB1", 1, n_cells, n_bldgs) + cb[12:]
+    (OUT_ASSETS / "lebanon_buildings.bin").write_bytes(lbb)
+    print(f"  Saved lebanon_buildings.bin: {len(lbb)//1024} KB ({n_cells} spatial cells, {n_bldgs:,} REAL 1:1 buildings!)")
+    buildings = []
+
+    print("=== 6B. Exporting ALL ~10,350 REAL GTA 5 LEBANESE VENUES (Barbers, Garages, Ahwet, Gas, Banks, Hospitals, Ammu-Nation) ===")
+    pois_data = json.loads(unseal_ps1e(WIP_DIR / "data/data/pois.json"))
+    kind_map = {11: 1, 14: 2, 5: 3, 16: 4, 3: 5, 20: 6}
+    poi_entries = []
+    poi_counts = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0}
+    for item in pois_data["p"]:
+        gt = kind_map.get(item[2])
+        if gt is None:
+            continue
+        gx, gz = wip_to_game(float(item[0]), float(item[1]))
+        if not (X0 + 300 < gx < X1 - 300 and Z0 + 300 < gz < Z1 - 300):
+            continue
+        trade_id = int(item[4]) if len(item) > 4 else 0
+        poi_entries.append((gx, gz, (gt & 0xFF) | ((trade_id & 0xFF) << 8)))
+        poi_counts[gt] += 1
+    for _nm, lon, lat in AMMUNATION_SPOTS:
+        gx, gz = lonlat_to_game(lon, lat)
+        poi_entries.append((gx, gz, 7))
+        poi_counts[7] += 1
+    lbp = bytearray(struct.pack("<4sI", b"LBP1", len(poi_entries)))
+    for gx, gz, flg in poi_entries:
+        lbp.extend(struct.pack("<ffI", gx, gz, flg))
+    (OUT_ASSETS / "lebanon_pois.bin").write_bytes(bytes(lbp))
+    print(f"  Saved lebanon_pois.bin: {len(lbp)//1024} KB ({len(poi_entries):,} POIs: {poi_counts})")
+
+    print("=== 6C. Exporting 4 real 3D Lebanese storefronts from store_kit.bin -> BM3D ===")
+    export_storefront_bmeshes()
+
+    print("=== 7. Exporting 16 real 1:1 meter 3D Lebanese landmarks -> Pure Blood BM3D ===")
     lm_stats = []
     for src_name, dst_name, tint, sc, max_t in LANDMARK_EXPORTS:
         vc, tc, szb, dims = export_lmfaces_to_bmesh(
@@ -472,6 +623,10 @@ def main():
         ("Al-Amin Mosque",      35.506003,  33.89522),
         ("Martyrs Square",      35.507153,  33.896381),
         ("Beirut Souks",        35.503677,  33.899386),
+        ("The Egg",             35.5067,    33.8935),
+        ("Sports City",         35.4959,    33.8673),
+        ("St Georges Hotel",    35.4955,    33.9016),
+        ("Beiteddine Palace",   35.5800,    33.6948),
         ("Jounieh",             35.6199,    33.9808),
         ("St Paul Harissa",     35.65005,   33.979317),
         ("Casino du Liban",     35.639946,  34.01485),
@@ -507,7 +662,8 @@ def main():
         "grid": [GW, GH],
         "bounds": {"x0": X0, "x1": X1, "z0": Z0, "z1": Z1},
         "roads": len(roads),
-        "buildings": len(buildings),
+        "buildings": n_bldgs,
+        "poi_counts": poi_counts,
         "landmarks": lm_stats,
         "landmark_coords": lm_coords,
         "places": places_out,

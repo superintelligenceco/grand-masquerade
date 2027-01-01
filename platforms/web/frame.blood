@@ -248,6 +248,20 @@ pub fn gm3d_load_lebanon_map(handle: u64, raw: [u8]) -> u32 {
     grand_masquerade.load_lebanon_map_3d(mut w, raw)
 }
 
+@export("gm3d_load_buildings")
+pub fn gm3d_load_buildings(handle: u64, raw: [u8]) -> u32 {
+    let .Some(w) = std.hot.try_box_take<grand_masquerade.World3D>(handle) else { return 0u32 }
+    defer { std.hot.box_put<grand_masquerade.World3D>(handle, move w) }
+    grand_masquerade.load_lebanon_buildings_3d(mut w, raw)
+}
+
+@export("gm3d_load_pois")
+pub fn gm3d_load_pois(handle: u64, raw: [u8]) -> u32 {
+    let .Some(w) = std.hot.try_box_take<grand_masquerade.World3D>(handle) else { return 0u32 }
+    defer { std.hot.box_put<grand_masquerade.World3D>(handle, move w) }
+    grand_masquerade.load_lebanon_pois_3d(mut w, raw)
+}
+
 @export("gm3d_build_terrain_w")
 pub fn gm3d_build_terrain_w(handle: u64, mut out: [f32]) -> u32 {
     let .Some(w) = std.hot.try_box_take<grand_masquerade.World3D>(handle) else { return 0u32 }

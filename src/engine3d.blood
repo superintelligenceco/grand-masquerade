@@ -12,8 +12,8 @@
 /// - Packs contiguous GPU instance & uniform buffers directly for 3-draw-call native WebGPU!
 namespace grand_masquerade
 
-pub const MAX_STATIC_INST: u64 = 3072u64
-pub const MAX_TOTAL_INST: u64 = 4096u64
+pub const MAX_STATIC_INST: u64 = 4096u64
+pub const MAX_TOTAL_INST: u64 = 5120u64
 pub const INST_FLOATS: u64 = 12u64
 pub const UNIFORM_FLOATS: u64 = 224u64
 
@@ -23,7 +23,68 @@ pub const MAX_PROJ_3D: u64 = 64u64
 pub const MAX_BLASTS_3D: u64 = 16u64
 pub const MAX_SKIDS_3D: u64 = 96u64
 pub const MAX_FX_3D: u64 = 128u64
-pub const MAX_COLLIDERS: u64 = 512u64
+pub const MAX_COLLIDERS: u64 = 1024u64
+pub const MAX_ACTIVE_POIS: u64 = 64u64
+
+fn weapon_mag_cap(wid: u32) -> u32 {
+    match wid {
+        0u32 => 15u32,  // 9MM Pistol
+        1u32 => 30u32,  // MP5 SMG
+        2u32 => 8u32,   // Pump Shotgun
+        3u32 => 30u32,  // AK-47
+        4u32 => 6u32,   // Frag Grenade
+        5u32 => 10u32,  // SVD Sniper
+        6u32 => 12u32,  // Auto Shotgun
+        7u32 => 100u32, // PKM LMG
+        8u32 => 4u32,   // M79 Launcher
+        _    => 3u32,   // RPG-7 Rocket
+    }
+}
+
+fn weapon_max_reserve(wid: u32) -> u32 {
+    match wid {
+        0u32 => 180u32,
+        1u32 => 240u32,
+        2u32 => 64u32,
+        3u32 => 240u32,
+        4u32 => 24u32,
+        5u32 => 60u32,
+        6u32 => 96u32,
+        7u32 => 400u32,
+        8u32 => 20u32,
+        _    => 12u32,
+    }
+}
+
+fn weapon_reload_time(wid: u32) -> f32 {
+    match wid {
+        0u32 => 1.10,
+        1u32 => 1.35,
+        2u32 => 1.85,
+        3u32 => 1.60,
+        4u32 => 1.05,
+        5u32 => 2.05,
+        6u32 => 1.75,
+        7u32 => 2.50,
+        8u32 => 1.95,
+        _    => 2.35,
+    }
+}
+
+fn weapon_recoil_kick(wid: u32) -> f32 {
+    match wid {
+        0u32 => 0.012,
+        1u32 => 0.009,
+        2u32 => 0.048,
+        3u32 => 0.016,
+        4u32 => 0.025,
+        5u32 => 0.062,
+        6u32 => 0.036,
+        7u32 => 0.014,
+        8u32 => 0.044,
+        _    => 0.074,
+    }
+}
 
 @derive(Copy)
 pub struct Collider3D {
@@ -345,9 +406,46 @@ pub struct World3D {
     pub terrain_cz: f32
     pub terrain_dirty: bool
 
+    // ALL 383,406 Real 1:1 Lebanese Buildings from wip-lebanon-fully-mapped/city.bin (`LBB1`)!
+    pub bldg_loaded: bool
+    pub bldg_cell_cnt: u32
+    pub bldg_total_cnt: u32
+    pub bldg_cells: Vec<u32>     // n_cells * 4: cx, cz, start, count
+    pub bldg_raw: Vec<u32>       // n_bldgs * 4: packed 16-byte building words
+    pub real_bldg_streamed: u32
+
+    // ALL 10,349 Real GTA 5 Service Venues from wip-lebanon-fully-mapped/pois.json (`LBP1`)!
+    // 1=Barber, 2=Garage, 3=Ahweh, 4=Gas, 5=Bank, 6=Hospital, 7=Ammu-Nation
+    pub poi_cnt: u32
+    pub poi_x: Vec<f32>
+    pub poi_z: Vec<f32>
+    pub poi_kind: Vec<u32>
+    pub active_poi_cnt: u32
+    pub active_poi_x: [f32; 64]
+    pub active_poi_z: [f32; 64]
+    pub active_poi_kind: [u32; 64]
+    pub active_poi_blown: [bool; 64]
+    pub nearby_poi_kind: u32
+    pub nearby_poi_idx: i32
+
+    // GTA 5 Driving, Customization & Gunplay State
+    pub nitro: f32
+    pub car_hp: [f32; 15]
+    pub car_paint: [u32; 15]
+    pub cam_idle_t: f32
+    pub style_idx: u32
+    pub mag_ammo: [u32; 10]
+    pub res_ammo: [u32; 10]
+    pub reload_t: f32
+    pub reload_max: f32
+    pub hit_marker: u32
+    pub hit_marker_t: f32
+    pub armor: f32
+    pub bloom: f32
+
     // Solid OBB Physics Colliders & Crash Telemetry
     pub collider_count: u32
-    pub colliders: [Collider3D; 512]
+    pub colliders: [Collider3D; 1024]
     pub crash_count: u32
 
     // Transient Audio & Banner Signals (consumed by thin host)
@@ -373,8 +471,8 @@ pub struct World3D {
     pub inst_count: u32
     pub inst_buf: Vec<f32>       // MAX_TOTAL_INST * 12 floats (4096 * 12)
     pub inst_order: Vec<u32>     // MAX_TOTAL_INST bucketed index order by mesh_id
-    pub mesh_offsets: [u32; 35]
-    pub mesh_counts: [u32; 35]
+    pub mesh_offsets: [u32; 43]
+    pub mesh_counts: [u32; 43]
     pub uniform_buf: [f32; 224]
 }
 
@@ -551,10 +649,10 @@ fn push_static_m(mut w: World3D, mesh_id: u32, x: f32, y: f32, z: f32, rot_y: f3
     let is_solid_mesh = mesh_id == MESH_BEIRUT_BLDG || mesh_id == MESH_GLASS_TOWER
         || mesh_id == MESH_LEBANON_VILLA || mesh_id == MESH_ROMAN_TEMPLE
         || mesh_id == MESH_ROCK || mesh_id == MESH_ROAD_BARRIER
-        || false
         || (mesh_id == MESH_COLUMN && sx >= 1.5)
         || (mesh_id == MESH_BEVEL_BOX && sy > 4.5 && sx > 1.5 && sz > 1.5 && mat != MAT_EMISSIVE)
-    if is_solid_mesh && w.collider_count.to_u64() < MAX_COLLIDERS {
+    let near_stream = std.f32.abs(x - w.stream_cx) < 420.0 && std.f32.abs(z - w.stream_cz) < 420.0
+    if is_solid_mesh && near_stream && w.collider_count.to_u64() < MAX_COLLIDERS {
         let min_y = y - sy * 0.5
         let gh = terrain_h_w(w, x, z)
         if min_y <= gh + 2.8 {
@@ -788,33 +886,133 @@ fn add_real_landmark(mut w: World3D, mesh_id: u32, lx: f32, lz: f32, mat: f32, y
 
 /// Zero-allocation dynamic streamer for 100% Uncropped 1:1 Real-World Lebanon (194km x 211km)!
 /// Always mounts all 12 real 1:1 meter 3D landmarks + nearby setpieces, roads & urban clusters around (cx, cz).
+fn is_near_real_landmark(bx: f32, bz: f32) -> bool {
+    if std.f32.abs(bx + 39752.8) < 28.0 && std.f32.abs(bz + 9.8) < 28.0 { return true }
+    if std.f32.abs(bx + 37012.2) < 34.0 && std.f32.abs(bz + 138.6) < 34.0 { return true }
+    if std.f32.abs(bx + 38596.0) < 34.0 && std.f32.abs(bz + 4.2) < 34.0 { return true }
+    if std.f32.abs(bx + 36411.3) < 42.0 && std.f32.abs(bz - 524.8) < 42.0 { return true }
+    if std.f32.abs(bx + 23101.8) < 40.0 && std.f32.abs(bz + 8805.7) < 40.0 { return true }
+    if std.f32.abs(bx + 24035.4) < 46.0 && std.f32.abs(bz + 12748.1) < 46.0 { return true }
+    if std.f32.abs(bx - 28289.3) < 95.0 && std.f32.abs(bz + 11767.4) < 95.0 { return true }
+    if std.f32.abs(bx + 5693.7) < 62.0 && std.f32.abs(bz + 59576.6) < 62.0 { return true }
+    if std.f32.abs(bx + 48240.0) < 55.0 && std.f32.abs(bz - 36929.1) < 55.0 { return true }
+    if std.f32.abs(bx + 36305.1) < 32.0 && std.f32.abs(bz - 396.0) < 32.0 { return true }
+    if std.f32.abs(bx + 36626.2) < 45.0 && std.f32.abs(bz - 62.6) < 45.0 { return true }
+    if std.f32.abs(bx + 65066.8) < 55.0 && std.f32.abs(bz - 70030.7) < 55.0 { return true }
+    if std.f32.abs(bx + 36346.9) < 32.0 && std.f32.abs(bz - 715.7) < 32.0 { return true }
+    if std.f32.abs(bx + 37344.8) < 115.0 && std.f32.abs(bz - 3622.6) < 115.0 { return true }
+    if std.f32.abs(bx + 37381.8) < 34.0 && std.f32.abs(bz + 183.0) < 34.0 { return true }
+    if std.f32.abs(bx + 29574.2) < 75.0 && std.f32.abs(bz - 22761.4) < 75.0 { return true }
+    false
+}
+
+fn push_real_1to1_bldg(mut w: World3D, bx: f32, bz: f32, bw: f32, bh: f32, bd: f32, yaw: f32, kind: u32, seed: u64) {
+    let gy = terrain_h_w(w, bx, bz)
+    let w_cl = if bw < 3.5 { 3.5 } else if bw > 82.0 { 82.0 } else { bw }
+    let d_cl = if bd < 3.5 { 3.5 } else if bd > 82.0 { 82.0 } else { bd }
+    let h_cl = if bh < 3.6 { 3.6 } else if bh > 195.0 { 195.0 } else { bh }
+    let is_glass = h_cl >= 32.0 || kind == 3u32 || kind == 6u32 || kind == 7u32 || kind == 12u32
+    let is_villa = !is_glass && (h_cl <= 10.5 || kind == 1u32 || kind == 8u32 || kind == 10u32)
+    let pal = seed % 6u64
+    if is_glass {
+        let (gr, gg, gb): (f32, f32, f32) = match pal {
+            0u64 => (0.16, 0.24, 0.34),
+            1u64 => (0.24, 0.26, 0.30),
+            2u64 => (0.28, 0.23, 0.18),
+            3u64 => (0.14, 0.28, 0.32),
+            4u64 => (0.30, 0.32, 0.36),
+            _    => (0.18, 0.20, 0.28),
+        }
+        push_static_m(mut w, MESH_GLASS_TOWER, bx, gy + h_cl * 0.5 - 0.35, bz, yaw, w_cl, h_cl, d_cl, MAT_CITADEL, gr, gg, gb, 0.95)
+    } else if is_villa {
+        let (vr, vg, vb): (f32, f32, f32) = match pal {
+            0u64 => (0.92, 0.84, 0.70),
+            1u64 => (0.88, 0.78, 0.64),
+            2u64 => (0.94, 0.90, 0.82),
+            3u64 => (0.86, 0.72, 0.58),
+            4u64 => (0.84, 0.78, 0.68),
+            _    => (0.90, 0.80, 0.66),
+        }
+        push_static_m(mut w, MESH_LEBANON_VILLA, bx, gy + h_cl * 0.5 - 0.35, bz, yaw, w_cl, h_cl, d_cl, MAT_BEIRUT, vr, vg, vb, 0.68)
+    } else {
+        let (br, bg, bb): (f32, f32, f32) = match pal {
+            0u64 => (0.88, 0.80, 0.68),
+            1u64 => (0.82, 0.74, 0.62),
+            2u64 => (0.91, 0.86, 0.76),
+            3u64 => (0.78, 0.68, 0.58),
+            4u64 => (0.84, 0.80, 0.74),
+            _    => (0.86, 0.76, 0.62),
+        }
+        push_static_m(mut w, MESH_BEIRUT_BLDG, bx, gy + h_cl * 0.5 - 0.35, bz, yaw, w_cl, h_cl, d_cl, MAT_BEIRUT, br, bg, bb, 0.82)
+    }
+    w.real_bldg_streamed += 1u32
+}
+
+/// Zero-allocation 1:1 Real-World Lebanon Streamer (194km x 211km):
+/// - ALL 16 real 1:1 meter 3D landmarks from wip-lebanon-fully-mapped/export_made/
+/// - ALL 383,406 real 1:1 buildings from city.bin (`LBB1`) with exact footprints, heights & yaw!
+/// - ALL 10,349 real GTA 5 service venues (Barbers, Garages, Ahwet, Gas Stations, Banks, Hospitals, Ammu-Nation) with real store_kit.bin 3D storefronts!
+/// - ALL 14,000 real Lebanese roads from map_roads.bin (`LBM2`)!
 fn stream_local_world(mut w: World3D, cx: f32, cz: f32) {
     w.static_count = 0u32
     w.collider_count = 0u32
+    w.real_bldg_streamed = 0u32
+    w.active_poi_cnt = 0u32
     w.stream_cx = cx
     w.stream_cz = cz
 
-    // ── 0. ALL 12 REAL 1:1 METER 3D LEBANESE LANDMARKS (from wip-lebanon-fully-mapped!) ──
-    add_real_landmark(mut w, MESH_LM_MANARA,   -39752.8, -9.8,     MAT_BEIRUT,  -999.0)
-    add_real_landmark(mut w, MESH_LM_TERRACES, -37012.2, -138.6,   MAT_CITADEL, -999.0)
-    add_real_landmark(mut w, MESH_LM_AUB,      -38596.0, -4.2,     MAT_BEIRUT,  -999.0)
-    add_real_landmark(mut w, MESH_LM_ALAMIN,   -36411.3, 524.8,    MAT_ROMAN,   -999.0)
-    add_real_landmark(mut w, MESH_LM_HARISSA,  -23101.8, -8805.7,  MAT_ROMAN,   -999.0)
-    add_real_landmark(mut w, MESH_LM_CASINO,   -24035.4, -12748.1, MAT_CITADEL, -999.0)
-    add_real_landmark(mut w, MESH_LM_BAALBEK,   28289.3, -11767.4, MAT_ROMAN,   -999.0)
-    add_real_landmark(mut w, MESH_LM_TRIPOLI,   -5693.7, -59576.6, MAT_CASTLE,  -999.0)
-    add_real_landmark(mut w, MESH_LM_SIDON,    -48240.0, 36929.1,  MAT_CASTLE,  0.25)
-    add_real_landmark(mut w, MESH_LM_MARTYRS,  -36305.1, 396.0,    MAT_ROMAN,   -999.0)
-    add_real_landmark(mut w, MESH_LM_SOUKS,    -36626.2, 62.6,     MAT_BEIRUT,  -999.0)
-    add_real_landmark(mut w, MESH_LM_TYRE,     -65066.8, 70030.7,  MAT_ROMAN,   -999.0)
+    // ── 0. ALL 16 REAL 1:1 METER 3D LEBANESE LANDMARKS (from wip-lebanon-fully-mapped!) ──
+    if std.f32.abs(cx + 39752.8) < 9500.0 && std.f32.abs(cz + 9.8) < 9500.0 {
+        add_real_landmark(mut w, MESH_LM_MANARA,     -39752.8, -9.8,     MAT_BEIRUT,  -999.0)
+    }
+    if std.f32.abs(cx + 37012.2) < 9500.0 && std.f32.abs(cz + 138.6) < 9500.0 {
+        add_real_landmark(mut w, MESH_LM_TERRACES,   -37012.2, -138.6,   MAT_CITADEL, -999.0)
+    }
+    if std.f32.abs(cx + 38596.0) < 9500.0 && std.f32.abs(cz + 4.2) < 9500.0 {
+        add_real_landmark(mut w, MESH_LM_AUB,        -38596.0, -4.2,     MAT_BEIRUT,  -999.0)
+    }
+    if std.f32.abs(cx + 36411.3) < 9500.0 && std.f32.abs(cz - 524.8) < 9500.0 {
+        add_real_landmark(mut w, MESH_LM_ALAMIN,     -36411.3, 524.8,    MAT_ROMAN,   -999.0)
+    }
+    if std.f32.abs(cx + 23101.8) < 11000.0 && std.f32.abs(cz + 8805.7) < 11000.0 {
+        add_real_landmark(mut w, MESH_LM_HARISSA,    -23101.8, -8805.7,  MAT_ROMAN,   -999.0)
+    }
+    if std.f32.abs(cx + 24035.4) < 11000.0 && std.f32.abs(cz + 12748.1) < 11000.0 {
+        add_real_landmark(mut w, MESH_LM_CASINO,     -24035.4, -12748.1, MAT_CITADEL, -999.0)
+    }
+    if std.f32.abs(cx - 28289.3) < 12000.0 && std.f32.abs(cz + 11767.4) < 12000.0 {
+        add_real_landmark(mut w, MESH_LM_BAALBEK,     28289.3, -11767.4, MAT_ROMAN,   -999.0)
+    }
+    if std.f32.abs(cx + 5693.7) < 11000.0 && std.f32.abs(cz + 59576.6) < 11000.0 {
+        add_real_landmark(mut w, MESH_LM_TRIPOLI,    -5693.7, -59576.6,  MAT_CASTLE,  -999.0)
+    }
+    if std.f32.abs(cx + 48240.0) < 11000.0 && std.f32.abs(cz - 36929.1) < 11000.0 {
+        add_real_landmark(mut w, MESH_LM_SIDON,      -48240.0, 36929.1,  MAT_CASTLE,  0.25)
+    }
+    if std.f32.abs(cx + 36305.1) < 9500.0 && std.f32.abs(cz - 396.0) < 9500.0 {
+        add_real_landmark(mut w, MESH_LM_MARTYRS,    -36305.1, 396.0,    MAT_ROMAN,   -999.0)
+    }
+    if std.f32.abs(cx + 36626.2) < 9500.0 && std.f32.abs(cz - 62.6) < 9500.0 {
+        add_real_landmark(mut w, MESH_LM_SOUKS,      -36626.2, 62.6,     MAT_BEIRUT,  -999.0)
+    }
+    if std.f32.abs(cx + 65066.8) < 11000.0 && std.f32.abs(cz - 70030.7) < 11000.0 {
+        add_real_landmark(mut w, MESH_LM_TYRE,       -65066.8, 70030.7,  MAT_ROMAN,   -999.0)
+    }
+    if std.f32.abs(cx + 36346.9) < 9500.0 && std.f32.abs(cz - 715.7) < 9500.0 {
+        add_real_landmark(mut w, MESH_LM_EGG,        -36346.9, 715.7,    MAT_CASTLE,  -999.0)
+    }
+    if std.f32.abs(cx + 37344.8) < 9500.0 && std.f32.abs(cz - 3622.6) < 9500.0 {
+        add_real_landmark(mut w, MESH_LM_SPORTS,     -37344.8, 3622.6,   MAT_BEIRUT,  -999.0)
+    }
+    if std.f32.abs(cx + 37381.8) < 9500.0 && std.f32.abs(cz + 183.0) < 9500.0 {
+        add_real_landmark(mut w, MESH_LM_STGEORGES,  -37381.8, -183.0,   MAT_BEIRUT,  -999.0)
+    }
+    if std.f32.abs(cx + 29574.2) < 11000.0 && std.f32.abs(cz - 22761.4) < 11000.0 {
+        add_real_landmark(mut w, MESH_LM_BEITEDDINE, -29574.2, 22761.4,  MAT_ROMAN,   -999.0)
+    }
 
-    // ── 1. BEIRUT CORNICHE, RAOUCHE ROCKS, CAFE AL-MANARA, COURTHOUSE & ELIYA CITADEL ──
-    if std.f32.abs(cx + 38200.0) < 7500.0 && std.f32.abs(cz - 900.0) < 7500.0 {
-        // Raouche Corniche Promenade Boulevard
-        add_road_segment(mut w, -39180.0, 1280.0, -39180.0, 960.0, 13.0)
-        add_road_segment(mut w, -39180.0, 1137.0, -39040.0, 1137.0, 12.0)
-
-        // Raouche Pigeon Rocks offshore (-39627, +1137)
+    // ── 1. NATURAL COASTAL FEATURES (Raouche Pigeon Rocks, Corniche Palms, Sidon Causeway, Cedars) ──
+    if std.f32.abs(cx + 39200.0) < 3500.0 && std.f32.abs(cz - 1137.0) < 3500.0 {
         let rx = -39627.0
         let rz = 1137.0
         push_static_m(mut w, MESH_ROCK, rx, 15.0, rz - 16.0, 0.25, 30.0, 42.0, 24.0, MAT_CASTLE, 0.80, 0.72, 0.60, 0.0)
@@ -822,10 +1020,8 @@ fn stream_local_world(mut w: World3D, cx: f32, cz: f32) {
         push_static_m(mut w, MESH_ARCH, rx + 1.0, 17.5, rz, 1.57, 36.0, 36.0, 20.0, MAT_CASTLE, 0.82, 0.74, 0.62, 0.0)
         push_static_m(mut w, MESH_ROCK, rx + 1.0, 32.0, rz, 0.65, 26.0, 15.0, 36.0, MAT_CASTLE, 0.80, 0.72, 0.60, 0.0)
         push_static_m(mut w, MESH_ROCK, rx - 16.0, 15.5, rz + 28.0, 0.8, 22.0, 40.0, 22.0, MAT_CASTLE, 0.76, 0.68, 0.56, 0.0)
-
-        // Corniche Palms, Lamps, Seawall & Benches along Raouche Cliff
-        for i in 0u32..10u32 {
-            let pz = 1070.0 + i.to_f32() * 14.0
+        for i in 0u32..8u32 {
+            let pz = 1075.0 + i.to_f32() * 16.0
             let px0 = -39192.0
             if (i % 3u32) == 1u32 {
                 add_coastal_tree_static(mut w, px0 + 2.0, pz, 0.95)
@@ -833,131 +1029,16 @@ fn stream_local_world(mut w: World3D, cx: f32, cz: f32) {
                 add_palm_static(mut w, px0, pz, 1.05)
             }
             add_lamp_static(mut w, px0 + 8.0, pz + 3.5)
-            let wy = terrain_h_w(w, px0 - 3.0, pz)
-            push_static_m(mut w, MESH_BEVEL_BOX, px0 - 3.5, wy + 0.65, pz, 0.0, 1.15, 1.15, 13.6, MAT_ROMAN, 0.86, 0.82, 0.74, 0.0)
-            push_static_m(mut w, MESH_BEVEL_BOX, px0 - 3.5, wy + 1.30, pz, 0.0, 1.42, 0.22, 13.8, MAT_ROMAN, 0.92, 0.88, 0.80, 0.0)
-            if (i % 2u32) == 1u32 {
-                add_bench_static(mut w, px0 - 1.2, pz, -1.5708)
-            }
         }
-
-        // Ahwet El Oumara / Cafe Al-Manara perched on Raouche Cliff (-39210, 1137)
-        let cy = terrain_h_w(w, -39210.0, 1137.0)
-        push_static_m(mut w, MESH_BEVEL_BOX, -39210.0, cy + 0.6, 1137.0, 0.0, 22.0, 1.4, 28.0, MAT_ROMAN, 0.90, 0.86, 0.78, 0.0)
-        push_static_m(mut w, MESH_BEVEL_BOX, -39205.0, cy + 4.8, 1137.0, 0.0, 11.0, 7.6, 20.0, MAT_BEIRUT, 0.88, 0.78, 0.64, 0.9)
-        push_static_m(mut w, MESH_ARCH, -39211.5, cy + 4.6, 1130.0, 1.57, 6.8, 7.2, 1.4, MAT_ROMAN, 0.92, 0.85, 0.72, 0.0)
-        push_static_m(mut w, MESH_ARCH, -39211.5, cy + 4.6, 1137.0, 1.57, 6.8, 7.2, 1.4, MAT_ROMAN, 0.92, 0.85, 0.72, 0.0)
-        push_static_m(mut w, MESH_ARCH, -39211.5, cy + 4.6, 1144.0, 1.57, 6.8, 7.2, 1.4, MAT_ROMAN, 0.92, 0.85, 0.72, 0.0)
-        push_static_m(mut w, MESH_BEVEL_BOX, -39211.5, cy + 9.2, 1137.0, 0.0, 0.6, 1.6, 14.0, MAT_EMISSIVE, 1.0, 0.72, 0.16, 3.8)
-        for ui in 0u32..3u32 {
-            let uz = 1130.0 + ui.to_f32() * 7.0
-            push_static_m(mut w, MESH_CAFE_SET, -39216.0, cy + 1.95, uz, ui.to_f32() * 0.6, 3.0, 1.45, 3.0, MAT_MATTE, 0.88, 0.84, 0.78, 0.0)
-            push_static_m(mut w, MESH_COLUMN, -39216.0, cy + 3.1, uz, 0.0, 0.22, 3.6, 0.22, MAT_CAR, 0.25, 0.26, 0.28, 0.0)
-            push_static_m(mut w, MESH_PALM_CANOPY, -39216.0, cy + 5.0, uz, 0.0, 5.2, 1.4, 5.2, MAT_CAR, 0.78, 0.12, 0.16, 0.0)
-        }
-
-        // Raouche Cliffside Beirut Skyline Towers
-        add_beirut_tower(mut w, -39148.0, 1122.0, 18.0, 32.0, 16.0, 1.0, 0.72, 0.22)
-        add_glass_tower(mut w, -39146.0, 1162.0, 20.0, 46.0, 18.0, 0.22, 0.78, 1.0)
-        add_lebanon_villa(mut w, -39144.0, 1086.0, 17.5, 13.5, 15.5, -1.57)
-
-        // Beirut Palace of Justice (Courthouse -35400, 1800)
-        let jy = terrain_h_w(w, -35400.0, 1800.0)
-        push_static_m(mut w, MESH_BEVEL_BOX, -35400.0, jy + 1.1, 1800.0, 0.0, 36.0, 2.2, 26.0, MAT_ROMAN, 0.90, 0.86, 0.78, 0.0)
-        push_static_m(mut w, MESH_BEVEL_BOX, -35400.0, jy + 11.0, 1802.0, 0.0, 28.0, 18.0, 18.0, MAT_ROMAN, 0.88, 0.83, 0.74, 0.0)
-        for ci in 0u32..6u32 {
-            let col_x = -35411.0 + ci.to_f32() * 4.4
-            push_static_m(mut w, MESH_COLUMN, col_x, jy + 10.2, 1790.5, 0.0, 2.0, 16.4, 2.0, MAT_ROMAN, 0.94, 0.90, 0.82, 0.0)
-        }
-        push_static(mut w, -35400.0, jy + 19.8, 1790.5, 0.0, 30.0, 2.8, 4.0, MAT_MATTE, 0.92, 0.88, 0.80, 0.0)
-        push_static(mut w, -35400.0, jy + 20.0, 1788.2, 0.0, 18.0, 1.4, 0.4, MAT_EMISSIVE, 0.25, 0.76, 1.0, 2.6)
-
-        // ELIYA CITADEL (135m Obsidian-Gold Beirut Waterfront Tower at -37250, 80)
-        let ey = terrain_h_w(w, -37250.0, 80.0)
-        push_static(mut w, -37250.0, ey + 43.0, 80.0, 0.0, 30.0, 86.0, 30.0, MAT_CITADEL, 0.10, 0.14, 0.22, 1.0)
-        push_static(mut w, -37250.0, ey + 108.0, 80.0, 0.0, 20.0, 46.0, 20.0, MAT_CITADEL, 0.10, 0.14, 0.22, 1.1)
-        push_static(mut w, -37250.0, ey + 132.0, 80.0, 0.0, 23.0, 2.4, 23.0, MAT_EMISSIVE, 1.0, 0.74, 0.16, 2.2)
-        push_static(mut w, -37250.0, ey + 144.0, 80.0, 0.0, 1.6, 24.0, 1.6, MAT_CAR, 0.96, 0.72, 0.18, 0.0)
-        push_static(mut w, -37250.0, ey + 157.0, 80.0, 0.0, 3.8, 3.8, 3.8, MAT_EMISSIVE, 1.0, 0.14, 0.28, 4.0)
-        push_static(mut w, -37250.0, ey + 24.0, 95.4, 0.0, 22.0, 2.4, 0.5, MAT_EMISSIVE, 1.0, 0.14, 0.28, 3.2)
     }
-
-    // ── 2. ANTELIAS CHECKPOINT & JOUNIEH BAY (-25888, -8970) ──
-    if std.f32.abs(cx + 26500.0) < 7500.0 && std.f32.abs(cz + 6500.0) < 7500.0 {
-        for bi in 0u32..4u32 {
-            add_barrier_static(mut w, -28606.0 + bi.to_f32() * 3.6, -3200.0, 0.2)
-        }
-        add_glass_tower(mut w, -25852.0, -8990.0, 18.0, 34.0, 16.0, 0.22, 0.78, 1.0)
-        add_lebanon_villa(mut w, -25848.0, -8946.0, 17.0, 14.0, 15.0, -1.57)
-        for k in 0u32..5u32 { add_palm_static(mut w, -25902.0, -8995.0 + k.to_f32() * 12.0, 1.05) }
-    }
-
-    // ── 3. BYBLOS CRUSADER CITADEL (-23180, -24470) ──
-    if std.f32.abs(cx + 23180.0) < 6000.0 && std.f32.abs(cz + 24470.0) < 6000.0 {
-        let byy = terrain_h_w(w, -23155.0, -24470.0)
-        push_static(mut w, -23155.0, byy + 11.0, -24470.0, 0.0, 24.0, 22.0, 24.0, MAT_CASTLE, 0.66, 0.60, 0.50, 0.0)
-        push_static(mut w, -23167.0, byy + 13.0, -24482.0, 0.0, 7.0, 26.0, 7.0, MAT_CASTLE, 0.68, 0.62, 0.52, 0.0)
-        push_static(mut w, -23143.0, byy + 13.0, -24482.0, 0.0, 7.0, 26.0, 7.0, MAT_CASTLE, 0.68, 0.62, 0.52, 0.0)
-        push_static(mut w, -23167.0, byy + 13.0, -24458.0, 0.0, 7.0, 26.0, 7.0, MAT_CASTLE, 0.68, 0.62, 0.52, 0.0)
-        push_static(mut w, -23143.0, byy + 13.0, -24458.0, 0.0, 7.0, 26.0, 7.0, MAT_CASTLE, 0.68, 0.62, 0.52, 0.0)
-        add_lebanon_villa(mut w, -23145.0, -24436.0, 15.0, 12.5, 14.0, -1.57)
-    }
-
-    // ── 4. TRIPOLI PORT (-5135, -59197) ──
-    if std.f32.abs(cx + 5135.0) < 6000.0 && std.f32.abs(cz + 59197.0) < 6000.0 {
-        let py0 = terrain_h_w(w, -5135.0, -59197.0)
-        push_static(mut w, -5150.0, py0 + 2.6, -59210.0, 0.0, 14.0, 5.2, 5.2, MAT_CAR, 0.78, 0.16, 0.18, 0.0)
-        push_static(mut w, -5144.0, py0 + 2.6, -59198.0, 0.0, 14.0, 5.2, 5.2, MAT_CAR, 0.16, 0.36, 0.78, 0.0)
-        push_static(mut w, -5150.0, py0 + 2.6, -59186.0, 0.0, 14.0, 5.2, 5.2, MAT_CAR, 0.84, 0.54, 0.12, 0.0)
-    }
-
-    // ── 5. ZAHLE (178, 5986) & BAALBEK BEACON (28289, -11767) ──
-    if std.f32.abs(cx - 178.0) < 6000.0 && std.f32.abs(cz - 5986.0) < 6000.0 {
-        add_lebanon_villa(mut w, 152.0, 5972.0, 18.0, 13.5, 15.0, 0.25)
-        add_lebanon_villa(mut w, 204.0, 5972.0, 18.5, 14.0, 15.5, -0.35)
-        add_lebanon_villa(mut w, 204.0, 6010.0, 17.5, 13.5, 15.0, 2.80)
-    }
-    if std.f32.abs(cx - 28289.0) < 6000.0 && std.f32.abs(cz + 11767.0) < 6000.0 {
-        let bky = terrain_h_w(w, 28289.0, -11767.0)
-        push_static(mut w, 28289.0, bky + 16.0, -11815.0, 0.0, 20.0, 2.2, 0.6, MAT_EMISSIVE, 1.0, 0.52, 0.14, 3.0)
-    }
-
-    // ── 6. NORTHERN BORDER (AKKAR 16421, -71568) & EASTERN BORDER (MASNAA 4613, 21963) ──
-    if std.f32.abs(cx - 16421.0) < 6000.0 && std.f32.abs(cz + 71568.0) < 6000.0 {
-        let nby = terrain_h_w(w, 16421.0, -71568.0)
-        push_static(mut w, 16405.0, nby + 7.0, -71568.0, 0.0, 5.0, 14.0, 6.0, MAT_CASTLE, 0.55, 0.52, 0.46, 0.0)
-        push_static(mut w, 16437.0, nby + 7.0, -71568.0, 0.0, 5.0, 14.0, 6.0, MAT_CASTLE, 0.55, 0.52, 0.46, 0.0)
-        push_static(mut w, 16421.0, nby + 15.5, -71568.0, 0.0, 38.0, 3.6, 7.0, MAT_CAR, 0.16, 0.18, 0.22, 0.0)
-        push_static(mut w, 16421.0, nby + 15.5, -71564.2, 0.0, 24.0, 1.8, 0.5, MAT_EMISSIVE, 1.0, 0.22, 0.22, 3.0)
-    }
-    if std.f32.abs(cx - 4613.0) < 6000.0 && std.f32.abs(cz - 21963.0) < 6000.0 {
-        let eby = terrain_h_w(w, 4613.0, 21963.0)
-        push_static(mut w, 4597.0, eby + 7.0, 21963.0, 0.0, 5.0, 14.0, 6.0, MAT_CASTLE, 0.60, 0.55, 0.44, 0.0)
-        push_static(mut w, 4629.0, eby + 7.0, 21963.0, 0.0, 5.0, 14.0, 6.0, MAT_CASTLE, 0.60, 0.55, 0.44, 0.0)
-        push_static(mut w, 4613.0, eby + 15.5, 21963.0, 0.0, 38.0, 3.6, 7.0, MAT_CAR, 0.18, 0.20, 0.24, 0.0)
-        push_static(mut w, 4613.0, eby + 15.5, 21966.8, 0.0, 24.0, 1.8, 0.5, MAT_EMISSIVE, 1.0, 0.82, 0.18, 3.0)
-    }
-
-    // ── 7. SIDON OFFSHORE SEA CASTLE CAUSEWAY (-47960..-48240, 36929) ──
-    if std.f32.abs(cx + 48100.0) < 6000.0 && std.f32.abs(cz - 36929.0) < 6000.0 {
+    if std.f32.abs(cx + 48100.0) < 4000.0 && std.f32.abs(cz - 36929.0) < 4000.0 {
         push_static(mut w, -48100.0, 2.2, 36929.0, 0.0, 280.0, 3.2, 10.0, MAT_CASTLE, 0.68, 0.62, 0.52, 0.0)
-        push_static(mut w, -47972.0, 12.0, 36929.0, 0.0, 0.6, 2.0, 16.0, MAT_EMISSIVE, 0.35, 0.68, 1.0, 2.8)
     }
-
-    // ── 8. TYRE AL-MINA ARCH & PALMS (-65067, 70031) ──
-    if std.f32.abs(cx + 65067.0) < 6000.0 && std.f32.abs(cz - 70031.0) < 6000.0 {
-        let tyy = terrain_h_w(w, -65025.0, 70031.0)
-        push_static_m(mut w, MESH_ARCH, -65025.0, tyy + 11.0, 70031.0, 0.0, 26.0, 22.0, 6.6, MAT_ROMAN, 0.86, 0.70, 0.52, 0.0)
-        push_static(mut w, -65025.0, tyy + 21.8, 70031.0, 0.0, 18.0, 1.8, 0.6, MAT_EMISSIVE, 1.0, 0.32, 0.44, 2.8)
-        for k in 0u32..4u32 { add_palm_static(mut w, -65018.0, 70005.0 + k.to_f32() * 18.0, 1.12) }
-    }
-
-    // ── 9. LOCAL PROCEDURAL LEBANESE CEDARS & COASTAL FLORA AROUND PLAYER ──
     let cur_em = real_elev_m_w(w, cx, cz)
     if cur_em > 820.0 && cur_em < 2350.0 {
-        for ci in 0u32..24u32 {
+        for ci in 0u32..20u32 {
             let ang = ci.to_f32() * 2.39996
-            let rad = 55.0 + ci.to_f32() * 18.0
+            let rad = 60.0 + ci.to_f32() * 20.0
             let tx = cx + std.f32.cos(ang) * rad
             let tz = cz + std.f32.sin(ang) * rad
             let em = real_elev_m_w(w, tx, tz)
@@ -967,11 +1048,141 @@ fn stream_local_world(mut w: World3D, cx: f32, cz: f32) {
         }
     }
 
-    // ── 10. DYNAMIC ZERO-ALLOC STREAMING OF REAL LEBANESE ROADS (from 8,000 map_roads.bin!) ──
+    // ── 2. REAL GTA 5 LEBANESE SERVICE VENUES (Barbers, Garages, Ahwet, Gas Stations, Banks, Hospitals, Ammu-Nation) ──
+    let p_cnt = w.poi_cnt.to_u64()
+    for p_pass in 0u32..2u32 {
+        let p_rad: f32 = if p_pass == 0u32 { 360.0 } else { 880.0 }
+        let p_rad2 = p_rad * p_rad
+        for pi in 0u64..p_cnt {
+            if w.active_poi_cnt.to_u64() >= MAX_ACTIVE_POIS { break }
+            let px = w.poi_x[pi]
+            let pz = w.poi_z[pi]
+            let dx = px - cx
+            let dz = pz - cz
+            if std.f32.abs(dx) > p_rad || std.f32.abs(dz) > p_rad { continue }
+            let d2 = dx * dx + dz * dz
+            if d2 > p_rad2 { continue }
+            if p_pass == 1u32 && d2 <= 360.0 * 360.0 { continue }
+            if coast_sdf_w(w, px, pz) < 2.0 { continue }
+            let dup = false
+            let ac = w.active_poi_cnt.to_u64()
+            for ai in 0u64..ac {
+                let adx = w.active_poi_x[ai] - px
+                let adz = w.active_poi_z[ai] - pz
+                if adx * adx + adz * adz < 784.0 { dup = true; break }
+            }
+            if dup { continue }
+            let pk = w.poi_kind[pi]
+            w.active_poi_x[ac] = px
+            w.active_poi_z[ac] = pz
+            w.active_poi_kind[ac] = pk
+            w.active_poi_blown[ac] = false
+            w.active_poi_cnt += 1u32
+
+            let gy = terrain_h_w(w, px, pz)
+            let yaw = ((pi % 4u64).to_f32()) * 1.570796
+            if pk == 1u32 {
+                push_static_m(mut w, MESH_SHOP_BARBER, px, gy - 0.15, pz, yaw, 1.35, 1.35, 1.35, MAT_BEIRUT, 1.0, 1.0, 1.0, 0.0)
+                push_static_m(mut w, MESH_CAPSULE, px, gy + 6.4, pz, 0.0, 1.8, 0.35, 1.8, MAT_EMISSIVE, 0.25, 0.88, 1.0, 3.8)
+            } else if pk == 2u32 {
+                push_static_m(mut w, MESH_SHOP_GARAGE, px, gy - 0.15, pz, yaw, 1.25, 1.25, 1.25, MAT_BEIRUT, 1.0, 1.0, 1.0, 0.0)
+                push_static_m(mut w, MESH_CAPSULE, px, gy + 7.2, pz, 0.0, 2.4, 0.40, 2.4, MAT_EMISSIVE, 1.0, 0.62, 0.12, 4.0)
+            } else if pk == 3u32 {
+                push_static_m(mut w, MESH_SHOP_AHWEH, px, gy - 0.15, pz, yaw, 1.35, 1.35, 1.35, MAT_BEIRUT, 1.0, 1.0, 1.0, 0.0)
+                push_static_m(mut w, MESH_CAPSULE, px, gy + 6.2, pz, 0.0, 1.8, 0.35, 1.8, MAT_EMISSIVE, 1.0, 0.82, 0.24, 3.6)
+            } else if pk == 4u32 {
+                push_static_m(mut w, MESH_SHOP_GAS, px, gy - 0.15, pz, yaw, 1.05, 1.05, 1.05, MAT_BEIRUT, 1.0, 1.0, 1.0, 0.0)
+                push_static_m(mut w, MESH_CAPSULE, px, gy + 6.8, pz, 0.0, 2.6, 0.42, 2.6, MAT_EMISSIVE, 1.0, 0.24, 0.18, 4.2)
+            } else if pk == 5u32 {
+                push_static_m(mut w, MESH_SHOP_AHWEH, px, gy - 0.15, pz, yaw, 1.30, 1.35, 1.30, MAT_CITADEL, 0.88, 0.94, 0.90, 0.0)
+                push_static_m(mut w, MESH_CAPSULE, px, gy + 6.4, pz, 0.0, 1.9, 0.38, 1.9, MAT_EMISSIVE, 0.16, 0.95, 0.48, 3.8)
+            } else if pk == 6u32 {
+                push_static_m(mut w, MESH_SHOP_GARAGE, px, gy - 0.15, pz, yaw, 1.35, 1.40, 1.35, MAT_BEIRUT, 0.96, 0.96, 0.98, 0.0)
+                push_static_m(mut w, MESH_CAPSULE, px, gy + 7.8, pz, 0.0, 2.2, 0.42, 2.2, MAT_EMISSIVE, 1.0, 0.16, 0.26, 4.2)
+            } else {
+                push_static_m(mut w, MESH_SHOP_GARAGE, px, gy - 0.15, pz, yaw, 1.30, 1.30, 1.30, MAT_CASTLE, 0.92, 0.82, 0.68, 0.0)
+                push_static_m(mut w, MESH_CAPSULE, px, gy + 7.5, pz, 0.0, 2.4, 0.42, 2.4, MAT_EMISSIVE, 1.0, 0.22, 0.28, 4.4)
+            }
+        }
+    }
+
+    // ── 3. ALL 383,406 REAL 1:1 LEBANESE BUILDINGS FROM `city.bin` (`LBB1`)! ──
+    if w.bldg_loaded && w.bldg_cell_cnt > 0u32 {
+        let my_cx = std.f32.floor((cx + 97024.0) / 4096.0).to_i32()
+        let my_cz = std.f32.floor((cz + 105408.0) / 4096.0).to_i32()
+        let n_cells = w.bldg_cell_cnt.to_u64()
+        for pass in 0u32..2u32 {
+            let max_r: f32 = if pass == 0u32 { 430.0 } else { 1650.0 }
+            let max_r2 = max_r * max_r
+            let min_r2: f32 = if pass == 0u32 { 0.0 } else { 430.0 * 430.0 }
+            let max_cap: u32 = if pass == 0u32 { 1350u32 } else { 2050u32 }
+            for ci in 0u64..n_cells {
+                if w.real_bldg_streamed >= max_cap || w.static_count.to_u64() >= MAX_STATIC_INST - 1200u64 { break }
+                let co = ci * 4u64
+                let cell_cx = w.bldg_cells[co + 0u64].to_i32()
+                let cell_cz = w.bldg_cells[co + 1u64].to_i32()
+                let dcx = cell_cx - my_cx
+                let dcz = cell_cz - my_cz
+                if dcx < -1 || dcx > 1 || dcz < -1 || dcz > 1 { continue }
+                let b_start = w.bldg_cells[co + 2u64].to_u64()
+                let b_cnt = w.bldg_cells[co + 3u64].to_u64()
+                let base_x = cell_cx.to_f32() * 4096.0 - 97024.0
+                let base_z = cell_cz.to_f32() * 4096.0 - 105408.0
+                let step_i: u64 = if pass == 0u32 { 1u64 } else { 2u64 }
+                let bi = 0u64
+                while bi < b_cnt {
+                    if w.real_bldg_streamed >= max_cap || w.static_count.to_u64() >= MAX_STATIC_INST - 1200u64 { break }
+                    let ro = (b_start + bi) * 4u64
+                    let w0 = w.bldg_raw[ro + 0u64]
+                    let bx = base_x + (w0 & 0xFFFFu32).to_f32() * 0.25
+                    let bz = base_z + ((w0 >> 16u32) & 0xFFFFu32).to_f32() * 0.25
+                    let dx = bx - cx
+                    let dz = bz - cz
+                    if std.f32.abs(dx) <= max_r && std.f32.abs(dz) <= max_r {
+                        let d2 = dx * dx + dz * dz
+                        if d2 <= max_r2 && d2 >= min_r2 {
+                            let w2 = w.bldg_raw[ro + 2u64]
+                            let bh = (w2 & 0xFFFFu32).to_f32() * 0.1
+                            if pass == 0u32 || bh >= 15.0 {
+                                if coast_sdf_w(w, bx, bz) >= 1.5 && !is_near_real_landmark(bx, bz) {
+                                    let on_spawn = std.f32.abs(bx + 39180.0) < 12.0 && std.f32.abs(bz - 1137.0) < 16.0
+                                    if !on_spawn {
+                                        let hit_poi = false
+                                        if pass == 0u32 {
+                                            let ac = w.active_poi_cnt.to_u64()
+                                            for ai in 0u64..ac {
+                                                let pdx = w.active_poi_x[ai] - bx
+                                                let pdz = w.active_poi_z[ai] - bz
+                                                if pdx * pdx + pdz * pdz < 196.0 { hit_poi = true; break }
+                                            }
+                                        }
+                                        if !hit_poi {
+                                            let w1 = w.bldg_raw[ro + 1u64]
+                                            let w3 = w.bldg_raw[ro + 3u64]
+                                            let bw = (w1 & 0xFFFFu32).to_f32() * 0.1
+                                            let bd = ((w1 >> 16u32) & 0xFFFFu32).to_f32() * 0.1
+                                            let kind = w3 & 0xFFu32
+                                            let yaw_u = (w3 >> 16u32) & 0xFFFFu32
+                                            let yaw_i = if yaw_u >= 32768u32 { yaw_u.to_i32() - 65536 } else { yaw_u.to_i32() }
+                                            let yaw = yaw_i.to_f32() * 0.0001
+                                            push_real_1to1_bldg(mut w, bx, bz, bw, bh, bd, yaw, kind, b_start + bi)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    bi += step_i
+                }
+            }
+        }
+    }
+
+    // ── 4. DYNAMIC ZERO-ALLOC STREAMING OF 14,000 REAL LEBANESE ROADS (`LBM2`) ──
     let r_cnt = w.map_road_cnt.to_u64()
     let r_emitted = 0u32
     for ri in 0u64..r_cnt {
-        if r_emitted >= 1150u32 || w.static_count.to_u64() >= MAX_STATIC_INST - 960u64 { break }
+        if r_emitted >= 1100u32 || w.static_count.to_u64() >= MAX_STATIC_INST - 24u64 { break }
         let ro = ri * 5u64
         let rx1 = w.map_roads[ro + 0u64]
         let rz1 = w.map_roads[ro + 1u64]
@@ -979,39 +1190,10 @@ fn stream_local_world(mut w: World3D, cx: f32, cz: f32) {
         let rz2 = w.map_roads[ro + 3u64]
         let mx = (rx1 + rx2) * 0.5
         let mz = (rz1 + rz2) * 0.5
-        if std.f32.abs(mx - cx) > 4800.0 || std.f32.abs(mz - cz) > 4800.0 { continue }
+        if std.f32.abs(mx - cx) > 3800.0 || std.f32.abs(mz - cz) > 3800.0 { continue }
         let rw = w.map_roads[ro + 4u64]
         add_osm_road_segment(mut w, rx1, rz1, rx2, rz2, rw)
         r_emitted += 1u32
-    }
-
-    // ── 11. DYNAMIC ZERO-ALLOC STREAMING OF REAL URBAN BUILDINGS (from 4,000 pois.json!) ──
-    let b_cnt = w.map_bldg_cnt.to_u64()
-    for bi in 0u64..b_cnt {
-        if w.static_count.to_u64() >= MAX_STATIC_INST - 16u64 { break }
-        let bo = bi * 6u64
-        let bx = w.map_bldgs[bo + 0u64]
-        let bz = w.map_bldgs[bo + 1u64]
-        if std.f32.abs(bx - cx) > 5200.0 || std.f32.abs(bz - cz) > 5200.0 { continue }
-        if std.f32.abs(bx + 39210.0) < 34.0 && std.f32.abs(bz - 1137.0) < 34.0 { continue }
-        if std.f32.abs(bx + 35400.0) < 34.0 && std.f32.abs(bz - 1800.0) < 34.0 { continue }
-        if std.f32.abs(bx + 37250.0) < 42.0 && std.f32.abs(bz - 80.0) < 42.0 { continue }
-        if std.f32.abs(bx - 28289.0) < 95.0 && std.f32.abs(bz + 11767.0) < 95.0 { continue }
-        if coast_sdf_w(w, bx, bz) < 8.0 { continue }
-        let bw = w.map_bldgs[bo + 2u64]
-        let bh = w.map_bldgs[bo + 3u64]
-        let bd = w.map_bldgs[bo + 4u64]
-        let bk = w.map_bldgs[bo + 5u64].to_u32()
-        if bk == 1u32 {
-            add_glass_tower(mut w, bx, bz, bw, bh, bd, 0.22, 0.78, 1.0)
-        } else if bk == 2u32 {
-            add_lebanon_villa(mut w, bx, bz, bw, bh, bd, (bi % 4u64).to_f32() * 1.57)
-        } else {
-            let nr = if (bi % 5u64) == 0u64 { 1.0 } else { 0.0 }
-            let ng = if (bi % 5u64) == 0u64 { 0.72 } else { 0.0 }
-            let nb = if (bi % 5u64) == 0u64 { 0.22 } else { 0.0 }
-            add_beirut_tower(mut w, bx, bz, bw, bh, bd, nr, ng, nb)
-        }
     }
 }
 
@@ -1145,6 +1327,73 @@ pub fn load_lebanon_map_3d(mut w: World3D, raw: [u8]) -> u32 {
     w.static_count
 }
 
+/// Loads ALL 383,406 real 1:1 Lebanese buildings from `lebanon_buildings.bin` (`LBB1` — exported from city.bin)!
+pub fn load_lebanon_buildings_3d(mut w: World3D, raw: [u8]) -> u32 {
+    let rlen = raw.len()
+    if rlen < 16u64 { return 0u32 }
+    if raw[0u64] != 76u8 || raw[1u64] != 66u8 || raw[2u64] != 66u8 || raw[3u64] != 49u8 {
+        return 0u32
+    }
+    let _ver = read_u32_le(raw, 4u64)
+    let n_cells = read_u32_le(raw, 8u64)
+    let n_bldgs = read_u32_le(raw, 12u64)
+    let off_b = 16u64 + n_cells.to_u64() * 16u64
+    if off_b + n_bldgs.to_u64() * 16u64 > rlen {
+        return 0u32
+    }
+    let cells: Vec<u32> = []
+    for ci in 0u64..n_cells.to_u64() {
+        let co = 16u64 + ci * 16u64
+        cells.push(read_u32_le(raw, co + 0u64))
+        cells.push(read_u32_le(raw, co + 4u64))
+        cells.push(read_u32_le(raw, co + 8u64))
+        cells.push(read_u32_le(raw, co + 12u64))
+    }
+    let bdata: Vec<u32> = []
+    for bi in 0u64..n_bldgs.to_u64() {
+        let bo = off_b + bi * 16u64
+        bdata.push(read_u32_le(raw, bo + 0u64))
+        bdata.push(read_u32_le(raw, bo + 4u64))
+        bdata.push(read_u32_le(raw, bo + 8u64))
+        bdata.push(read_u32_le(raw, bo + 12u64))
+    }
+    w.bldg_cells = move cells
+    w.bldg_raw = move bdata
+    w.bldg_cell_cnt = n_cells
+    w.bldg_total_cnt = n_bldgs
+    w.bldg_loaded = true
+    stream_local_world(mut w, w.px, w.pz)
+    n_bldgs
+}
+
+/// Loads ALL 10,349 real GTA 5 Lebanese service venues from `lebanon_pois.bin` (`LBP1` — exported from pois.json)!
+pub fn load_lebanon_pois_3d(mut w: World3D, raw: [u8]) -> u32 {
+    let rlen = raw.len()
+    if rlen < 8u64 { return 0u32 }
+    if raw[0u64] != 76u8 || raw[1u64] != 66u8 || raw[2u64] != 80u8 || raw[3u64] != 49u8 {
+        return 0u32
+    }
+    let cnt = read_u32_le(raw, 4u64)
+    if 8u64 + cnt.to_u64() * 12u64 > rlen {
+        return 0u32
+    }
+    let xs: Vec<f32> = []
+    let zs: Vec<f32> = []
+    let ks: Vec<u32> = []
+    for i in 0u64..cnt.to_u64() {
+        let o = 8u64 + i * 12u64
+        xs.push(read_f32_le(raw, o + 0u64))
+        zs.push(read_f32_le(raw, o + 4u64))
+        ks.push(read_u32_le(raw, o + 8u64) & 0xFFu32)
+    }
+    w.poi_x = move xs
+    w.poi_z = move zs
+    w.poi_kind = move ks
+    w.poi_cnt = cnt
+    stream_local_world(mut w, w.px, w.pz)
+    cnt
+}
+
 /// Instant Click-Anywhere-in-Lebanon Teleport (all 194km x 211km!) with safe coastal clamping + dynamic streaming + terrain rebuild!
 pub fn teleport_world_3d(mut w: World3D, x: f32, z: f32) -> i32 {
     let (cx0, cz0) = clamp_world_pos_w(w, x, z)
@@ -1232,7 +1481,37 @@ pub fn World3D.new() -> World3D {
         terrain_cx: -39180.0,
         terrain_cz: 1137.0,
         terrain_dirty: true,
-        collider_count: 0u32, colliders: [empty_collider(); 512], crash_count: 0u32,
+        bldg_loaded: false,
+        bldg_cell_cnt: 0u32,
+        bldg_total_cnt: 0u32,
+        bldg_cells: [],
+        bldg_raw: [],
+        real_bldg_streamed: 0u32,
+        poi_cnt: 0u32,
+        poi_x: [],
+        poi_z: [],
+        poi_kind: [],
+        active_poi_cnt: 0u32,
+        active_poi_x: [0.0; 64],
+        active_poi_z: [0.0; 64],
+        active_poi_kind: [0u32; 64],
+        active_poi_blown: [false; 64],
+        nearby_poi_kind: 0u32,
+        nearby_poi_idx: -1,
+        nitro: 100.0,
+        car_hp: [100.0; 15],
+        car_paint: [0u32; 15],
+        cam_idle_t: 0.0,
+        style_idx: 0u32,
+        mag_ammo: [15u32, 30u32, 8u32, 30u32, 6u32, 10u32, 12u32, 100u32, 4u32, 3u32],
+        res_ammo: [120u32, 180u32, 40u32, 180u32, 12u32, 30u32, 48u32, 300u32, 12u32, 9u32],
+        reload_t: 0.0,
+        reload_max: 1.0,
+        hit_marker: 0u32,
+        hit_marker_t: 0.0,
+        armor: 60.0,
+        bloom: 0.0,
+        collider_count: 0u32, colliders: [empty_collider(); 1024], crash_count: 0u32,
         sfx_bits: 0u32, banner_code: 0u32, banner_arg: 0u32,
         cars: [empty_car(); 15],
         enemies: [empty_enemy3d(); 55],
@@ -1249,8 +1528,8 @@ pub fn World3D.new() -> World3D {
         inst_count: 0u32,
         inst_buf: move ib,
         inst_order: move io,
-        mesh_offsets: [0u32; 35],
-        mesh_counts: [0u32; 35],
+        mesh_offsets: [0u32; 43],
+        mesh_counts: [0u32; 43],
         uniform_buf: [0.0; 224],
     }
     stream_local_world(mut w, w.px, w.pz)
@@ -1554,6 +1833,8 @@ fn damage_enemy_3d(mut w: World3D, idx: u64, dmg: f32) {
     if !w.enemies[idx].alive { return }
     w.enemies[idx].hp -= dmg
     w.enemies[idx].hit_t = 0.44
+    w.hit_marker = 1u32
+    w.hit_marker_t = 0.24
     w.sfx_bits |= 16384u32
     let kx = w.enemies[idx].x - w.px
     let kz = w.enemies[idx].z - w.pz
@@ -1573,6 +1854,8 @@ fn damage_enemy_3d(mut w: World3D, idx: u64, dmg: f32) {
     }
     if w.enemies[idx].hp <= 0.0 {
         w.enemies[idx].alive = false
+        w.hit_marker = 2u32
+        w.hit_marker_t = 0.44
         w.enemies[idx].respawn_t = if w.enemies[idx].is_boss { 40.0 } else { 28.0 }
         let gain: u32 = if w.enemies[idx].is_boss { 400u32 } else if w.enemies[idx].is_heavy { 55u32 } else { 30u32 }
         w.core.total_kills += 1u32
@@ -1620,6 +1903,11 @@ fn fire_weapon_3d(mut w: World3D, ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, d
         w.muzzle_z = oz
         w.muzzle_t = 0.09
         w.recoil_t = if sp.blast_r > 0.0 { 0.34 } else { 0.16 }
+        let kick = weapon_recoil_kick(wid) * (1.0 - w.ads_blend * 0.40)
+        w.cam_pitch -= kick
+        if w.cam_pitch < -0.25 { w.cam_pitch = -0.25 }
+        let b_add = if sp.pellets > 1u32 { 0.36 } else { 0.16 }
+        w.bloom = if w.bloom + b_add > 1.0 { 1.0 } else { w.bloom + b_add }
         // Eject gleaming spinning brass shell casing + subtle muzzle smoke wisp!
         if wid != 4u32 && wid != 9u32 {
             let rx = dz
@@ -1766,13 +2054,22 @@ priv fn pack_character_3d(mut w: World3D, mesh_id: u32, x: f32, y: f32, z: f32, 
     }
 }
 
-fn pack_car_3d(mut w: World3D, c: Car3D) {
-    let (br, bg, bb, bw, bh, bl, wr, use_suv): (f32, f32, f32, f32, f32, f32, f32, bool) = match c.kind {
+fn pack_car_3d(mut w: World3D, c: Car3D, paint: u32) {
+    let (br0, bg0, bb0, bw, bh, bl, wr, use_suv): (f32, f32, f32, f32, f32, f32, f32, bool) = match c.kind {
         0u32 => (0.06, 0.07, 0.09, 2.38, 1.88, 5.05, 0.88, true),  // Eliya's Matte-Black G-Class SUV
         1u32 => (0.94, 0.96, 0.98, 2.24, 1.68, 4.95, 0.80, true),  // Lebanese Darak Cruiser
         2u32 => (0.86, 0.07, 0.11, 2.30, 1.24, 4.88, 0.74, false), // Ferrari 458 Italia Crimson GT!
         3u32 => (0.40, 0.35, 0.27, 2.42, 1.86, 5.25, 0.92, true),  // Syndicate Armored 4x4
         _    => (0.92, 0.90, 0.84, 2.18, 1.26, 4.72, 0.72, false), // Beirut Sport Taxi
+    }
+    let (br, bg, bb): (f32, f32, f32) = match paint {
+        1u32 => (0.08, 0.26, 0.68), // Midnight Sapphire
+        2u32 => (0.90, 0.08, 0.14), // Rosso Corsa Crimson
+        3u32 => (0.08, 0.44, 0.26), // Lebanese Cedar Emerald
+        4u32 => (0.92, 0.68, 0.14), // Beirut Gold Metallic
+        5u32 => (0.07, 0.07, 0.09), // Matte Obsidian Stealth
+        6u32 => (0.92, 0.94, 0.96), // Glacier Pearl White
+        _    => (br0, bg0, bb0),
     }
     let sn = std.f32.sin(c.heading)
     let cs = std.f32.cos(c.heading)
@@ -2044,9 +2341,36 @@ pub fn step_world3d(
     if w.muzzle_t > 0.0 { w.muzzle_t = if w.muzzle_t > dt { w.muzzle_t - dt } else { 0.0 } }
     if w.recoil_t > 0.0 { w.recoil_t = if w.recoil_t > dt { w.recoil_t - dt } else { 0.0 } }
     if w.hit_t > 0.0 { w.hit_t = if w.hit_t > dt { w.hit_t - dt } else { 0.0 } }
+    if w.hit_marker_t > 0.0 { w.hit_marker_t = if w.hit_marker_t > dt { w.hit_marker_t - dt } else { 0.0 } }
+    if w.bloom > 0.0 { w.bloom = if w.bloom > dt * 3.4 { w.bloom - dt * 3.4 } else { 0.0 } }
     if w.shake > 0.0 { w.shake *= (1.0 - dt * 5.0); if w.shake < 0.01 { w.shake = 0.0 } }
 
-    // Camera mouse/drag orbit
+    // Weapon Reload Timer Tick (auto-completes magazine swap!)
+    if w.reload_t > 0.0 {
+        w.reload_t -= dt
+        if w.reload_t <= 0.0 {
+            w.reload_t = 0.0
+            let wi = w.weapon_id.to_u64()
+            let cap = weapon_mag_cap(w.weapon_id)
+            if w.weapon_id == 0u32 && w.res_ammo[0u64] < cap {
+                w.res_ammo[0u64] = 90u32
+            }
+            if w.mag_ammo[wi] < cap && w.res_ammo[wi] > 0u32 {
+                let need = cap - w.mag_ammo[wi]
+                let take = if w.res_ammo[wi] >= need { need } else { w.res_ammo[wi] }
+                w.mag_ammo[wi] += take
+                w.res_ammo[wi] -= take
+                w.sfx_bits |= 2048u32
+            }
+        }
+    }
+
+    // Camera mouse/drag orbit + 1.6s grace timer before auto-center while driving
+    if std.f32.abs(cam_dx) > 0.0002 || std.f32.abs(cam_dy) > 0.0002 {
+        w.cam_idle_t = 1.6
+    } else if w.cam_idle_t > 0.0 {
+        w.cam_idle_t = if w.cam_idle_t > dt { w.cam_idle_t - dt } else { 0.0 }
+    }
     w.cam_yaw -= cam_dx
     w.cam_pitch += cam_dy
     if w.cam_pitch < -0.15 { w.cam_pitch = -0.15 }
@@ -2115,9 +2439,14 @@ pub fn step_world3d(
         if w.active_car >= 0 {
             let ci = w.active_car.to_u64()
             let old_speed = w.cars[ci].speed
-            let nitro = if boost { 1.48 } else { 1.0 }
+            let using_nitro = boost && fwd_in > 0.1 && w.nitro > 1.0
+            if using_nitro {
+                w.nitro = if w.nitro > dt * 24.0 { w.nitro - dt * 24.0 } else { 0.0 }
+            }
+            let nitro_acc = if using_nitro { 1.54 } else { 1.0 }
+            let nitro_top = if using_nitro { 1.32 } else { 1.0 }
 
-            // True 2D Rigid-Body Velocity Decomposition: Forward vs Lateral Tire Grip!
+            // GTA 5 Arcade-Sim 2D Rigid-Body Velocity Decomposition: Forward Torque + Lateral Grip!
             let sn_0 = std.f32.sin(w.cars[ci].heading)
             let cs_0 = std.f32.cos(w.cars[ci].heading)
             let v_fwd = w.cars[ci].vx * sn_0 + w.cars[ci].vz * cs_0
@@ -2125,39 +2454,54 @@ pub fn step_world3d(
 
             if std.f32.abs(fwd_in) > 0.05 {
                 let braking_rev = (fwd_in < -0.1 && v_fwd > 2.0) || (fwd_in > 0.1 && v_fwd < -2.0)
-                let force_k = if braking_rev { 1.65 } else { 1.0 }
-                v_fwd += fwd_in * car_accel(w.cars[ci].kind) * nitro * force_k * dt
+                let spd_r = if std.f32.abs(v_fwd) > 34.0 { 1.0 } else { std.f32.abs(v_fwd) / 34.0 }
+                let low_torque = 1.0 + 0.44 * (1.0 - spd_r)
+                let force_k = if braking_rev { 2.05 } else { low_torque }
+                v_fwd += fwd_in * car_accel(w.cars[ci].kind) * nitro_acc * force_k * dt
             } else {
-                v_fwd *= (1.0 - dt * 1.65)
+                v_fwd *= (1.0 - dt * 1.35)
             }
-            // Quadratic aerodynamic drag + rolling resistance
-            v_fwd -= v_fwd * std.f32.abs(v_fwd) * 0.0055 * dt
-            let max_s = car_max_speed(w.cars[ci].kind) * nitro
+            v_fwd -= v_fwd * std.f32.abs(v_fwd) * 0.0046 * dt
+            let max_s = car_max_speed(w.cars[ci].kind) * nitro_top
             if v_fwd > max_s { v_fwd = max_s }
-            if v_fwd < -22.0 { v_fwd = -22.0 }
+            if v_fwd < -26.0 { v_fwd = -26.0 }
 
-            // Real Lateral Tire Grip vs High-Speed Powerslide / Handbrake Drift!
+            // Smooth GTA 5 Handbrake Drift + Counter-Steer Stability Assist!
             let handbrake = (keys_mask & 64u32) != 0u32
-            let drifting = (handbrake && std.f32.abs(v_fwd) > 8.0) || (std.f32.abs(side_in) > 0.4 && std.f32.abs(v_fwd) > 16.0 && (boost || (keys_mask & 2u32) != 0u32))
+            let drifting = (handbrake && std.f32.abs(v_fwd) > 7.5) || (std.f32.abs(side_in) > 0.45 && std.f32.abs(v_fwd) > 20.0 && using_nitro)
             if handbrake && std.f32.abs(v_fwd) > 2.5 {
-                v_fwd *= (1.0 - dt * 1.45)
+                v_fwd *= (1.0 - dt * 1.25)
             }
-            let lat_grip = if handbrake && drifting { 1.95 } else if drifting { 2.8 } else { 7.6 }
+            let lat_grip = if handbrake && drifting { 2.35 } else if drifting { 3.25 } else { 8.8 }
             let lat_damp = if dt * lat_grip > 1.0 { 1.0 } else { dt * lat_grip }
             v_lat *= (1.0 - lat_damp)
 
-            // Steering + Angular Momentum Integration
+            // Speed-Sensitive GTA 5 Steering Curve (agile in city streets, rock-solid on coastal highways!)
             let spd_abs = std.f32.sqrt(v_fwd * v_fwd + v_lat * v_lat)
-            w.cars[ci].steer = w.cars[ci].steer * (1.0 - dt * 8.5) - side_in * dt * 8.5
-            let target_ang = if spd_abs > 0.7 {
-                let sf = if spd_abs > 12.0 { 1.0 } else { spd_abs / 12.0 }
+            let steer_resp = if dt * 10.5 > 1.0 { 1.0 } else { dt * 10.5 }
+            w.cars[ci].steer += (-side_in - w.cars[ci].steer) * steer_resp
+            let target_ang = if spd_abs > 0.6 {
+                let sf_low = if spd_abs > 10.0 { 1.0 } else { spd_abs / 10.0 }
+                let sf_hi = 1.0 / (1.0 + spd_abs * 0.0115)
                 let ds = if v_fwd >= -0.5 { 1.0 } else { -1.0 }
-                -side_in * (if drifting { 2.55 } else { 2.10 }) * sf * ds
+                let drift_gain = if drifting { 2.65 } else { 2.35 }
+                -side_in * drift_gain * sf_low * sf_hi * ds
             } else {
                 0.0
             }
-            w.cars[ci].ang_vel += (target_ang - w.cars[ci].ang_vel) * (if dt * 9.0 > 1.0 { 1.0 } else { dt * 9.0 })
+            let ang_k = if dt * 11.0 > 1.0 { 1.0 } else { dt * 11.0 }
+            w.cars[ci].ang_vel += (target_ang - w.cars[ci].ang_vel) * ang_k
+            if !drifting && std.f32.abs(side_in) < 0.05 {
+                w.cars[ci].ang_vel *= (1.0 - (if dt * 7.5 > 0.9 { 0.9 } else { dt * 7.5 }))
+            }
             w.cars[ci].heading += w.cars[ci].ang_vel * dt
+
+            // Recharge Nitro from Drifting or Cruising!
+            if !using_nitro && w.nitro < 100.0 {
+                let gain = if drifting && spd_abs > 12.0 { 15.0 } else if spd_abs > 6.0 { 3.5 } else { 1.5 }
+                w.nitro += gain * dt
+                if w.nitro > 100.0 { w.nitro = 100.0 }
+            }
 
             // Reconstruct World Velocity (vx, vz)
             let sn_d = std.f32.sin(w.cars[ci].heading)
@@ -2203,22 +2547,23 @@ pub fn step_world3d(
             if hpen > 0.001 {
                 let vn = w.cars[ci].vx * hnx + w.cars[ci].vz * hnz
                 if vn < 0.0 {
-                    // Elastic reflection (restitution 0.28) + tangential wall scrape friction!
-                    let rest = 0.28
+                    // GTA 5 Glancing Wall Slide (crisp scrape without annoying spin-outs!)
+                    let rest = 0.16
                     let tx = -hnz
                     let tz = hnx
                     let vt = w.cars[ci].vx * tx + w.cars[ci].vz * tz
                     let vn_new = -vn * rest
-                    let vt_new = vt * 0.78
+                    let vt_new = vt * 0.87
                     w.cars[ci].vx = hnx * vn_new + tx * vt_new
                     w.cars[ci].vz = hnz * vn_new + tz * vt_new
                     w.cars[ci].speed = w.cars[ci].vx * sn_d + w.cars[ci].vz * cs_d
-                    // Impact glance spins the car body!
                     let imp_mag = -vn
-                    if imp_mag > 4.5 {
+                    if imp_mag > 5.0 {
                         w.crash_count += 1u32
+                        let cdmg = (imp_mag - 5.0) * 0.65
+                        w.car_hp[ci] = if w.car_hp[ci] > cdmg { w.car_hp[ci] - cdmg } else { 10.0 }
                         let spin_s = if (sn_d * hnz - cs_d * hnx) >= 0.0 { 1.0 } else { -1.0 }
-                        w.cars[ci].ang_vel += spin_s * (if imp_mag * 0.09 > 2.6 { 2.6 } else { imp_mag * 0.09 })
+                        w.cars[ci].ang_vel += spin_s * (if imp_mag * 0.045 > 1.35 { 1.35 } else { imp_mag * 0.045 })
                         let sh = if imp_mag * 0.028 > 0.85 { 0.85 } else { imp_mag * 0.028 }
                         w.shake = if w.shake + sh > 1.1 { 1.1 } else { w.shake + sh }
                         w.sfx_bits |= 65536u32 // Metallic Crash Impact Audio!
@@ -2321,9 +2666,58 @@ pub fn step_world3d(
                 }
             }
 
-            // M9 Velocity-Lagged Drift Chase Cam, Tactical Wide Cam, & Driver Hood Cam + Spring-Arm Collision!
+            // Damaged Engine Hood Smoke when car_hp < 40%
+            if w.car_hp[ci] < 40.0 && fx_rand(mut w) < dt * 8.0 {
+                spawn_fx(mut w, 4u32, clx + sn_d * 1.9, w.cars[ci].y + 1.3, clz + cs_d * 1.9, (fx_rand(mut w) - 0.5) * 1.5, 2.2 + fx_rand(mut w) * 1.5, (fx_rand(mut w) - 0.5) * 1.5, 0.55, 0.85, 0.22, 0.22, 0.24)
+            }
+
+            // GTA 5 DRIVE-BY SHOOTING directly from inside any vehicle!
+            if w.fire_cd > 0.0 { w.fire_cd = if w.fire_cd > dt { w.fire_cd - dt } else { 0.0 } }
+            if firing != 0u32 && w.fire_cd <= 0.0 && w.reload_t <= 0.0 {
+                let d_wid = w.weapon_id
+                let d_wi = d_wid.to_u64()
+                if w.mag_ammo[d_wi] == 0u32 {
+                    if w.res_ammo[d_wi] > 0u32 || d_wid == 0u32 {
+                        w.reload_max = weapon_reload_time(d_wid)
+                        w.reload_t = w.reload_max
+                    }
+                } else {
+                    let dfx = -std.f32.sin(w.cam_yaw)
+                    let dfz = -std.f32.cos(w.cam_yaw)
+                    let aim_x = dfx
+                    let aim_y = -w.cam_pitch * 0.45
+                    let aim_z = dfz
+                    let best_dot = 0.86
+                    for e in 0u64..MAX_ENEMIES_3D {
+                        if !w.enemies[e].alive { continue }
+                        let ex = w.enemies[e].x - clx
+                        let ey = (w.enemies[e].y + 1.3) - (w.cars[ci].y + 1.6)
+                        let ez = w.enemies[e].z - clz
+                        let ed = std.f32.sqrt(ex * ex + ey * ey + ez * ez)
+                        if ed > 95.0 || ed < 1.0 { continue }
+                        let dot = (ex * dfx + ez * dfz) / ed
+                        if dot > best_dot {
+                            best_dot = dot
+                            aim_x = ex / ed
+                            aim_y = ey / ed
+                            aim_z = ez / ed
+                        }
+                    }
+                    fire_weapon_3d(mut w, clx + aim_x * 2.2, w.cars[ci].y + 1.65, clz + aim_z * 2.2, aim_x, aim_y, aim_z, d_wid, true)
+                    w.mag_ammo[d_wi] -= 1u32
+                    let fr = weapon_spec(d_wid).fire_rate
+                    w.fire_cd = if fr > 0.1 { 1.0 / fr } else { 0.25 }
+                    if w.mag_ammo[d_wi] == 0u32 && (w.res_ammo[d_wi] > 0u32 || d_wid == 0u32) {
+                        w.reload_max = weapon_reload_time(d_wid)
+                        w.reload_t = w.reload_max
+                    }
+                }
+            }
+
+            // GTA 5 Velocity-Lagged Drift Chase Cam, Tactical Wide Cam, & Driver Hood Cam + Spring-Arm Collision!
             w.ads_blend *= (1.0 - dt * 8.0)
-            let target_fov = 60.0 + (if spd_abs > 85.0 { 14.0 } else { (spd_abs / 85.0) * 14.0 }) + (if w.cam_mode == 2u32 { 5.0 } else { 0.0 })
+            let nitro_fov = if using_nitro { 7.5 } else { 0.0 }
+            let target_fov = 60.0 + (if spd_abs > 85.0 { 14.0 } else { (spd_abs / 85.0) * 14.0 }) + nitro_fov + (if w.cam_mode == 2u32 { 5.0 } else { 0.0 })
             w.cam_fov += (target_fov - w.cam_fov) * (if dt * 6.0 > 1.0 { 1.0 } else { dt * 6.0 })
             if w.cam_mode == 2u32 {
                 // True Hood-Mounted Racing Cam looking straight over gleaming metallic clearcoat hood!
@@ -2338,12 +2732,12 @@ pub fn step_world3d(
                 look_z = clz + cs_d * 46.0
                 w.cam_arm = 1.0
             } else {
-                if std.f32.abs(cam_dx) < 0.0001 {
-                    let drift_lag = w.cars[ci].steer * (if spd_abs > 12.0 { 0.24 } else { 0.0 })
+                if w.cam_idle_t <= 0.0 && spd_abs > 1.5 {
+                    let drift_lag = w.cars[ci].steer * (if spd_abs > 12.0 { 0.22 } else { 0.0 })
                     let tyaw = w.cars[ci].heading + 3.1415926 + drift_lag
                     let diff = tyaw - w.cam_yaw
                     let wrapped = std.f32.atan2(std.f32.sin(diff), std.f32.cos(diff))
-                    w.cam_yaw += wrapped * (if dt * 4.2 > 1.0 { 1.0 } else { dt * 4.2 })
+                    w.cam_yaw += wrapped * (if dt * 4.6 > 1.0 { 1.0 } else { dt * 4.6 })
                 }
                 let cdist = if w.cam_mode == 1u32 { 15.6 + spd_abs * 0.06 } else { 12.8 + spd_abs * 0.08 }
                 let ch = if w.cam_mode == 1u32 { 6.2 } else { 4.8 }
@@ -2423,41 +2817,56 @@ pub fn step_world3d(
             }
             w.wy = surface_h_w(w, w.wx, w.wz)
 
-            // Player Firing with Soft Auto-Aim Assist
+            // GTA 5 Tactile Gunplay: True RPS (1.0 / fire_rate) + Mag/Reserve/Reload + Soft Auto-Aim + SVD Scope!
             if w.fire_cd > 0.0 { w.fire_cd = if w.fire_cd > dt { w.fire_cd - dt } else { 0.0 } }
-            if firing != 0u32 && w.fire_cd <= 0.0 {
-                w.pyaw = std.f32.atan2(fx, fz)
-                let aim_x = fx
-                let aim_y = -w.cam_pitch * 0.55
-                let aim_z = fz
-                let best_dot = 0.90
-                for e in 0u64..MAX_ENEMIES_3D {
-                    if !w.enemies[e].alive { continue }
-                    let ex = w.enemies[e].x - w.px
-                    let ey = (w.enemies[e].y + 1.35) - (w.py + 1.55)
-                    let ez = w.enemies[e].z - w.pz
-                    let ed = std.f32.sqrt(ex * ex + ey * ey + ez * ez)
-                    if ed > 120.0 || ed < 0.5 { continue }
-                    let dot = (ex * fx + ez * fz) / ed
-                    if dot > best_dot {
-                        best_dot = dot
-                        aim_x = ex / ed
-                        aim_y = ey / ed
-                        aim_z = ez / ed
+            if firing != 0u32 && w.fire_cd <= 0.0 && w.reload_t <= 0.0 {
+                let wi = w.weapon_id.to_u64()
+                if w.mag_ammo[wi] == 0u32 {
+                    if w.res_ammo[wi] > 0u32 || w.weapon_id == 0u32 {
+                        w.reload_max = weapon_reload_time(w.weapon_id)
+                        w.reload_t = w.reload_max
+                    }
+                } else {
+                    w.pyaw = std.f32.atan2(fx, fz)
+                    let aim_x = fx
+                    let aim_y = -w.cam_pitch * 0.55
+                    let aim_z = fz
+                    let best_dot = 0.88
+                    for e in 0u64..MAX_ENEMIES_3D {
+                        if !w.enemies[e].alive { continue }
+                        let ex = w.enemies[e].x - w.px
+                        let ey = (w.enemies[e].y + 1.35) - (w.py + 1.55)
+                        let ez = w.enemies[e].z - w.pz
+                        let ed = std.f32.sqrt(ex * ex + ey * ey + ez * ez)
+                        if ed > 140.0 || ed < 0.5 { continue }
+                        let dot = (ex * fx + ez * fz) / ed
+                        if dot > best_dot {
+                            best_dot = dot
+                            aim_x = ex / ed
+                            aim_y = ey / ed
+                            aim_z = ez / ed
+                        }
+                    }
+                    fire_weapon_3d(mut w, w.px + aim_x * 1.1, w.py + 1.55, w.pz + aim_z * 1.1, aim_x, aim_y, aim_z, w.weapon_id, true)
+                    w.mag_ammo[wi] -= 1u32
+                    let fr = weapon_spec(w.weapon_id).fire_rate
+                    w.fire_cd = if fr > 0.1 { 1.0 / fr } else { 0.25 }
+                    if w.mag_ammo[wi] == 0u32 && (w.res_ammo[wi] > 0u32 || w.weapon_id == 0u32) {
+                        w.reload_max = weapon_reload_time(w.weapon_id)
+                        w.reload_t = w.reload_max
                     }
                 }
-                fire_weapon_3d(mut w, w.px + aim_x * 1.1, w.py + 1.55, w.pz + aim_z * 1.1, aim_x, aim_y, aim_z, w.weapon_id, true)
-                w.fire_cd = weapon_spec(w.weapon_id).fire_rate
             }
 
-            // M9 Over-The-Shoulder ADS Zoom + Raycast Spring-Arm Collision vs Buildings & Terrain!
+            // Over-The-Shoulder ADS Zoom (28-deg Sniper Scope on SVD!) + Raycast Spring-Arm Collision!
             let want_ads = ads_in || w.cam_mode == 1u32 || firing != 0u32 || w.recoil_t > 0.02
             let t_ads = if want_ads { 1.0 } else { 0.0 }
             w.ads_blend += (t_ads - w.ads_blend) * (if dt * 10.0 > 1.0 { 1.0 } else { dt * 10.0 })
             if ads_in || w.cam_mode == 1u32 {
                 w.pyaw = std.f32.atan2(fx, fz)
             }
-            let target_fov = 60.0 - w.ads_blend * 14.5 + (if boost && ml > 0.01 { 4.5 } else { 0.0 })
+            let ads_drop = if w.weapon_id == 5u32 && ads_in { 32.0 } else { 15.0 }
+            let target_fov = 60.0 - w.ads_blend * ads_drop + (if boost && ml > 0.01 { 4.5 } else { 0.0 })
             w.cam_fov += (target_fov - w.cam_fov) * (if dt * 8.5 > 1.0 { 1.0 } else { dt * 8.5 })
 
             let base_dist = if w.cam_mode == 2u32 { 5.4 } else { 8.2 }
@@ -2571,9 +2980,28 @@ pub fn step_world3d(
                     let dx = w.projs[i].x - w.enemies[e].x
                     let dz = w.projs[i].z - w.enemies[e].z
                     let dy = w.projs[i].y - (w.enemies[e].y + 1.2)
-                    if dx * dx + dz * dz < 2.8 && std.f32.abs(dy) < 1.8 {
+                    if dx * dx + dz * dz < 3.2 && std.f32.abs(dy) < 1.9 {
                         damage_enemy_3d(mut w, e, w.projs[i].dmg)
                         if !w.projs[i].pierce { hit = true; break }
+                    }
+                }
+                // Shootable Explosive Lebanese Gas Station Fuel Pumps!
+                if !hit {
+                    let ac = w.active_poi_cnt.to_u64()
+                    for pi in 0u64..ac {
+                        if w.active_poi_kind[pi] != 4u32 || w.active_poi_blown[pi] { continue }
+                        let gdx = w.projs[i].x - w.active_poi_x[pi]
+                        let gdz = w.projs[i].z - w.active_poi_z[pi]
+                        if gdx * gdx + gdz * gdz < 36.0 && w.projs[i].y < gh + 6.5 {
+                            w.active_poi_blown[pi] = true
+                            hit = true
+                            w.hit_marker = 3u32
+                            w.hit_marker_t = 0.55
+                            if w.wanted < 5u32 { w.wanted += 1u32 }
+                            w.wanted_t = 28.0
+                            spawn_blast_3d(mut w, w.active_poi_x[pi], gh + 1.8, w.active_poi_z[pi], 26.0, 240.0, true)
+                            break
+                        }
                     }
                 }
             } else if !hit && !w.projs[i].from_player {
@@ -2582,8 +3010,14 @@ pub fn step_world3d(
                 let hit_r = if w.active_car >= 0 { 8.0 } else { 1.6 }
                 if dx * dx + dz * dz < hit_r && std.f32.abs(w.projs[i].y - (w.py + 1.2)) < 2.0 {
                     hit = true
-                    let dmg_taken = if w.active_car >= 0 { w.projs[i].dmg * 0.35 } else { w.projs[i].dmg }
-                    w.core.hp -= dmg_taken
+                    let raw_dmg = if w.active_car >= 0 { w.projs[i].dmg * 0.35 } else { w.projs[i].dmg }
+                    let arm_abs = if w.armor > 0.0 {
+                        let a_part = raw_dmg * 0.65
+                        if w.armor >= a_part { w.armor -= a_part; a_part } else { let rem = w.armor; w.armor = 0.0; rem }
+                    } else {
+                        0.0
+                    }
+                    w.core.hp -= (raw_dmg - arm_abs)
                     w.hit_t = 0.38
                     if w.core.hp <= 0.0 {
                         // Player died -> ONLY event allowed to decrease Respect (proved by Blood pkg/verify!)
@@ -2666,6 +3100,22 @@ pub fn step_world3d(
             }
         }
 
+        // Detect Nearest Interactive GTA 5 Venue (Barber / Garage / Ahweh / Gas / Bank / Hospital / Ammu-Nation!)
+        w.nearby_poi_kind = 0u32
+        w.nearby_poi_idx = -1
+        let best_pd2 = 26.0 * 26.0
+        let ac_p = w.active_poi_cnt.to_u64()
+        for pi in 0u64..ac_p {
+            let pdx = w.active_poi_x[pi] - w.px
+            let pdz = w.active_poi_z[pi] - w.pz
+            let pd2 = pdx * pdx + pdz * pdz
+            if pd2 < best_pd2 {
+                best_pd2 = pd2
+                w.nearby_poi_kind = w.active_poi_kind[pi]
+                w.nearby_poi_idx = pi.to_i32()
+            }
+        }
+
         // Detect seamless Lebanese Region Transitions
         let best_r = w.region_id
         let best_d = 1.0e14
@@ -2686,7 +3136,7 @@ pub fn step_world3d(
     // Dynamic Zero-Alloc Streaming & Player-Centered Warped Terrain Trigger across all 194km x 211km of Lebanon!
     let focus_x = if w.mode == MODE_PLAY { w.px } else { look_x }
     let focus_z = if w.mode == MODE_PLAY { w.pz } else { look_z }
-    if std.f32.abs(focus_x - w.stream_cx) + std.f32.abs(focus_z - w.stream_cz) > 480.0 {
+    if std.f32.abs(focus_x - w.stream_cx) + std.f32.abs(focus_z - w.stream_cz) > 140.0 {
         stream_local_world(mut w, focus_x, focus_z)
     }
     if std.f32.abs(focus_x - w.terrain_cx) + std.f32.abs(focus_z - w.terrain_cz) > 240.0 {
@@ -2914,7 +3364,7 @@ pub fn step_world3d(
         let dz = iz - w.cam_z
         let d2 = dx * dx + dy * dy + dz * dz
 
-        let is_lm = mid >= MESH_LM_MANARA && mid <= MESH_LM_TYRE
+        let is_lm = (mid >= MESH_LM_MANARA && mid <= MESH_LM_TYRE) || (mid >= MESH_LM_EGG && mid <= MESH_LM_BEITEDDINE)
         let max_d = if is_lm {
             18000.0
         } else if mid == MESH_BENCH || mid == MESH_ROAD_BARRIER || mid == MESH_CAFE_SET || mid == MESH_STREET_LAMP {
@@ -2963,9 +3413,9 @@ pub fn step_world3d(
         push_dyn(mut w, -37250.0, ey + 145.0, 80.0, w.time_s * 0.85, 6.0, 4.0, 75.0, MAT_EMISSIVE, 1.0, 0.14, 0.30, 2.2)
     }
 
-    // All 15 Vehicles
+    // All 15 Vehicles (with Garage Custom Paint Jobs!)
     for ci in 0u64..MAX_CARS_3D {
-        pack_car_3d(mut w, w.cars[ci])
+        pack_car_3d(mut w, w.cars[ci], w.car_paint[ci])
     }
 
     // M9 3D Golden Objective Beacon (Diegetic Waypoint Pillar + Ground Ring + Floating Diamond!)
@@ -2982,7 +3432,15 @@ pub fn step_world3d(
         let p_stg = if w.hit_t > 0.0 { w.hit_t / 0.38 } else { 0.0 }
         let w_aim: f32 = if w.w_fire_cd > 0.15 { 0.9 } else { 0.0 }
         let in_combat = (!w.story_active) || count_alive_enemies_3d(w) > 0u32 || p_aim > 0.05
-        pack_character_3d(mut w, MESH_LEB_MAN, w.px, w.py, w.pz, w.pyaw, w.walk_speed, 0.0, if is_tony { 0.18 } else { 0.22 }, if is_tony { 0.24 } else { 0.34 }, if is_tony { 0.34 } else { 0.26 }, 1.02, false, in_combat, p_aim, p_stg)
+        let (pr, pg, pb): (f32, f32, f32) = match w.style_idx {
+            1u32 => (0.72, 0.14, 0.22),
+            2u32 => (0.90, 0.86, 0.78),
+            3u32 => (0.12, 0.13, 0.16),
+            4u32 => (0.18, 0.42, 0.30),
+            5u32 => (0.82, 0.62, 0.24),
+            _    => (if is_tony { 0.18 } else { 0.22 }, if is_tony { 0.24 } else { 0.34 }, if is_tony { 0.34 } else { 0.26 }),
+        }
+        pack_character_3d(mut w, MESH_LEB_MAN, w.px, w.py, w.pz, w.pyaw, w.walk_speed, 0.0, pr, pg, pb, 1.02, false, in_combat, p_aim, p_stg)
         pack_character_3d(mut w, MESH_LEB_MAN, w.wx, w.wy, w.wz, w.wyaw, w.walk_speed * 0.9, 1.5, if is_tony { 0.28 } else { 0.18 }, if is_tony { 0.34 } else { 0.24 }, 0.24, 1.00, false, in_combat && w_aim > 0.1, w_aim, 0.0)
     }
 
@@ -3170,7 +3628,7 @@ pub fn step_world3d(
         w.mesh_counts[clamped] += 1u32
     }
     let acc = 0u32
-    let cursors: [u32; 35] = [0u32; 35]
+    let cursors: [u32; 43] = [0u32; 43]
     for m in 0u64..NUM_MESHES {
         w.mesh_offsets[m] = acc
         cursors[m] = acc
@@ -3453,17 +3911,26 @@ pub fn apply_world3d_action(mut w: World3D, cmd: u32, arg: i32) -> i32 {
         6u32 => {
             let wid = if arg >= 0 && arg < 10 { arg.to_u32() } else { 0u32 }
             if w.core.is_weapon_unlocked(wid) {
-                w.weapon_id = wid
+                if w.weapon_id != wid {
+                    w.weapon_id = wid
+                    w.reload_t = 0.0
+                }
                 1
             } else {
                 0
             }
         }
-        // 7: Unlock All 10 Weapons (Free Sandbox) & Equip RPG-7
+        // 7: Unlock All 10 Weapons (Free Sandbox), Full Ammo & Equip RPG-7
         7u32 => {
             w.core.sandbox_armory = true
             w.core.unlocked_weapons = 0x3FFu32
+            for wi in 0u32..10u32 {
+                w.mag_ammo[wi.to_u64()] = weapon_mag_cap(wi)
+                w.res_ammo[wi.to_u64()] = weapon_max_reserve(wi)
+            }
+            w.armor = 100.0
             w.weapon_id = 9u32
+            w.reload_t = 0.0
             w.sfx_bits |= 2048u32
             1023
         }
@@ -3488,11 +3955,86 @@ pub fn apply_world3d_action(mut w: World3D, cmd: u32, arg: i32) -> i32 {
             start_story_mission(mut w, m, true)
             m.to_i32()
         }
-        // 12: Context Interact [E] (Talk to Cast / Inspect Locker / Upload Archive) -> returns 1 if handled!
+        // 12: Context Interact [E] (Story NPC OR GTA 5 Barber / Garage / Ahweh / Gas / Bank / Hospital / Ammu-Nation!)
         12u32 => {
             if w.story_active && w.story_mission < 10u32 && w.interact_prompt > 0u32 {
                 advance_story_stage(mut w)
                 1
+            } else if w.nearby_poi_kind > 0u32 {
+                let pk = w.nearby_poi_kind
+                if pk == 1u32 {
+                    if w.cash >= 150u32 { w.cash -= 150u32 }
+                    w.style_idx = (w.style_idx + 1u32) % 6u32
+                    if w.wanted > 0u32 { w.wanted -= 1u32 }
+                    w.banner_code = 11u32
+                    w.banner_arg = w.style_idx
+                    w.sfx_bits |= 2048u32
+                    11
+                } else if pk == 2u32 {
+                    if w.cash >= 250u32 { w.cash -= 250u32 }
+                    let ci = if w.active_car >= 0 { w.active_car.to_u64() } else { 3u64 }
+                    w.car_hp[ci] = 100.0
+                    w.car_paint[ci] = (w.car_paint[ci] % 6u32) + 1u32
+                    w.nitro = 100.0
+                    w.wanted = 0u32
+                    w.banner_code = 12u32
+                    w.banner_arg = w.car_paint[ci]
+                    w.sfx_bits |= 2048u32
+                    12
+                } else if pk == 3u32 {
+                    if w.cash >= 50u32 { w.cash -= 50u32 }
+                    w.core.hp = w.core.max_hp
+                    w.armor = 100.0
+                    apply_respect_gain(mut w.core, 15u32)
+                    w.banner_code = 13u32
+                    w.banner_arg = 0u32
+                    w.sfx_bits |= 2048u32
+                    13
+                } else if pk == 4u32 {
+                    let blown = w.nearby_poi_idx >= 0 && w.active_poi_blown[w.nearby_poi_idx.to_u64()]
+                    if !blown {
+                        if w.cash >= 80u32 { w.cash -= 80u32 }
+                        w.nitro = 100.0
+                        if w.active_car >= 0 { w.car_hp[w.active_car.to_u64()] = 100.0 }
+                        w.banner_code = 14u32
+                        w.banner_arg = 0u32
+                        w.sfx_bits |= 2048u32
+                        14
+                    } else {
+                        0
+                    }
+                } else if pk == 5u32 {
+                    w.cash += 1500u32
+                    w.banner_code = 15u32
+                    w.banner_arg = 1500u32
+                    w.sfx_bits |= 512u32
+                    15
+                } else if pk == 6u32 {
+                    if w.cash >= 100u32 { w.cash -= 100u32 }
+                    w.core.hp = w.core.max_hp
+                    w.armor = 100.0
+                    w.banner_code = 16u32
+                    w.banner_arg = 0u32
+                    w.sfx_bits |= 2048u32
+                    16
+                } else {
+                    if w.cash >= 300u32 { w.cash -= 300u32 }
+                    for wi in 0u32..10u32 {
+                        w.mag_ammo[wi.to_u64()] = weapon_mag_cap(wi)
+                        w.res_ammo[wi.to_u64()] = weapon_max_reserve(wi)
+                    }
+                    w.armor = 100.0
+                    for wi in 0u32..10u32 {
+                        if !w.core.is_weapon_unlocked(wi) {
+                            w.core.unlocked_weapons |= (1u32 << wi)
+                            break
+                        }
+                    }
+                    w.banner_code = 17u32
+                    w.banner_arg = 0u32
+                    w.sfx_bits |= 2048u32
+                    17
+                }
             } else {
                 0
             }
@@ -3565,6 +4107,27 @@ pub fn apply_world3d_action(mut w: World3D, cmd: u32, arg: i32) -> i32 {
             w.sfx_bits |= 32768u32
             w.cars[slot].kind.to_i32() + 1
         }
+        // 17: Manual Weapon Reload [R]
+        17u32 => {
+            let wi = w.weapon_id.to_u64()
+            let cap = weapon_mag_cap(w.weapon_id)
+            if w.reload_t <= 0.0 && w.mag_ammo[wi] < cap && (w.res_ammo[wi] > 0u32 || w.weapon_id == 0u32) {
+                w.reload_max = weapon_reload_time(w.weapon_id)
+                w.reload_t = w.reload_max
+                1
+            } else {
+                0
+            }
+        }
+        // 18: Car Horn [H]
+        18u32 => {
+            if w.active_car >= 0 {
+                w.sfx_bits |= 131072u32
+                1
+            } else {
+                0
+            }
+        }
         _ => 0,
     }
 }
@@ -3634,6 +4197,20 @@ pub fn read_world3d_stat(mut w: World3D, field: u32) -> i32 {
         43u32 => w.crash_count.to_i32(),
         44u32 => find_nearby_talk_npc(w),
         45u32 => real_elev_m_w(w, w.px, w.pz).to_i32(),
+        46u32 => w.bldg_total_cnt.to_i32(),
+        47u32 => w.real_bldg_streamed.to_i32(),
+        48u32 => w.poi_cnt.to_i32(),
+        49u32 => w.nearby_poi_kind.to_i32(),
+        50u32 => w.nitro.to_i32(),
+        51u32 => w.mag_ammo[w.weapon_id.to_u64()].to_i32(),
+        52u32 => w.res_ammo[w.weapon_id.to_u64()].to_i32(),
+        53u32 => if w.reload_t > 0.0 && w.reload_max > 0.01 { ((1.0 - w.reload_t / w.reload_max) * 100.0).to_i32() } else { 0 },
+        54u32 => if w.hit_marker_t > 0.0 { w.hit_marker.to_i32() } else { 0 },
+        55u32 => w.armor.to_i32(),
+        56u32 => (w.bloom * 100.0).to_i32(),
+        57u32 => if w.active_car >= 0 { w.car_hp[w.active_car.to_u64()].to_i32() } else { 100 },
+        58u32 => w.style_idx.to_i32(),
+        59u32 => weapon_mag_cap(w.weapon_id).to_i32(),
         _     => 0,
     }
 }

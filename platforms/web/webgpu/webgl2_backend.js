@@ -958,7 +958,7 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([148, 138, 114, 255]));
-  fetch('./assets/lebanon_terrain.webp?v=40')
+  fetch('./assets/lebanon_terrain.webp?v=41')
     .then((r) => r.blob())
     .then((b) => createImageBitmap(b))
     .then((bmp) => {
@@ -1028,7 +1028,7 @@ export function createWebGL2Backend(canvas, terrainFloats, terrainVertCount, raw
 
   const instBuf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
-  gl.bufferData(gl.ARRAY_BUFFER, 4096 * 48, gl.DYNAMIC_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, 5120 * 48, gl.DYNAMIC_DRAW);
 
   const buildMeshVao = (m) => {
     const vao = gl.createVertexArray();
